@@ -132,8 +132,8 @@ func (aptEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus,
 		lockKey:     string(channelAPT),
 		busyMessage: "同一安装渠道已有任务进行中，请稍后重试。",
 		native:      true,
-		prepare: func(_ context.Context, ic installContext) (packageCommand, error) {
-			return aptCommand(ic.spec.packages)
+		prepare: func(ctx context.Context, ic installContext) (packageCommand, error) {
+			return ic.service.aptCommand(ctx, ic.spec.packages)
 		},
 		interpretError: func(_ installContext, cmd packageCommand, exitErr *exec.ExitError) (ToolInstallStatus, string, bool) {
 			if cmd.path != "/usr/bin/pkexec" {
@@ -249,12 +249,30 @@ func (s *Service) winGetCommand(ctx context.Context, packageID, installerType st
 	return packageCommand{path: results[index].Path, args: args}, nil
 }
 
-func aptCommand(packages []string) (packageCommand, error) {
+func (s *Service) aptCommand(ctx context.Context, packages []string) (packageCommand, error) {
 	const apt = "/usr/bin/apt-get"
 	if _, err := exec.LookPath(apt); err != nil {
 		return packageCommand{}, fmt.Errorf("未找到 APT：%w", errMissingInstaller)
 	}
-	args := append([]string{"--assume-yes", "--no-upgrade", "--no-remove", "install"}, packages...)
+	args := []string{"--assume-yes", "--no-upgrade", "--no-remove"}
+	mode, scheme, proxyURL, err := s.installation.proxy.ResolveProxy(ctx)
+	if err != nil {
+		return packageCommand{}, fmt.Errorf("无法准备 APT 代理设置（%v）。", err)
+	}
+	switch mode {
+	case "direct":
+		args = append(args, "-o", "Acquire::http::Proxy=false", "-o", "Acquire::https::Proxy=false")
+	case "manual":
+		if proxyURL != "" {
+			aptProxy := proxyURL
+			if scheme == "socks5" {
+				aptProxy = "socks5h://" + strings.TrimPrefix(proxyURL, "socks5://")
+			}
+			args = append(args, "-o", "Acquire::http::Proxy="+aptProxy, "-o", "Acquire::https::Proxy="+aptProxy)
+		}
+	}
+	args = append(args, "install")
+	args = append(args, packages...)
 	if os.Geteuid() == 0 {
 		return packageCommand{path: apt, args: args}, nil
 	}
@@ -306,7 +324,7 @@ func (s *Service) npmCommand(ctx context.Context, packageSpec string, minNodeMaj
 		return packageCommand{}, errors.New("无法确定用户工具目录。")
 	}
 	prefix := filepath.Dir(bin)
-	env, err := s.installation.environment(ctx)
+	env, err := s.installation.proxy.CommandEnvironment(ctx)
 	if err != nil {
 		return packageCommand{}, err
 	}

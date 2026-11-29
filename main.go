@@ -8,6 +8,7 @@ import (
 	"devbox/internal/projectdir"
 	"devbox/internal/proxy"
 	"devbox/internal/runtimeenv"
+	"devbox/internal/shellenv"
 	"devbox/internal/systeminfo"
 
 	"github.com/egoist/mygo"
@@ -23,7 +24,7 @@ func main() {
 
 	proxyService := &proxy.Service{}
 	proxyRuntime := proxy.NewRuntime(proxyService)
-	toolsService, stopTools := devtools.NewService(proxyRuntime.CommandEnvironment, proxyRuntime.DownloadClient)
+	toolsService, stopTools := devtools.NewService(proxyRuntime)
 	mygo.App.OnQuit(stopTools)
 
 	guard := newQuitGuard(quitBlocker{
@@ -35,8 +36,10 @@ func main() {
 	mygo.App.OnBeforeQuit(guard.beforeQuit)
 	mygo.App.OnQuitCanceled(guard.quitCanceled)
 
+	envService := &runtimeenv.Service{}
 	mygo.BindAs("SystemService", &systeminfo.Service{})
-	mygo.BindAs("EnvironmentService", &runtimeenv.Service{})
+	mygo.BindAs("EnvironmentService", envService)
+	mygo.BindAs("ShellEnvService", shellenv.NewService(envService))
 	mygo.BindAs("ProxyService", proxyService)
 	mygo.BindAs("DevToolsService", toolsService)
 	mygo.BindAs("ProjectDialog", projectdir.Service{})

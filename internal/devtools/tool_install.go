@@ -45,11 +45,17 @@ type ToolInstallTask struct {
 	Cancelable      bool              `json:"cancelable"`
 }
 
+// ProxyRuntime provides outbound proxy configuration for tool installers.
+type ProxyRuntime interface {
+	CommandEnvironment(ctx context.Context) ([]string, error)
+	DownloadClient(ctx context.Context) (*http.Client, error)
+	ResolveProxy(ctx context.Context) (mode, scheme, proxyURL string, err error)
+}
+
 type toolInstallation struct {
 	mu               sync.Mutex
 	ctx              context.Context
-	environment      func(context.Context) ([]string, error)
-	downloadClient   func(context.Context) (*http.Client, error)
+	proxy            ProxyRuntime
 	latest           map[installTarget]*toolInstallJob
 	activeInstallers map[string]bool
 	nativeJobs       map[*toolInstallJob]struct{}
@@ -73,10 +79,10 @@ type toolInstallJob struct {
 type installWork func(context.Context, *toolInstallJob) (ToolInstallStatus, string)
 
 // NewService creates the tool service and returns its synchronous shutdown hook.
-func NewService(environment func(context.Context) ([]string, error), downloadClient func(context.Context) (*http.Client, error)) (*Service, func()) {
+func NewService(proxy ProxyRuntime) (*Service, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	service := &Service{installation: toolInstallation{
-		ctx: ctx, environment: environment, downloadClient: downloadClient,
+		ctx: ctx, proxy: proxy,
 		latest:           make(map[installTarget]*toolInstallJob),
 		activeInstallers: make(map[string]bool),
 		nativeJobs:       make(map[*toolInstallJob]struct{}),

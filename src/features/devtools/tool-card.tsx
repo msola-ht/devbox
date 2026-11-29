@@ -23,6 +23,7 @@ import { useRefreshable } from "@/hooks/use-refreshable";
 import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
 import { ToolInstallAction } from "./tool-install-action";
+import { ToolPathAction } from "./tool-path-action";
 import { ToolResult, ToolResultsDialog } from "./tool-results";
 
 interface ToolCardProps {
@@ -147,6 +148,7 @@ export function ToolCard({
           </Item>
         )}
       </CardContent>
+      {available && summary?.path && <ToolPathAction executablePath={summary.path} />}
       {channels.length > 0 && (
         <ToolInstallAction
           tool={id}

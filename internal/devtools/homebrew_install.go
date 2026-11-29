@@ -62,7 +62,7 @@ func (homebrewEngine) run(ctx context.Context, ic installContext) (ToolInstallSt
 		s.refreshCompanionTool(ctx, spec.companion)
 		return installSucceeded, fmt.Sprintf("已检测到可用的 %s。", recipe.name)
 	}
-	env, err := install.environment(ctx)
+	env, err := install.proxy.CommandEnvironment(ctx)
 	if err != nil {
 		return installFailed, fmt.Sprintf("无法准备 Homebrew 安装环境（%v）。", err)
 	}

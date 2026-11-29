@@ -1,9 +1,10 @@
 # 后端索引
 
-Go 本机业务与基础模块。[main.go](../main.go) 注册系统信息、运行环境、开发工具和代理服务，前端通过 MyGo 生成接口调用。
+Go 本机业务与基础模块。[main.go](../main.go) 注册系统信息、运行环境、Shell 环境、开发工具、项目目录和代理服务，前端通过 MyGo 生成接口调用。
 
 - [systeminfo](systeminfo/index.md)：系统信息采集、快照存储与服务接口。
 - [runtimeenv](runtimeenv/index.md) 提供运行环境读取。
+- [shellenv](shellenv/index.md) 提供 Unix 登录 Shell 的 `PATH` 标记块检测、显式写入与移除。
 - [devtools](devtools/index.md) 提供开发工具检测、按平台支持的本机安装和项目 uv 服务。
 - [projectdir](projectdir/index.md) 管理项目工作目录与项目工具的目录边界。
 - [proxy](proxy/index.md) 提供代理设置、路由解析和连接检查。

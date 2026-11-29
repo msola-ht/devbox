@@ -14,7 +14,7 @@ Devbox 的设置页提供应用级代理配置，供应用自身的业务网络�
 
 每个客户端第一次使用该地址时发送 SOCKS5 握手，支持无认证 SOCKS5 时使用 SOCKS5，否则按 HTTP 代理使用；探测最长等待两秒，结果由该客户端复用。无法连接代理地址时请求失败。探测发生在发送业务请求之前，不重复提交业务请求。
 
-代理设置用于 Devbox 的业务请求、Homebrew 安装和 Ubuntu 上的 npm 安装，保存在 Devbox 自身的配置文件中。WinGet 与 APT 使用各自的系统连接设置。直连仍遵循操作系统的网络路由和 VPN 设置。
+代理设置用于 Devbox 的业务请求、Homebrew 安装、Ubuntu 上的 npm 与 APT 安装，以及 Windows Chocolatey 引导下载，保存在 Devbox 自身的配置文件中。上述外部安装仅在当次命令中临时透传代理，不写入系统或工具的全局配置文件。WinGet 使用 Windows 系统连接设置。直连仍遵循操作系统的网络路由和 VPN 设置。
 
 ## 设置与连接检查
 
@@ -34,4 +34,4 @@ Go 的代理服务持有已保存的配置。前端通过 MyGo 的生成接口�
 
 ## 外部安装进程
 
-uv 安装的 Grab 下载和 WinGet 版本查询与连接检查共用 Go HTTP 路由。Homebrew 与 npm 安装子进程在系统模式下继承 Devbox 的代理环境变量，手动模式下由 Devbox 探测协议并为子进程设置代理地址，直连模式下移除继承的通用代理环境变量。npm 本身的显式代理配置优先于这些环境变量。 [Homebrew 代理文档](https://docs.brew.sh/Manpage#using-homebrew-behind-a-proxy) · [npm 代理配置](https://docs.npmjs.com/cli/v11/using-npm/config/#https-proxy)
+uv 安装的 Grab 下载和 WinGet 版本查询与连接检查共用 Go HTTP 路由。Homebrew 与 npm 安装子进程在系统模式下继承 Devbox 的代理环境变量，手动模式下由 Devbox 探测协议并为子进程设置代理地址，直连模式下移除继承的通用代理环境变量。Ubuntu APT 在手动模式下通过单次命令行 `-o Acquire::http::Proxy` / `Acquire::https::Proxy` 传入代理，直连模式下传入 `false`，系统模式下沿用系统配置，不修改 `/etc/apt/apt.conf*`。Windows Chocolatey 引导在手动模式为 HTTP 代理时于当次提权 PowerShell 进程内设置代理变量，直连模式清空代理变量，系统模式沿用系统配置。npm 本身的显式代理配置优先于这些环境变量。 [Homebrew 代理文档](https://docs.brew.sh/Manpage#using-homebrew-behind-a-proxy) · [npm 代理配置](https://docs.npmjs.com/cli/v11/using-npm/config/#https-proxy)
