@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"devbox/internal/localcmd"
 )
 
 var powerShellVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
@@ -34,15 +36,15 @@ func detectPowerShell(ctx context.Context) ([]ToolDetection, error) {
 }
 
 func systemPowerShellPath() string {
-	root := os.Getenv("SystemRoot")
-	if !filepath.IsAbs(root) {
+	path := localcmd.WindowsPowerShellPath()
+	if !filepath.IsAbs(path) {
 		return ""
 	}
-	return filepath.Join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	return path
 }
 
 func probePowerShell(ctx context.Context, path string) ToolDetection {
-	args := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$PSVersionTable.PSVersion.ToString()"}
+	args := localcmd.WindowsPowerShellArgs("$PSVersionTable.PSVersion.ToString()")
 	output, err := runCommand(ctx, path, args, "POWERSHELL_TELEMETRY_OPTOUT=1", "POWERSHELL_UPDATECHECK=Off")
 	version := firstOutputLine(output)
 	if !powerShellVersion.MatchString(version) {

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 func userBinDir() string {
@@ -17,11 +18,31 @@ func userBinDir() string {
 	return filepath.Join(home, ".local", "bin")
 }
 
-func (s *Service) installUserUV(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+type astralUVEngine struct{}
+
+func (astralUVEngine) cancelMessage(recipe installRecipe) string {
+	return defaultInstallCancelMessage(recipe)
+}
+
+func (astralUVEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	s, recipe, job := ic.service, ic.recipe, ic.job
 	install := &s.installation
 	bin := userBinDir()
 	if bin == "" {
 		return installFailed, "无法确定用户工具目录。"
+	}
+	lockKey := "user_bin:" + bin
+	if !install.claimInstaller(lockKey) {
+		return installFailed, "同一安装渠道已有任务进行中，请稍后重试。"
+	}
+	defer install.releaseInstaller(lockKey)
+
+	results, err := recipe.detect(s, ctx, true)
+	if err != nil {
+		return installFailed, fmt.Sprintf("安装前无法检测 %s（%v）。", recipe.name, err)
+	}
+	if slices.ContainsFunc(results, availableTool) {
+		return installSucceeded, fmt.Sprintf("已检测到可用的 %s。", recipe.name)
 	}
 	if err := os.MkdirAll(bin, 0755); err != nil {
 		return installFailed, fmt.Sprintf("无法创建用户工具目录（%v）。", err)
@@ -77,7 +98,7 @@ func (s *Service) installUserUV(ctx context.Context, job *toolInstallJob) (ToolI
 		_, _ = s.DetectUV(install.ctx, true)
 		return installFailed, fmt.Sprintf("无法安装 uv（%v）。", err)
 	}
-	results, err := s.DetectUV(install.ctx, true)
+	results, err = s.DetectUV(install.ctx, true)
 	if err == nil && availableAt(results, filepath.Join(bin, "uv")) {
 		return installSucceeded, fmt.Sprintf("已安装 uv 到 %s。", bin)
 	}

@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // InstallTool is the fixed identifier of a tool Devbox can install.
@@ -50,108 +53,277 @@ type ToolInstallOption struct {
 	Channel InstallChannel `json:"channel"`
 }
 
+type installSpec struct {
+	channel         InstallChannel
+	platforms       []string // "darwin", "windows", "ubuntu"
+	arches          []string // empty matches all architectures
+	packageID       string   // brew formula, winget package ID, or npm package spec
+	packages        []string // apt package names
+	installerType   string   // optional winget --installer-type value
+	kegOnly         bool     // homebrew keg-only formula under opt/<formula>/bin
+	minNodeMajor    int      // minimum Node.js major version for npm channel
+	companion       InstallTool
+	verifyCompanion bool
+}
+
 type installRecipe struct {
 	name   string
 	bin    string
 	detect func(*Service, context.Context, bool) ([]ToolDetection, error)
-	brew   string
-	winget string
-	apt    []string
-	user   InstallChannel
+	specs  []installSpec
+}
+
+var installToolOrder = []InstallTool{
+	toolHomebrew,
+	toolWinGet,
+	toolChocolatey,
+	toolUV,
+	toolRG,
+	toolJQ,
+	toolGit,
+	toolGH,
+	toolPython,
+	toolNode,
+	toolNPM,
+	toolPNPM,
+	toolZsh,
+	toolPowerShell,
 }
 
 var installRecipes = map[InstallTool]installRecipe{
-	toolUV:         {"uv", "uv", (*Service).DetectUV, "uv", "astral-sh.uv", nil, channelAstral},
-	toolRG:         {"ripgrep", "rg", (*Service).DetectRG, "ripgrep", "BurntSushi.ripgrep.MSVC", []string{"ripgrep"}, ""},
-	toolJQ:         {"jq", "jq", (*Service).DetectJQ, "jq", "jqlang.jq", []string{"jq"}, ""},
-	toolGit:        {"Git", "git", (*Service).DetectGit, "git", "Git.Git", []string{"git"}, ""},
-	toolGH:         {"GitHub CLI", "gh", (*Service).DetectGH, "gh", "GitHub.cli", []string{"gh"}, ""},
-	toolPython:     {"Python", "python3", (*Service).DetectPython, "python", "Python.Python.3.14", []string{"python3"}, ""},
-	toolNode:       {"Node.js", "node", (*Service).DetectNode, "node@24", "OpenJS.NodeJS.LTS", []string{"nodejs", "npm"}, ""},
-	toolNPM:        {"npm", "npm", (*Service).DetectNPM, "node@24", "OpenJS.NodeJS.LTS", []string{"npm"}, ""},
-	toolPNPM:       {"pnpm", "pnpm", (*Service).DetectPNPM, "pnpm", "pnpm.pnpm", nil, channelNPM},
-	toolZsh:        {"Zsh", "zsh", (*Service).DetectZsh, "", "", []string{"zsh"}, ""},
-	toolPowerShell: {"PowerShell 7", "pwsh", (*Service).DetectPowerShell, "", "Microsoft.PowerShell", nil, ""},
+	toolHomebrew: {
+		name:   "Homebrew",
+		bin:    "brew",
+		detect: (*Service).DetectHomebrew,
+		specs: []installSpec{
+			{channel: channelHomebrewSetup, platforms: []string{"darwin"}},
+		},
+	},
+	toolWinGet: {
+		name:   "WinGet",
+		bin:    "winget.exe",
+		detect: (*Service).DetectWinGet,
+		specs: []installSpec{
+			{channel: channelAppInstaller, platforms: []string{"windows"}},
+		},
+	},
+	toolChocolatey: {
+		name:   "Chocolatey",
+		bin:    "choco.exe",
+		detect: (*Service).DetectChocolatey,
+		specs: []installSpec{
+			{channel: channelChocolatey, platforms: []string{"windows"}},
+		},
+	},
+	toolUV: {
+		name:   "uv",
+		bin:    "uv",
+		detect: (*Service).DetectUV,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "uv"},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "astral-sh.uv"},
+			{channel: channelAstral, platforms: []string{"ubuntu"}, arches: []string{"amd64", "arm64"}},
+		},
+	},
+	toolRG: {
+		name:   "ripgrep",
+		bin:    "rg",
+		detect: (*Service).DetectRG,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "ripgrep"},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "BurntSushi.ripgrep.MSVC"},
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"ripgrep"}},
+		},
+	},
+	toolJQ: {
+		name:   "jq",
+		bin:    "jq",
+		detect: (*Service).DetectJQ,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "jq"},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "jqlang.jq"},
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"jq"}},
+		},
+	},
+	toolGit: {
+		name:   "Git",
+		bin:    "git",
+		detect: (*Service).DetectGit,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "git"},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "Git.Git"},
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"git"}},
+		},
+	},
+	toolGH: {
+		name:   "GitHub CLI",
+		bin:    "gh",
+		detect: (*Service).DetectGH,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "gh"},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "GitHub.cli"},
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"gh"}},
+		},
+	},
+	toolPython: {
+		name:   "Python",
+		bin:    "python3",
+		detect: (*Service).DetectPython,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "python"},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "Python.Python.3.14"},
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"python3"}},
+		},
+	},
+	toolNode: {
+		name:   "Node.js",
+		bin:    "node",
+		detect: (*Service).DetectNode,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "node@24", kegOnly: true, companion: toolNPM, verifyCompanion: true},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "OpenJS.NodeJS.LTS", installerType: "wix", companion: toolNPM, verifyCompanion: true},
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"nodejs", "npm"}, companion: toolNPM, verifyCompanion: true},
+		},
+	},
+	toolNPM: {
+		name:   "npm",
+		bin:    "npm",
+		detect: (*Service).DetectNPM,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "node@24", kegOnly: true, companion: toolNode, verifyCompanion: true},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "OpenJS.NodeJS.LTS", installerType: "wix", companion: toolNode, verifyCompanion: true},
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"npm"}, companion: toolNode},
+		},
+	},
+	toolPNPM: {
+		name:   "pnpm",
+		bin:    "pnpm",
+		detect: (*Service).DetectPNPM,
+		specs: []installSpec{
+			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "pnpm"},
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "pnpm.pnpm"},
+			{channel: channelNPM, platforms: []string{"ubuntu"}, packageID: "pnpm@12", minNodeMajor: 18},
+		},
+	},
+	toolZsh: {
+		name:   "Zsh",
+		bin:    "zsh",
+		detect: (*Service).DetectZsh,
+		specs: []installSpec{
+			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"zsh"}},
+		},
+	},
+	toolPowerShell: {
+		name:   "PowerShell 7",
+		bin:    "pwsh",
+		detect: (*Service).DetectPowerShell,
+		specs: []installSpec{
+			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "Microsoft.PowerShell"},
+		},
+	},
 }
 
-func (recipe installRecipe) channel(ubuntu bool) InstallChannel {
-	switch runtime.GOOS {
-	case "darwin":
-		if recipe.brew != "" {
-			return channelHomebrew
-		}
-	case "windows":
-		if recipe.winget != "" {
-			return channelWinGet
-		}
-	case "linux":
-		if ubuntu {
-			if len(recipe.apt) > 0 {
-				return channelAPT
-			}
-			if recipe.user != channelAstral || runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
-				return recipe.user
-			}
-		}
-	}
-	return ""
+type hostPlatform struct {
+	goos     string
+	goarch   string
+	distroID string
 }
 
-func isUbuntu() bool {
+var detectHostPlatform = sync.OnceValue(func() hostPlatform {
+	platform := hostPlatform{goos: runtime.GOOS, goarch: runtime.GOARCH}
 	if runtime.GOOS != "linux" {
-		return false
+		return platform
 	}
 	data, err := os.ReadFile("/etc/os-release")
 	if err != nil {
-		return false
+		return platform
 	}
 	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		if id, ok := strings.CutPrefix(string(line), "ID="); ok {
-			return strings.Trim(id, "\"'") == "ubuntu"
+			platform.distroID = strings.Trim(strings.TrimSpace(id), "\"'")
+			break
+		}
+	}
+	return platform
+})
+
+func (spec installSpec) matches(platform hostPlatform) bool {
+	if len(spec.arches) > 0 && !slices.Contains(spec.arches, platform.goarch) {
+		return false
+	}
+	for _, candidate := range spec.platforms {
+		if candidate == platform.goos {
+			return true
+		}
+		if platform.goos == "linux" && candidate == platform.distroID {
+			return true
 		}
 	}
 	return false
 }
 
-// GetToolInstallOptions lists the installation channels supported on this machine.
-func (s *Service) GetToolInstallOptions() []ToolInstallOption {
-	options := make([]ToolInstallOption, 0, len(installRecipes)+1)
-	ubuntu := isUbuntu()
-	for tool, recipe := range installRecipes {
-		if channel := recipe.channel(ubuntu); channel != "" {
-			options = append(options, ToolInstallOption{Tool: tool, Channel: channel})
+func (recipe installRecipe) matchingSpecs(platform hostPlatform) []installSpec {
+	var matched []installSpec
+	for _, spec := range recipe.specs {
+		if spec.matches(platform) {
+			matched = append(matched, spec)
 		}
 	}
-	if runtime.GOOS == "darwin" {
-		options = append(options, ToolInstallOption{Tool: toolHomebrew, Channel: channelHomebrewSetup})
-	}
-	if runtime.GOOS == "windows" {
-		options = append(options,
-			ToolInstallOption{Tool: toolWinGet, Channel: channelAppInstaller},
-			ToolInstallOption{Tool: toolChocolatey, Channel: channelChocolatey},
-		)
+	return matched
+}
+
+// GetToolInstallOptions lists the installation channels supported on this machine.
+func (s *Service) GetToolInstallOptions() []ToolInstallOption {
+	platform := detectHostPlatform()
+	options := make([]ToolInstallOption, 0, len(installToolOrder))
+	for _, tool := range installToolOrder {
+		recipe := installRecipes[tool]
+		for _, spec := range recipe.matchingSpecs(platform) {
+			options = append(options, ToolInstallOption{Tool: tool, Channel: spec.channel})
+		}
 	}
 	return options
 }
 
-// StartToolInstall starts the supported installation for a tool.
+// StartToolInstall starts the default supported installation channel for a tool.
 func (s *Service) StartToolInstall(ctx context.Context, tool InstallTool) (ToolInstallTask, error) {
-	target := installTarget{tool: tool}
-	if runtime.GOOS == "windows" {
-		switch tool {
-		case toolWinGet:
-			return s.installation.start(ctx, target, installAction, s.maintainWinGet)
-		case toolChocolatey:
-			return s.installation.start(ctx, target, installAction, s.installChocolatey)
-		}
-	}
-	recipe := installRecipes[tool]
-	channel := recipe.channel(isUbuntu())
-	if channel == "" {
+	return s.StartToolInstallWithChannel(ctx, tool, "")
+}
+
+// StartToolInstallWithChannel starts a tool installation using a specific channel
+// when provided, or the first supported channel for this platform otherwise.
+func (s *Service) StartToolInstallWithChannel(ctx context.Context, tool InstallTool, channel InstallChannel) (ToolInstallTask, error) {
+	recipe, ok := installRecipes[tool]
+	if !ok {
 		return ToolInstallTask{}, errors.New("当前平台没有适用的安装渠道。")
 	}
-	return s.installation.start(ctx, target, installAction, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
-		return s.installLocalTool(ctx, tool, recipe, channel, job)
+	specs := recipe.matchingSpecs(detectHostPlatform())
+	var selected installSpec
+	found := false
+	for _, spec := range specs {
+		if channel == "" || spec.channel == channel {
+			selected = spec
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ToolInstallTask{}, errors.New("当前平台没有适用的安装渠道。")
+	}
+	engine, ok := channelEngines[selected.channel]
+	if !ok {
+		return ToolInstallTask{}, errors.New("该安装渠道暂不支持直接执行。")
+	}
+	initialMessage := fmt.Sprintf("正在检查 %s 安装位置…", recipe.name)
+	cancelMessage := engine.cancelMessage(recipe)
+	return s.installation.start(ctx, installTarget{tool: tool}, installAction, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+		return engine.run(ctx, installContext{
+			service: s,
+			tool:    tool,
+			recipe:  recipe,
+			spec:    selected,
+			job:     job,
+		})
 	})
 }
 
@@ -160,7 +332,17 @@ func (s *Service) StartWinGetUpdate(ctx context.Context) (ToolInstallTask, error
 	if runtime.GOOS != "windows" {
 		return ToolInstallTask{}, errors.New("WinGet 更新仅适用于 Windows。")
 	}
-	return s.installation.start(ctx, installTarget{tool: toolWinGet}, updateAction, s.maintainWinGet)
+	recipe := installRecipes[toolWinGet]
+	engine := channelEngines[channelAppInstaller]
+	return s.installation.start(ctx, installTarget{tool: toolWinGet}, updateAction, channelAppInstaller, "正在检查当前 WinGet…", engine.cancelMessage(recipe), func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+		return engine.run(ctx, installContext{
+			service: s,
+			tool:    toolWinGet,
+			recipe:  recipe,
+			spec:    installSpec{channel: channelAppInstaller},
+			job:     job,
+		})
+	})
 }
 
 // GetToolInstall reads the most recent local installation for a tool.
@@ -183,15 +365,4 @@ func availableForInstall(tool InstallTool, result ToolDetection) bool {
 	major, _, _ := strings.Cut(result.Version, ".")
 	version, _ := strconv.Atoi(major)
 	return result.Source != sourceSystem && version >= 7
-}
-
-func companionTool(tool InstallTool) InstallTool {
-	switch tool {
-	case toolNode:
-		return toolNPM
-	case toolNPM:
-		return toolNode
-	default:
-		return ""
-	}
 }

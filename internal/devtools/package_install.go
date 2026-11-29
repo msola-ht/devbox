@@ -23,42 +23,34 @@ type packageCommand struct {
 	dir  string
 }
 
-func (s *Service) installLocalTool(ctx context.Context, tool InstallTool, recipe installRecipe, channel InstallChannel, job *toolInstallJob) (ToolInstallStatus, string) {
-	installation := &s.installation
-	if channel != channelHomebrew && channel != channelAstral {
-		key := string(channel)
-		if !installation.claimInstaller(key) {
-			return installFailed, "同一安装渠道已有任务进行中，请稍后重试。"
+type commandEngineHooks struct {
+	lockKey        string
+	busyMessage    string
+	native         bool
+	prepare        func(ctx context.Context, ic installContext) (packageCommand, error)
+	interpretError func(ic installContext, cmd packageCommand, exitErr *exec.ExitError) (ToolInstallStatus, string, bool)
+	verify         func(ic installContext, results, companion []ToolDetection) (ToolInstallStatus, string)
+}
+
+func runCommandEngine(ctx context.Context, ic installContext, hooks commandEngineHooks) (ToolInstallStatus, string) {
+	installation := &ic.service.installation
+	if hooks.lockKey != "" {
+		if !installation.claimInstaller(hooks.lockKey) {
+			return installFailed, hooks.busyMessage
 		}
-		defer installation.releaseInstaller(key)
+		defer installation.releaseInstaller(hooks.lockKey)
 	}
-	results, err := recipe.detect(s, ctx, true)
+
+	results, err := ic.recipe.detect(ic.service, ctx, true)
 	if err != nil {
-		return installFailed, fmt.Sprintf("安装前无法检测 %s（%v）。", recipe.name, err)
+		return installFailed, fmt.Sprintf("安装前无法检测 %s（%v）。", ic.recipe.name, err)
 	}
-	if slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(tool, result) }) {
-		s.refreshCompanionTool(ctx, tool)
-		return installSucceeded, fmt.Sprintf("已检测到可用的 %s。", recipe.name)
-	}
-
-	switch channel {
-	case channelHomebrew:
-		return s.installHomebrewTool(ctx, tool, recipe, job)
-	case channelAstral:
-		return s.installUserUV(ctx, job)
+	if slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(ic.tool, result) }) {
+		ic.service.refreshCompanionTool(ctx, ic.spec.companion)
+		return installSucceeded, fmt.Sprintf("已检测到可用的 %s。", ic.recipe.name)
 	}
 
-	var cmd packageCommand
-	switch channel {
-	case channelWinGet:
-		cmd, err = s.winGetCommand(ctx, recipe.winget, tool == toolNode || tool == toolNPM)
-	case channelAPT:
-		cmd, err = aptCommand(recipe.apt)
-	case channelNPM:
-		cmd, err = s.npmCommand(ctx)
-	default:
-		return installFailed, "当前平台没有适用的安装渠道。"
-	}
+	cmd, err := hooks.prepare(ctx, ic)
 	if errors.Is(err, errMissingInstaller) {
 		return installMissingInstaller, err.Error()
 	}
@@ -66,67 +58,142 @@ func (s *Service) installLocalTool(ctx context.Context, tool InstallTool, recipe
 		return installFailed, err.Error()
 	}
 
-	message := fmt.Sprintf("正在安装 %s…", recipe.name)
+	message := fmt.Sprintf("正在安装 %s…", ic.recipe.name)
 	var runErr error
-	if channel == channelAPT || channel == channelWinGet {
-		runErr = installation.runNativePackageCommand(ctx, job, cmd, message+" 如系统要求，请完成授权。")
+	if hooks.native {
+		runErr = installation.runNativePackageCommand(ctx, ic.job, cmd, message+" 如系统要求，请完成授权。")
 	} else {
-		installation.updateMessage(job, message)
-		runErr = cmd.run(ctx, job)
+		installation.updateMessage(ic.job, message)
+		runErr = cmd.run(ctx, ic.job)
 	}
 	if errors.Is(runErr, context.Canceled) && ctx.Err() == nil {
 		return installCanceled, "安装已取消。"
 	}
-	installation.closeCancellation(ctx, job, fmt.Sprintf("正在重新检测 %s…", recipe.name))
-	results, companion, err := s.refreshInstalledTool(tool, recipe)
+
+	installation.closeCancellation(ctx, ic.job, fmt.Sprintf("正在重新检测 %s…", ic.recipe.name))
+	results, companion, err := ic.service.refreshInstalledTool(ic.recipe, ic.spec.companion)
+
 	var exitErr *exec.ExitError
-	if errors.As(runErr, &exitErr) {
-		switch {
-		case channel == channelAPT && cmd.path == "/usr/bin/pkexec" && exitErr.ExitCode() == 126:
-			return installCanceled, "已取消系统授权。"
-		case channel == channelAPT && cmd.path == "/usr/bin/pkexec" && exitErr.ExitCode() == 127:
-			return installFailed, "无法完成系统授权。请查看任务输出，或在终端使用 APT 安装。"
-		case channel == channelWinGet && uint32(exitErr.ExitCode()) == 0x8a150046:
-			return installFailed, "WinGet 源条款尚未接受。请在终端运行 winget search --source winget --id " + recipe.winget + "，阅读提示后重试。"
-		case channel == channelWinGet && uint32(exitErr.ExitCode()) == 0x8a150041:
-			return installFailed, "此软件包需要接受许可条款。请在终端运行 winget install --exact --source winget --id " + recipe.winget + "，查看并处理提示。"
+	if hooks.interpretError != nil && errors.As(runErr, &exitErr) {
+		if status, msg, handled := hooks.interpretError(ic, cmd, exitErr); handled {
+			return status, msg
 		}
 	}
 	if runErr != nil {
-		return installFailed, fmt.Sprintf("安装 %s 失败（%v）。请查看任务输出。", recipe.name, runErr)
+		return installFailed, fmt.Sprintf("安装 %s 失败（%v）。请查看任务输出。", ic.recipe.name, runErr)
 	}
-	if err == nil && slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(tool, result) }) {
-		if channel == channelNPM {
-			bin := userBinDir()
-			if availableAt(results, filepath.Join(bin, "pnpm")) {
-				return installSucceeded, fmt.Sprintf("已安装 pnpm 到 %s。", bin)
-			}
-			return installNotDetected, fmt.Sprintf("npm 安装已完成，暂未在 %s 检出 pnpm。", bin)
-		}
-		if (tool == toolNode || tool == toolNPM && channel == channelWinGet) && !slices.ContainsFunc(companion, availableTool) {
-			return installNotDetected, fmt.Sprintf("已检测到 %s，暂未检出同一安装包提供的 %s。", recipe.name, installRecipes[companionTool(tool)].name)
-		}
-		return installSucceeded, fmt.Sprintf("已安装 %s。", recipe.name)
+	if err != nil || !slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(ic.tool, result) }) {
+		return installNotDetected, fmt.Sprintf("安装命令已完成，暂未检出可用的 %s。", ic.recipe.name)
 	}
-	return installNotDetected, fmt.Sprintf("安装命令已完成，暂未检出可用的 %s。", recipe.name)
+	if hooks.verify != nil {
+		return hooks.verify(ic, results, companion)
+	}
+	if ic.spec.verifyCompanion && ic.spec.companion != "" && !slices.ContainsFunc(companion, availableTool) {
+		return installNotDetected, fmt.Sprintf("已检测到 %s，暂未检出同一安装包提供的 %s。", ic.recipe.name, installRecipes[ic.spec.companion].name)
+	}
+	return installSucceeded, fmt.Sprintf("已安装 %s。", ic.recipe.name)
 }
 
-func (s *Service) refreshInstalledTool(tool InstallTool, recipe installRecipe) ([]ToolDetection, []ToolDetection, error) {
+type winGetEngine struct{}
+
+func (winGetEngine) cancelMessage(recipe installRecipe) string {
+	return defaultInstallCancelMessage(recipe)
+}
+
+func (winGetEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	return runCommandEngine(ctx, ic, commandEngineHooks{
+		lockKey:     windowsPkgLockKey,
+		busyMessage: "同一安装渠道已有任务进行中，请稍后重试。",
+		native:      true,
+		prepare: func(ctx context.Context, ic installContext) (packageCommand, error) {
+			return ic.service.winGetCommand(ctx, ic.spec.packageID, ic.spec.installerType)
+		},
+		interpretError: func(ic installContext, _ packageCommand, exitErr *exec.ExitError) (ToolInstallStatus, string, bool) {
+			switch uint32(exitErr.ExitCode()) {
+			case 0x8a150046:
+				return installFailed, "WinGet 源条款尚未接受。请在终端运行 winget search --source winget --id " + ic.spec.packageID + "，阅读提示后重试。", true
+			case 0x8a150041:
+				return installFailed, "此软件包需要接受许可条款。请在终端运行 winget install --exact --source winget --id " + ic.spec.packageID + "，查看并处理提示。", true
+			default:
+				return "", "", false
+			}
+		},
+	})
+}
+
+type aptEngine struct{}
+
+func (aptEngine) cancelMessage(recipe installRecipe) string {
+	return defaultInstallCancelMessage(recipe)
+}
+
+func (aptEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	return runCommandEngine(ctx, ic, commandEngineHooks{
+		lockKey:     string(channelAPT),
+		busyMessage: "同一安装渠道已有任务进行中，请稍后重试。",
+		native:      true,
+		prepare: func(_ context.Context, ic installContext) (packageCommand, error) {
+			return aptCommand(ic.spec.packages)
+		},
+		interpretError: func(_ installContext, cmd packageCommand, exitErr *exec.ExitError) (ToolInstallStatus, string, bool) {
+			if cmd.path != "/usr/bin/pkexec" {
+				return "", "", false
+			}
+			switch exitErr.ExitCode() {
+			case 126:
+				return installCanceled, "已取消系统授权。", true
+			case 127:
+				return installFailed, "无法完成系统授权。请查看任务输出，或在终端使用 APT 安装。", true
+			default:
+				return "", "", false
+			}
+		},
+	})
+}
+
+type npmEngine struct{}
+
+func (npmEngine) cancelMessage(recipe installRecipe) string {
+	return defaultInstallCancelMessage(recipe)
+}
+
+func (npmEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	return runCommandEngine(ctx, ic, commandEngineHooks{
+		lockKey:     string(channelNPM),
+		busyMessage: "同一安装渠道已有任务进行中，请稍后重试。",
+		native:      false,
+		prepare: func(ctx context.Context, ic installContext) (packageCommand, error) {
+			return ic.service.npmCommand(ctx, ic.spec.packageID, ic.spec.minNodeMajor)
+		},
+		verify: func(ic installContext, results, _ []ToolDetection) (ToolInstallStatus, string) {
+			bin := userBinDir()
+			target := filepath.Join(bin, ic.recipe.bin)
+			if availableAt(results, target) {
+				return installSucceeded, fmt.Sprintf("已安装 %s 到 %s。", ic.recipe.name, bin)
+			}
+			return installNotDetected, fmt.Sprintf("npm 安装已完成，暂未在 %s 检出 %s。", bin, ic.recipe.name)
+		},
+	})
+}
+
+func (s *Service) refreshInstalledTool(recipe installRecipe, companionTool InstallTool) ([]ToolDetection, []ToolDetection, error) {
 	ctx := s.installation.ctx
 	var companion []ToolDetection
 	var checks sync.WaitGroup
-	if companionTool(tool) != "" {
-		checks.Go(func() { companion = s.refreshCompanionTool(ctx, tool) })
+	if companionTool != "" {
+		checks.Go(func() { companion = s.refreshCompanionTool(ctx, companionTool) })
 	}
 	results, err := recipe.detect(s, ctx, true)
 	checks.Wait()
 	return results, companion, err
 }
 
-func (s *Service) refreshCompanionTool(ctx context.Context, tool InstallTool) []ToolDetection {
-	if other := companionTool(tool); other != "" {
-		results, _ := installRecipes[other].detect(s, ctx, true)
-		return results
+func (s *Service) refreshCompanionTool(ctx context.Context, companionTool InstallTool) []ToolDetection {
+	if companionTool != "" {
+		if other, ok := installRecipes[companionTool]; ok {
+			results, _ := other.detect(s, ctx, true)
+			return results
+		}
 	}
 	return nil
 }
@@ -160,11 +227,11 @@ func (i *toolInstallation) runNativePackageCommand(ctx context.Context, job *too
 	if !i.beginNativeInstall(ctx, job, message) {
 		return context.Canceled
 	}
-	defer i.endNativeInstall()
+	defer i.endNativeInstall(job)
 	return cmd.run(context.WithoutCancel(ctx), job)
 }
 
-func (s *Service) winGetCommand(ctx context.Context, packageID string, nodeBundle bool) (packageCommand, error) {
+func (s *Service) winGetCommand(ctx context.Context, packageID, installerType string) (packageCommand, error) {
 	results, err := s.DetectWinGet(ctx, true)
 	if err != nil {
 		return packageCommand{}, fmt.Errorf("无法检测 WinGet：%w", err)
@@ -176,8 +243,8 @@ func (s *Service) winGetCommand(ctx context.Context, packageID string, nodeBundl
 	args := []string{
 		"install", "--id", packageID, "--exact", "--source", "winget", "--no-upgrade", "--disable-interactivity",
 	}
-	if nodeBundle {
-		args = append(args, "--installer-type", "wix")
+	if installerType != "" {
+		args = append(args, "--installer-type", installerType)
 	}
 	return packageCommand{path: results[index].Path, args: args}, nil
 }
@@ -198,7 +265,7 @@ func aptCommand(packages []string) (packageCommand, error) {
 	return packageCommand{path: pkexec, args: append([]string{"--disable-internal-agent", apt}, args...)}, nil
 }
 
-func (s *Service) npmCommand(ctx context.Context) (packageCommand, error) {
+func (s *Service) npmCommand(ctx context.Context, packageSpec string, minNodeMajor int) (packageCommand, error) {
 	results, err := s.DetectNPM(ctx, true)
 	if err != nil {
 		return packageCommand{}, err
@@ -223,7 +290,7 @@ func (s *Service) npmCommand(ctx context.Context) (packageCommand, error) {
 		output, err := runJavaScriptVersion(probeCtx, node, nil)
 		major, _, _ := strings.Cut(strings.TrimPrefix(firstOutputLine(output), "v"), ".")
 		version, _ := strconv.Atoi(major)
-		if err == nil && version >= 18 {
+		if err == nil && version >= minNodeMajor {
 			path = result.Path
 			break
 		}
@@ -232,7 +299,7 @@ func (s *Service) npmCommand(ctx context.Context) (packageCommand, error) {
 		return packageCommand{}, fmt.Errorf("无法检查 npm 使用的 Node.js：%w", err)
 	}
 	if path == "" {
-		return packageCommand{}, fmt.Errorf("未找到使用 Node.js 18 或更新版本的 npm，请先安装兼容的 Node.js 和 npm：%w", errMissingInstaller)
+		return packageCommand{}, fmt.Errorf("未找到使用 Node.js %d 或更新版本的 npm，请先安装兼容的 Node.js 和 npm：%w", minNodeMajor, errMissingInstaller)
 	}
 	bin := userBinDir()
 	if bin == "" {
@@ -245,7 +312,7 @@ func (s *Service) npmCommand(ctx context.Context) (packageCommand, error) {
 	}
 	return packageCommand{
 		path: path,
-		args: []string{"install", "--global", "--prefix", prefix, "pnpm@12"},
+		args: []string{"install", "--global", "--prefix", prefix, packageSpec},
 		dir:  filepath.Dir(prefix),
 		env:  append(env, "PATH="+filepath.Dir(path)+string(os.PathListSeparator)+os.Getenv("PATH")),
 	}, nil

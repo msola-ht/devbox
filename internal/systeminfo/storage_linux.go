@@ -30,7 +30,7 @@ func physicalDiskCapacity(ctx context.Context) *uint64 {
 		}
 		capacity, err := strconv.ParseUint(string(disk.Size), 10, 64)
 		if err != nil {
-			return nil
+			continue
 		}
 		total += capacity
 	}

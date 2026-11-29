@@ -68,9 +68,9 @@ export function ToolResultsDialog({
           aria-label={`${name} 检测结果`}
           tabIndex={0}
         >
-          {results.map((result) => (
+          {results.map((result, index) => (
             <ToolResult
-              key={JSON.stringify([result.path, result.status, result.version])}
+              key={`${result.path}\0${result.status}\0${result.version}\0${index}`}
               result={result}
             />
           ))}

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"runtime"
-	"strings"
 	"time"
 
 	"devbox/internal/localcmd"
@@ -34,16 +33,7 @@ func systemRoute(req *http.Request) (*url.URL, error) {
 	ctx, cancel := context.WithTimeout(req.Context(), 6*time.Second)
 	defer cancel()
 	target := url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host, Path: "/"}
-	environ := os.Environ()
-	env := make([]string, 0, len(environ))
-	for _, entry := range environ {
-		name, _, _ := strings.Cut(entry, "=")
-		switch strings.ToUpper(name) {
-		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
-			continue
-		}
-		env = append(env, entry)
-	}
+	env := stripProxyEnv(os.Environ())
 	output, err := localcmd.Output(ctx, executable, []string{systemRouteCommand, target.String()}, env)
 	if err != nil || len(output) == 0 {
 		return nil, err

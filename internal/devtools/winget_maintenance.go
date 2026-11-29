@@ -2,16 +2,15 @@ package devtools
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
+
+const wingetReleaseAPI = "https://api.github.com/repos/microsoft/winget-cli/releases/latest"
 
 const wingetModuleSetup = `
 $ErrorActionPreference = 'Stop'
@@ -34,36 +33,37 @@ Import-Module Microsoft.WinGet.Client
 Get-Command 'Microsoft.WinGet.Client\Repair-WinGetPackageManager' | Out-Null
 `
 
-func (s *Service) maintainWinGet(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+type winGetMaintenanceEngine struct{}
+
+func (winGetMaintenanceEngine) cancelMessage(installRecipe) string {
+	return "已取消 WinGet 操作。"
+}
+
+func (winGetMaintenanceEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	s, job := ic.service, ic.job
 	i := &s.installation
-	if !i.claimInstaller(string(channelWinGet)) {
+	if !i.claimInstaller(windowsPkgLockKey) {
 		return installFailed, "已有 Windows 安装任务进行中，请稍后重试。"
 	}
-	defer i.releaseInstaller(string(channelWinGet))
+	defer i.releaseInstaller(windowsPkgLockKey)
 
-	results, err := s.DetectWinGet(ctx, true)
-	if err != nil {
-		return installFailed, fmt.Sprintf("无法检查当前 WinGet（%v）。", err)
-	}
-	index := slices.IndexFunc(results, availableTool)
 	expectedVersion := ""
 	if job.task.Action == updateAction {
-		if index < 0 {
-			return installFailed, "当前 WinGet 不可用，请先安装或修复。"
+		current, err := s.currentWinGetVersion(ctx, "无法检查当前 WinGet")
+		if err != nil {
+			return installFailed, err.Error()
 		}
 		i.updateMessage(job, "正在检查 WinGet 稳定版…")
 		latest, err := s.latestWinGetVersion(ctx)
 		if err != nil {
 			return installFailed, fmt.Sprintf("无法查询 WinGet 稳定版（%v）。", err)
 		}
-		current := results[index].Version
-		currentNumber, valid := winGetVersionNumber(current)
-		latestNumber, _ := winGetVersionNumber(latest)
-		if !valid {
-			return installFailed, "无法比较当前 WinGet 版本。"
+		upToDate, message, err := compareWinGetVersion(current, latest)
+		if err != nil {
+			return installFailed, err.Error()
 		}
-		if slices.Compare(currentNumber[:], latestNumber[:]) >= 0 {
-			return installSucceeded, fmt.Sprintf("WinGet 当前为 %s，已达到稳定版 %s。", current, latest)
+		if upToDate {
+			return installSucceeded, message
 		}
 		// The release tag is checked before being included in the PowerShell command.
 		expectedVersion = latest
@@ -84,21 +84,16 @@ func (s *Service) maintainWinGet(ctx context.Context, job *toolInstallJob) (Tool
 	versionArgument := ""
 	if expectedVersion != "" {
 		// The Store may have refreshed App Installer while the module was being prepared.
-		current, err := s.DetectWinGet(ctx, true)
+		current, err := s.currentWinGetVersion(ctx, "无法复核当前 WinGet")
 		if err != nil {
-			return installFailed, fmt.Sprintf("无法复核当前 WinGet（%v）。", err)
+			return installFailed, err.Error()
 		}
-		index := slices.IndexFunc(current, availableTool)
-		if index < 0 {
-			return installFailed, "当前 WinGet 不可用，请先安装或修复。"
+		upToDate, message, err := compareWinGetVersion(current, expectedVersion)
+		if err != nil {
+			return installFailed, err.Error()
 		}
-		currentNumber, valid := winGetVersionNumber(current[index].Version)
-		expectedNumber, _ := winGetVersionNumber(expectedVersion)
-		if !valid {
-			return installFailed, "无法比较当前 WinGet 版本。"
-		}
-		if slices.Compare(currentNumber[:], expectedNumber[:]) >= 0 {
-			return installSucceeded, fmt.Sprintf("WinGet 当前为 %s，已达到稳定版 %s。", current[index].Version, expectedVersion)
+		if upToDate {
+			return installSucceeded, message
 		}
 		versionArgument = " -Version '" + expectedVersion + "'"
 	}
@@ -119,7 +114,7 @@ Microsoft.WinGet.Client\Repair-WinGetPackageManager` + versionArgument + " -Verb
 	if err != nil {
 		return installFailed, fmt.Sprintf("App Installer 维护失败（%v）。请查看任务输出。", err)
 	}
-	index = slices.IndexFunc(results, availableTool)
+	index := slices.IndexFunc(results, availableTool)
 	if detectErr != nil || index < 0 {
 		return installNotDetected, "App Installer 维护命令已完成，暂未检出可用的 WinGet。"
 	}
@@ -135,31 +130,40 @@ Microsoft.WinGet.Client\Repair-WinGetPackageManager` + versionArgument + " -Verb
 	return installSucceeded, fmt.Sprintf("WinGet %s 已可用。", version)
 }
 
+func (s *Service) currentWinGetVersion(ctx context.Context, failurePrefix string) (string, error) {
+	results, err := s.DetectWinGet(ctx, true)
+	if err != nil {
+		return "", fmt.Errorf("%s（%v）。", failurePrefix, err)
+	}
+	index := slices.IndexFunc(results, availableTool)
+	if index < 0 {
+		return "", errors.New("当前 WinGet 不可用，请先安装或修复。")
+	}
+	return results[index].Version, nil
+}
+
+func compareWinGetVersion(current, target string) (upToDate bool, message string, err error) {
+	currentNumber, valid := winGetVersionNumber(current)
+	targetNumber, _ := winGetVersionNumber(target)
+	if !valid {
+		return false, "", errors.New("无法比较当前 WinGet 版本。")
+	}
+	if slices.Compare(currentNumber[:], targetNumber[:]) >= 0 {
+		return true, fmt.Sprintf("WinGet 当前为 %s，已达到稳定版 %s。", current, target), nil
+	}
+	return false, "", nil
+}
+
 func (s *Service) latestWinGetVersion(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	client, err := s.installation.downloadClient(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer client.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/microsoft/winget-cli/releases/latest", nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	response, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GitHub 返回 HTTP %d", response.StatusCode)
-	}
 	var release struct {
 		Tag string `json:"tag_name"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&release); err != nil {
+	if err := fetchGitHubLatestRelease(ctx, client, wingetReleaseAPI, 20*time.Second, &release); err != nil {
 		return "", err
 	}
 	match := windowsPackageVersion.FindStringSubmatch(release.Tag)

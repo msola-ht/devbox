@@ -1,3 +1,5 @@
+import { setStoredValue } from "@/lib/storage";
+
 export type Theme = "light" | "dark";
 
 const storageKey = "color-scheme";
@@ -11,10 +13,5 @@ export function applyTheme(theme: Theme) {
   document
     .querySelector('meta[name="color-scheme"]')
     ?.setAttribute("content", theme);
-
-  try {
-    localStorage.setItem(storageKey, theme);
-  } catch {
-    // The selected theme still applies when storage is unavailable.
-  }
+  setStoredValue(storageKey, theme);
 }

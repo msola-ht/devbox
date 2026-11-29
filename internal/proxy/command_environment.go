@@ -8,20 +8,31 @@ import (
 )
 
 // CommandEnvironment applies the saved proxy mode to an installer subprocess.
-func CommandEnvironment(ctx context.Context, service *Service) ([]string, error) {
-	settings, err := service.Get(ctx)
+func (r *Runtime) CommandEnvironment(ctx context.Context) ([]string, error) {
+	settings, err := r.service.currentSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if settings == nil {
-		return nil, errInvalidSettings
-	}
 	env := os.Environ()
-	if settings.Mode == "system" {
+	if settings.Mode == ModeSystem {
 		return env, nil
 	}
-	filtered := env[:0]
-	for _, entry := range env {
+	filtered := stripProxyEnv(env)
+	if settings.Mode == ModeDirect {
+		return filtered, nil
+	}
+	scheme, err := r.service.cachedProxyProtocol(ctx, settings.Manual.Address)
+	if err != nil {
+		return nil, err
+	}
+	address := (&url.URL{Scheme: scheme, Host: settings.Manual.Address}).String()
+	return append(filtered, "http_proxy="+address, "https_proxy="+address, "all_proxy="+address,
+		"no_proxy=localhost,.localhost,127.0.0.0/8,::1"), nil
+}
+
+func stripProxyEnv(environ []string) []string {
+	filtered := make([]string, 0, len(environ))
+	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
 		switch strings.ToLower(name) {
 		case "http_proxy", "https_proxy", "all_proxy", "ftp_proxy", "no_proxy":
@@ -29,14 +40,5 @@ func CommandEnvironment(ctx context.Context, service *Service) ([]string, error)
 		}
 		filtered = append(filtered, entry)
 	}
-	if settings.Mode == "direct" {
-		return filtered, nil
-	}
-	scheme, err := proxyProtocol(ctx, settings.Manual.Address)
-	if err != nil {
-		return nil, err
-	}
-	address := (&url.URL{Scheme: scheme, Host: settings.Manual.Address}).String()
-	return append(filtered, "http_proxy="+address, "https_proxy="+address, "all_proxy="+address,
-		"no_proxy=localhost,.localhost,127.0.0.0/8,::1"), nil
+	return filtered
 }

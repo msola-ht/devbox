@@ -2,6 +2,7 @@ package configfile
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -13,6 +14,32 @@ func Path(name string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "devbox", name), nil
+}
+
+// Read reads a named Devbox configuration file. When the file does not exist,
+// found is false and err is nil.
+func Read(name string) (data []byte, found bool, err error) {
+	path, err := Path(name)
+	if err != nil {
+		return nil, false, err
+	}
+	data, err = os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return data, true, nil
+}
+
+// Write encodes value as JSON into a named Devbox configuration file.
+func Write(name string, value any) error {
+	path, err := Path(name)
+	if err != nil {
+		return err
+	}
+	return WriteJSON(path, value)
 }
 
 // WriteJSON writes a complete value before replacing the destination file.

@@ -3,7 +3,6 @@ package proxy
 import (
 	"encoding/json"
 	"errors"
-	"os"
 
 	"devbox/internal/configfile"
 )
@@ -19,16 +18,12 @@ type storedSettings struct {
 }
 
 func loadSettings() (Settings, error) {
-	path, err := configfile.Path(settingsFile)
-	if err != nil {
-		return Settings{}, errors.New("无法确定代理设置位置。")
-	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return defaultSettings(), nil
-	}
+	data, found, err := configfile.Read(settingsFile)
 	if err != nil {
 		return Settings{}, errors.New("无法读取代理设置。")
+	}
+	if !found {
+		return defaultSettings(), nil
 	}
 	cfg := storedSettings{Settings: Settings{Manual: defaultSettings().Manual}}
 	if err := json.Unmarshal(data, &cfg); err != nil || cfg.Version != settingsVersion || !validMode(cfg.Mode) {
@@ -43,11 +38,7 @@ func loadSettings() (Settings, error) {
 }
 
 func saveSettings(settings Settings) error {
-	path, err := configfile.Path(settingsFile)
-	if err != nil {
-		return errors.New("无法确定代理设置位置。")
-	}
-	if err := configfile.WriteJSON(path, storedSettings{Version: settingsVersion, Settings: settings}); err != nil {
+	if err := configfile.Write(settingsFile, storedSettings{Version: settingsVersion, Settings: settings}); err != nil {
 		return errors.New("无法保存代理设置。")
 	}
 	return nil

@@ -26,11 +26,14 @@ export interface ManualConfig {
   address: string;
 }
 
+/** Mode identifies how Devbox routes outbound traffic. */
+export type Mode = "system" | "manual" | "direct";
+
 export type RouteStatus = "direct" | "proxy" | "error";
 
 /** Settings contains the effective mode and the last manual proxy. */
 export interface Settings {
-  mode: string;
+  mode: Mode;
   manual: ManualConfig;
 }
 
@@ -103,6 +106,7 @@ export type ToolInstallStatus = "running" | "canceling" | "succeeded" | "failed"
 export interface ToolInstallTask {
   id: number;
   action: ToolInstallAction;
+  channel?: InstallChannel;
   status: ToolInstallStatus;
   message: string;
   output: string;
@@ -190,18 +194,26 @@ export const DevToolsService = {
   startProjectUVUninstall: bind<[string], ToolInstallTask>("DevToolsService.StartProjectUVUninstall", (project: string) => [project]),
   /** StartProjectUVUpdate checks for and installs the latest project uv release. */
   startProjectUVUpdate: bind<[string], ToolInstallTask>("DevToolsService.StartProjectUVUpdate", (project: string) => [project]),
-  /** StartToolInstall starts the supported installation for a tool. */
+  /** StartToolInstall starts the default supported installation channel for a tool. */
   startToolInstall: bind<[InstallTool], ToolInstallTask>("DevToolsService.StartToolInstall", (tool: InstallTool) => [tool]),
+  /**
+   * StartToolInstallWithChannel starts a tool installation using a specific channel
+   * when provided, or the first supported channel for this platform otherwise.
+   */
+  startToolInstallWithChannel: bind<[InstallTool, InstallChannel], ToolInstallTask>("DevToolsService.StartToolInstallWithChannel", (tool: InstallTool, channel: InstallChannel) => [tool, channel]),
   /** StartUVInstall starts a uv installation or returns the active task in this scope. */
   startUVInstall: bind<[string], ToolInstallTask>("DevToolsService.StartUVInstall", (project: string) => [project]),
   /** StartWinGetUpdate updates the current user's App Installer to a newer stable release. */
   startWinGetUpdate: bind<[], ToolInstallTask>("DevToolsService.StartWinGetUpdate", () => []),
 } as const;
 
+/** Service exposes workspace directory selection and system file manager hooks to MyGo. */
 export const ProjectDialog = {
   createDefaultDirectory: bind<[], string>("ProjectDialog.CreateDefaultDirectory", () => []),
   defaultDirectory: bind<[], string>("ProjectDialog.DefaultDirectory", () => []),
   openDefaultDirectory: bind<[], string>("ProjectDialog.OpenDefaultDirectory", () => []),
+  /** OpenDirectory validates and opens an existing workspace directory in the system file manager. */
+  openDirectory: bind<[string], void>("ProjectDialog.OpenDirectory", (path: string) => [path]),
   selectDirectory: bind<[], string>("ProjectDialog.SelectDirectory", () => []),
   validateDirectory: bind<[string], void>("ProjectDialog.ValidateDirectory", (path: string) => [path]),
 } as const;

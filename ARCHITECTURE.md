@@ -9,7 +9,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | 位置 | 职责 |
 | --- | --- |
 | [main.go](main.go) | 分派系统代理查询子命令，组装 Go 服务和退出清理，创建窗口并启动 MyGo 应用 |
-| [project_dialog.go](project_dialog.go) | 将项目目录操作接入原生目录选择、文件管理器和 MyGo 绑定 |
+| [quit_guard.go](quit_guard.go) | 以原子状态管理关闭拦截、会话结束标记与弹窗防重，支持注册式退出守卫 |
 | [mygo.config.ts](mygo.config.ts) | 配置前端开发地址、构建命令、产物和接口生成路径 |
 | [src/main.tsx](src/main.tsx) | 恢复上次路由，挂载 React、StrictMode、HashRouter 和浮动提示 |
 | [src/app.tsx](src/app.tsx) | 将合法路由映射为页面，组合应用外壳、导航和页面 |
@@ -24,7 +24,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [internal/systeminfo](internal/systeminfo/index.md) | 当前的系统信息业务，包括采集、快照存储与服务编排 |
 | [internal/runtimeenv](internal/runtimeenv/index.md) | 用户主目录和默认登录 Shell 查询 |
 | [internal/devtools](internal/devtools/index.md) | 本机开发工具检测与 macOS、Windows、Ubuntu 的安装 |
-| [internal/projectdir](internal/projectdir/index.md) | 默认工作目录、项目路径校验与受限的工具目录访问 |
+| [internal/projectdir](internal/projectdir/index.md) | 默认工作目录、项目路径校验、受限工具目录访问与 `ProjectDialog` MyGo 绑定服务 |
 | [internal/proxy](internal/proxy/index.md) | 代理配置、路由解析和连接检查 |
 | [internal/configfile](internal/configfile/index.md) | 配置文件定位和 JSON 写入 |
 | [internal/localcmd](internal/localcmd/index.md) | 本机命令执行、输出与子进程取消 |
@@ -86,7 +86,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 
 前端调用返回 Promise，通过 `await` 等待结果，界面仍可响应。每次 MyGo 绑定调用在独立 goroutine 中执行；Go 服务内部按业务顺序执行，只有独立工作才并行。
 
-概览和开发工具的缓存读取与重新采集共用普通调用。概览的统一刷新发起独立请求，各卡片随各自的结果更新。Go 在系统信息采集中并行查询 GPU 和磁盘。
+概览和开发工具的缓存读取与重新采集共用普通调用。概览页的系统信息与运行环境卡片各自发起独立请求并按结果更新。Go 在系统信息采集中并行查询 GPU 和磁盘。
 
 普通调用是当前默认方式；Channel、Event 和后台任务在出现对应需求时按下表引入。
 
@@ -113,7 +113,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | --- | --- |
 | 系统信息 | 本机采集为数据来源，`SystemService` 保留本次运行中最近一次采集结果，文件快照供下次启动读取 |
 | 当前展示的快照、刷新中和错误 | 查询 Hook 的 React 内存状态 |
-| 运行环境 | `EnvironmentService` 的会话内结果，由概览统一刷新 |
+| 运行环境 | `EnvironmentService` 的会话内结果，由运行环境卡片独立刷新 |
 | 开发工具检测结果 | `DevToolsService` 的会话内结果，按工具单独刷新 |
 | 工具安装任务与最近输出 | `DevToolsService` 按工具保留本次运行中最近的任务与输出，页面负责查询与展示 |
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
@@ -149,7 +149,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 
 ### 页面加载与刷新
 
-[概览页](src/features/workspace/workspace-page.tsx) 分别读取系统信息和运行环境。一个“刷新概览”按钮触发两项独立查询，各卡片按各自的完成或失败状态更新。首次读取期间显示占位，刷新期间保留已有数据。离开页面时取消两项读取。
+[概览页](src/features/workspace/workspace-page.tsx) 分别读取系统信息和运行环境，两张卡片通过共用 [info-card.tsx](src/components/info-card.tsx) 各自提供独立刷新与失败重试。首次读取期间显示骨架占位，刷新期间保留已有数据，系统信息卡片展示采集时间。离开页面时取消两项读取。
 
 ### 快照文件
 
@@ -159,7 +159,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 
 ## 运行环境
 
-概览页在系统信息右侧显示[运行环境卡片](src/features/runtime-env/environment-card.tsx)，内容较窄时改为纵向排列。`EnvironmentService.get(false)` 使用本次运行中的结果，首次读取时查询用户主目录和默认登录 Shell。刷新概览时调用 `get(true)` 重新读取。
+概览页在系统信息右侧显示[运行环境卡片](src/features/runtime-env/environment-card.tsx)，内容较窄时改为纵向排列。`EnvironmentService.get(false)` 使用本次运行中的结果，首次读取时查询用户主目录和默认登录 Shell。点击运行环境卡片的刷新按钮时调用 `get(true)` 重新读取。
 
 `homeDir` 由 Go 的 `os.UserHomeDir` 读取，桌面端取自进程的 `HOME` 或 `USERPROFILE`。在 macOS 和 Linux 上，`loginShell` 通过 UID 查询系统账号，分别调用 `/usr/bin/dscacheutil` 和 `/usr/bin/getent`。查询期限为两秒。主目录缺失、默认登录 Shell 查询失败或平台不适用时，对应字段为空，页面显示“暂不可用”。
 
@@ -211,8 +211,9 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 | 前端调用 | 行为 |
 | --- | --- |
-| `DevToolsService.getToolInstallOptions()` | 返回各工具在当前平台上的安装渠道 |
-| `DevToolsService.startToolInstall(tool)` | 启动固定渠道的安装。同一工具已有活动任务时返回该任务 |
+| `DevToolsService.getToolInstallOptions()` | 返回各工具在当前平台上的有序安装渠道列表 |
+| `DevToolsService.startToolInstall(tool)` | 启动默认首选渠道的安装。同一工具已有活动任务时返回该任务 |
+| `DevToolsService.startToolInstallWithChannel(tool, channel)` | 启动指定渠道（或空渠道时首选渠道）的安装，面向后续多渠道选择 |
 | `DevToolsService.startWinGetUpdate()` | 检查并更新当前用户的 WinGet，同一工具已有任务时返回该任务 |
 | `DevToolsService.getToolInstall(tool)` | 读取最近任务的标识、状态、是否可取消、下载进度、提示和最近 16 KiB 的合并输出。未启动过时返回 `null` |
 | `DevToolsService.cancelToolInstall(tool, id)` | 请求取消标识匹配且尚可取消的任务，返回当前任务快照 |
@@ -231,9 +232,9 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 ## 工作目录
 
-概览页的[工作目录条](src/features/workspace/project-directory-bar.tsx) 通过 `ProjectDialog.selectDirectory()` 选择目录。原生对话框返回解析符号链接后的绝对路径，取消时返回空字符串。确认自选目录时，`ProjectDialog.validateDirectory()` 校验目录可读。概览在准备成功后提交当前选择并保存界面偏好。离开概览会取消等待，尚未提交的选择随页面丢弃。
+概览页的[工作目录条](src/features/workspace/project-directory-bar.tsx) 通过 [use-project-directory.ts](src/features/workspace/use-project-directory.ts) 管理目录状态：调用 `ProjectDialog.selectDirectory()` 选择目录后直接通过 `ProjectDialog.validateDirectory()` 校验并生效保存；失败时保留当前目录并提示错误。离开概览会取消进行中的校验或初始化。
 
-打开概览且没有保存工作目录时，`ProjectDialog.createDefaultDirectory()` 创建或复用用户主目录下的 `.heforge-devbox`。概览通过文件夹图标打开默认目录，当前使用自选目录时提供恢复默认目录的图标，恢复前仍需预览和确认。创建默认目录和校验自选目录都在短 IPC 调用内完成。
+打开概览且没有保存工作目录时，`ProjectDialog.createDefaultDirectory()` 创建或复用用户主目录下的 `.heforge-devbox`，同时同步默认目录路径避免重复查询。概览通过文件夹图标调用 `ProjectDialog.openDirectory()` 打开当前生效的工作目录；当前使用自选目录时提供恢复默认目录的图标，点击后直接恢复并保存。
 
 ### 保留的项目 uv 服务
 

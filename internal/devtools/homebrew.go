@@ -23,16 +23,16 @@ func (entries *homebrewEntries) location(tool InstallTool) homebrewLocation {
 	return entries.paths[tool]
 }
 
-func (entries *homebrewEntries) remember(tool InstallTool, location homebrewLocation) {
+func (entries *homebrewEntries) remember(tool, companion InstallTool, location homebrewLocation) {
 	entries.mu.Lock()
 	defer entries.mu.Unlock()
 	if entries.paths == nil {
 		entries.paths = make(map[InstallTool]homebrewLocation)
 	}
 	entries.paths[tool] = location
-	if other := companionTool(tool); other != "" {
-		entries.paths[other] = homebrewLocation{
-			bin:    filepath.Join(filepath.Dir(location.bin), installRecipes[other].bin),
+	if companion != "" {
+		entries.paths[companion] = homebrewLocation{
+			bin:    filepath.Join(filepath.Dir(location.bin), installRecipes[companion].bin),
 			cellar: location.cellar,
 		}
 	}

@@ -7,7 +7,6 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ThemeToggle } from "@/features/theme/theme-toggle";
 import { getStoredValue, setStoredValue } from "@/lib/storage";
 
 const sidebarOpenKey = "devbox:sidebar-open";
@@ -15,12 +14,13 @@ const sidebarOpenKey = "devbox:sidebar-open";
 interface AppShellProps {
   sidebar: ReactNode;
   breadcrumb: ReactNode;
+  headerAction?: ReactNode;
   children: ReactNode;
 }
 
-export function AppShell({ sidebar, breadcrumb, children }: AppShellProps) {
+export function AppShell({ sidebar, breadcrumb, headerAction, children }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(
-    () => getStoredValue(sidebarOpenKey) === "true",
+    () => getStoredValue(sidebarOpenKey) !== "false",
   );
 
   function handleSidebarOpenChange(open: boolean) {
@@ -41,9 +41,7 @@ export function AppShell({ sidebar, breadcrumb, children }: AppShellProps) {
                 className="mr-2 h-4 data-[orientation=vertical]:self-center"
               />
               {breadcrumb}
-              <div className="ml-auto">
-                <ThemeToggle />
-              </div>
+              {headerAction && <div className="ml-auto">{headerAction}</div>}
             </div>
           </header>
           <div className="flex flex-1 flex-col p-4">{children}</div>

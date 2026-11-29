@@ -36,9 +36,9 @@ export function ThemeToggle() {
         }
       >
         {isDark ? (
-          <SunIcon data-icon="inline-start" />
+          <SunIcon aria-hidden />
         ) : (
-          <MoonIcon data-icon="inline-start" />
+          <MoonIcon aria-hidden />
         )}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

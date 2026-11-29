@@ -105,6 +105,7 @@ func systemInfo(ctx context.Context) (SystemProxyInfo, error) {
 
 type manualResolver struct {
 	address  string
+	resolve  func(context.Context, string) (string, error)
 	mu       sync.Mutex
 	protocol string
 }
@@ -122,7 +123,11 @@ func (r *manualResolver) proxy(req *http.Request) (*url.URL, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.protocol == "" {
-		protocol, err := proxyProtocol(req.Context(), r.address)
+		resolve := r.resolve
+		if resolve == nil {
+			resolve = proxyProtocol
+		}
+		protocol, err := resolve(req.Context(), r.address)
 		if err != nil {
 			return nil, err
 		}
@@ -157,19 +162,49 @@ func proxyProtocol(ctx context.Context, address string) (string, error) {
 	return "http", nil
 }
 
-func transportFor(settings Settings) (*http.Transport, error) {
+func (e *protocolEntry) clear() {
+	e.mu.Lock()
+	e.address = ""
+	e.protocol = ""
+	e.expires = time.Time{}
+	e.mu.Unlock()
+}
+
+func (s *Service) cachedProxyProtocol(ctx context.Context, address string) (string, error) {
+	now := time.Now()
+	s.protocolCache.mu.Lock()
+	if s.protocolCache.address == address && s.protocolCache.protocol != "" && now.Before(s.protocolCache.expires) {
+		protocol := s.protocolCache.protocol
+		s.protocolCache.mu.Unlock()
+		return protocol, nil
+	}
+	s.protocolCache.mu.Unlock()
+
+	protocol, err := proxyProtocol(ctx, address)
+	if err != nil {
+		return "", err
+	}
+	s.protocolCache.mu.Lock()
+	s.protocolCache.address = address
+	s.protocolCache.protocol = protocol
+	s.protocolCache.expires = time.Now().Add(30 * time.Second)
+	s.protocolCache.mu.Unlock()
+	return protocol, nil
+}
+
+func transportFor(settings Settings, resolveProtocol func(context.Context, string) (string, error)) (*http.Transport, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	switch settings.Mode {
-	case "direct":
+	case ModeDirect:
 		transport.Proxy = nil
-	case "system":
+	case ModeSystem:
 		transport.Proxy = systemProxy
-	case "manual":
+	case ModeManual:
 		manual, err := normalizeManual(settings.Manual)
 		if err != nil {
 			return nil, err
 		}
-		transport.Proxy = (&manualResolver{address: manual.Address}).proxy
+		transport.Proxy = (&manualResolver{address: manual.Address, resolve: resolveProtocol}).proxy
 	default:
 		return nil, errInvalidMode
 	}
@@ -177,15 +212,12 @@ func transportFor(settings Settings) (*http.Transport, error) {
 }
 
 // DownloadClient creates an HTTP client with the saved proxy settings.
-func DownloadClient(ctx context.Context, service *Service) (*http.Client, error) {
-	settings, err := service.Get(ctx)
+func (r *Runtime) DownloadClient(ctx context.Context) (*http.Client, error) {
+	settings, err := r.service.currentSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if settings == nil {
-		return nil, errInvalidSettings
-	}
-	transport, err := transportFor(*settings)
+	transport, err := transportFor(settings, r.service.cachedProxyProtocol)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +225,7 @@ func DownloadClient(ctx context.Context, service *Service) (*http.Client, error)
 }
 
 func checkConnection(ctx context.Context, settings Settings) error {
-	transport, err := transportFor(settings)
+	transport, err := transportFor(settings, proxyProtocol)
 	if err != nil {
 		return err
 	}

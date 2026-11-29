@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
 	"log"
-	"net/http"
 	"os"
-	"sync/atomic"
 
 	"devbox/internal/devtools"
+	"devbox/internal/projectdir"
 	"devbox/internal/proxy"
 	"devbox/internal/runtimeenv"
 	"devbox/internal/systeminfo"
@@ -24,41 +22,24 @@ func main() {
 	}
 
 	proxyService := &proxy.Service{}
-	toolsService, stopTools := devtools.NewService(func(ctx context.Context) ([]string, error) {
-		return proxy.CommandEnvironment(ctx, proxyService)
-	}, func(ctx context.Context) (*http.Client, error) {
-		return proxy.DownloadClient(ctx, proxyService)
-	})
+	proxyRuntime := proxy.NewRuntime(proxyService)
+	toolsService, stopTools := devtools.NewService(proxyRuntime.CommandEnvironment, proxyRuntime.DownloadClient)
 	mygo.App.OnQuit(stopTools)
-	var installNotice atomic.Bool
-	sessionEnding := false
-	guardClose := func(sessionEnding bool, preventClose func(), parent *mygo.Window) {
-		if sessionEnding || devtools.PrepareQuit(toolsService) {
-			return
-		}
-		preventClose()
-		if installNotice.CompareAndSwap(false, true) {
-			go func() {
-				defer installNotice.Store(false)
-				_, _ = mygo.Dialog.Message(mygo.MessageOptions{
-					Parent:  parent,
-					Title:   "正在安装开发工具",
-					Message: "请等待安装结束后再退出。如果系统正在请求授权，请完成或关闭授权窗口。",
-				})
-			}()
-		}
-	}
-	mygo.App.OnBeforeQuit(func(event *mygo.QuitEvent) {
-		sessionEnding = event.SessionEnding
-		guardClose(event.SessionEnding, event.PreventDefault, nil)
+
+	guard := newQuitGuard(quitBlocker{
+		canQuit:        func() bool { return devtools.PrepareQuit(toolsService) },
+		onQuitCanceled: func() { devtools.ResumeAfterCanceledQuit(toolsService) },
+		title:          "正在安装开发工具",
+		message:        "请等待安装结束后再退出。如果系统正在请求授权，请完成或关闭授权窗口。",
 	})
-	mygo.App.OnQuitCanceled(func() { devtools.ResumeAfterCanceledQuit(toolsService) })
+	mygo.App.OnBeforeQuit(guard.beforeQuit)
+	mygo.App.OnQuitCanceled(guard.quitCanceled)
 
 	mygo.BindAs("SystemService", &systeminfo.Service{})
 	mygo.BindAs("EnvironmentService", &runtimeenv.Service{})
 	mygo.BindAs("ProxyService", proxyService)
 	mygo.BindAs("DevToolsService", toolsService)
-	mygo.BindAs("ProjectDialog", projectDialog{})
+	mygo.BindAs("ProjectDialog", projectdir.Service{})
 
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{
@@ -74,7 +55,7 @@ func main() {
 			URL: "/",
 		})
 		window.OnClose(func(event *mygo.CloseEvent) {
-			guardClose(sessionEnding, event.PreventDefault, window)
+			guard.windowClose(window, event)
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
