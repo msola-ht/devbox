@@ -29,6 +29,17 @@ export interface ManualConfig {
 /** Mode identifies how Devbox routes outbound traffic. */
 export type Mode = "system" | "manual" | "direct";
 
+/** PathStatus describes whether a tool directory is in PATH or managed in the user's shell profile. */
+export interface PathStatus {
+  supported: boolean;
+  dir: string;
+  inProcessPath: boolean;
+  inProfile: boolean;
+  managed: boolean;
+  profilePath: string;
+  exportCommand: string;
+}
+
 export type RouteStatus = "direct" | "proxy" | "error";
 
 /** Settings contains the effective mode and the last manual proxy. */
@@ -132,6 +143,16 @@ export const SystemService = {
 export const EnvironmentService = {
   /** Get returns the last environment reading or reads it from the system. */
   get: bind<[boolean], EnvironmentInfo>("EnvironmentService.Get", (refresh: boolean) => [refresh]),
+} as const;
+
+/** Service manages opt-in Devbox PATH entries inside the user's shell profile. */
+export const ShellEnvService = {
+  /** AddPath adds dir to the Devbox-managed block in the user's shell profile. */
+  addPath: bind<[string], PathStatus>("ShellEnvService.AddPath", (dir: string) => [dir]),
+  /** GetPathStatus inspects whether dir is already in PATH or managed by Devbox in the login shell profile. */
+  getPathStatus: bind<[string], PathStatus>("ShellEnvService.GetPathStatus", (dir: string) => [dir]),
+  /** RemovePath removes dir from the Devbox-managed block in the user's shell profile. */
+  removePath: bind<[string], PathStatus>("ShellEnvService.RemovePath", (dir: string) => [dir]),
 } as const;
 
 /** Service owns the proxy configuration and exposes the settings operations. */

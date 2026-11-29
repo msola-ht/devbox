@@ -104,7 +104,7 @@ func (s *Service) applyProjectUV(ctx context.Context, project string, job *toolI
 }
 
 func (install *toolInstallation) stageProjectUV(ctx context.Context, tools *os.Root, stageName, currentVersion string, job *toolInstallJob) (*os.Root, error) {
-	client, err := install.downloadClient(ctx)
+	client, err := install.proxy.DownloadClient(ctx)
 	if err != nil {
 		return nil, err
 	}

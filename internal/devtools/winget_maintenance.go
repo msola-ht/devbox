@@ -155,7 +155,7 @@ func compareWinGetVersion(current, target string) (upToDate bool, message string
 }
 
 func (s *Service) latestWinGetVersion(ctx context.Context) (string, error) {
-	client, err := s.installation.downloadClient(ctx)
+	client, err := s.installation.proxy.DownloadClient(ctx)
 	if err != nil {
 		return "", err
 	}

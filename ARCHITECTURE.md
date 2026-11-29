@@ -23,6 +23,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [src/mygo.ts](src/mygo.ts) | MyGo 生成的 TypeScript 类型与服务调用入口 |
 | [internal/systeminfo](internal/systeminfo/index.md) | 当前的系统信息业务，包括采集、快照存储与服务编排 |
 | [internal/runtimeenv](internal/runtimeenv/index.md) | 用户主目录和默认登录 Shell 查询 |
+| [internal/shellenv](internal/shellenv/index.md) | Unix 登录 Shell 配置文件的 Devbox `PATH` 标记块检测、写入与移除 |
 | [internal/devtools](internal/devtools/index.md) | 本机开发工具检测与 macOS、Windows、Ubuntu 的安装 |
 | [internal/projectdir](internal/projectdir/index.md) | 默认工作目录、项目路径校验、受限工具目录访问与 `ProjectDialog` MyGo 绑定服务 |
 | [internal/proxy](internal/proxy/index.md) | 代理配置、路由解析和连接检查 |
@@ -43,6 +44,8 @@ flowchart TD
     Client --> Service[Go Service]
     Service --> System[系统信息]
     Service --> Environment[运行环境]
+    Service --> ShellEnv[Shell PATH 配置]
+    ShellEnv --> Environment
     Service --> DevTools[开发工具检测与安装]
     Service --> ProjectDialog[项目目录绑定]
     DevTools --> ProjectDirectory[项目目录]
@@ -76,7 +79,7 @@ flowchart TD
 
 ### 当前通信入口
 
-Go 在 `main.go` 中注册系统信息服务 `SystemService`、运行环境服务 `EnvironmentService`、开发工具服务 `DevToolsService`、代理设置服务 `ProxyService` 和目录操作 `ProjectDialog`。前端通过 `src/mygo.ts` 中生成的接口调用它们。
+Go 在 `main.go` 中注册系统信息服务 `SystemService`、运行环境服务 `EnvironmentService`、Shell 环境服务 `ShellEnvService`、开发工具服务 `DevToolsService`、代理设置服务 `ProxyService` 和目录操作 `ProjectDialog`。前端通过 `src/mygo.ts` 中生成的接口调用它们。
 
 `src/mygo.ts` 是生成产物，类型与方法签名以 Go 定义为源。修改 Go 对外契约后运行 `bun run generate`，同步调整调用方并检查类型。前端共用生成类型与调用入口。
 
@@ -114,6 +117,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | 系统信息 | 本机采集为数据来源，`SystemService` 保留本次运行中最近一次采集结果，文件快照供下次启动读取 |
 | 当前展示的快照、刷新中和错误 | 查询 Hook 的 React 内存状态 |
 | 运行环境 | `EnvironmentService` 的会话内结果，由运行环境卡片独立刷新 |
+| Shell PATH 标记块 | `ShellEnvService` 按用户显式操作读写 Unix 登录 Shell 配置文件（`~/.zshrc`、`~/.bash_profile`、`~/.bashrc`、`~/.profile`）中的 `# >>> devbox path >>>` 标记块 |
 | 开发工具检测结果 | `DevToolsService` 的会话内结果，按工具单独刷新 |
 | 工具安装任务与最近输出 | `DevToolsService` 按工具保留本次运行中最近的任务与输出，页面负责查询与展示 |
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
@@ -230,6 +234,18 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 系统自带工具禁止卸载。开发工具页支持本机检测、安装及 WinGet 手动维护。
 
+### Shell PATH 可选配置
+
+在 macOS 和 Linux 上，对于常见不在默认交互 Shell `PATH` 中的安装目录（Homebrew keg-only 的 `*/opt/*/bin` 和用户目录 `*/.local/bin`），[tool-path-action.tsx](src/features/devtools/tool-path-action.tsx) 通过 `ShellEnvService` 提供状态检测、一键写入/移除和复制 `export PATH` 命令。
+
+| 前端调用 | 行为 |
+| --- | --- |
+| `ShellEnvService.getPathStatus(dir)` | 检查目录是否在进程 `PATH`、用户配置文件或 Devbox 标记块中，返回目标配置文件与 `export PATH` 命令 |
+| `ShellEnvService.addPath(dir)` | 校验绝对目录存在且无特殊字符后，解析符号链接目标并以原子方式追加到 `# >>> devbox path >>>` 标记块 |
+| `ShellEnvService.removePath(dir)` | 仅从 Devbox 标记块移除该目录；块为空时整块删除，不改动用户其他配置 |
+
+遇到未闭合或重复标记块时拒绝自动写入并报错；非 POSIX Shell（如 `fish`、`csh`、`tcsh`）返回 `supported: false`。共用同一目录的工具卡片通过模块级目录订阅实时同步状态。
+
 ## 工作目录
 
 概览页的[工作目录条](src/features/workspace/project-directory-bar.tsx) 通过 [use-project-directory.ts](src/features/workspace/use-project-directory.ts) 管理目录状态：调用 `ProjectDialog.selectDirectory()` 选择目录后直接通过 `ProjectDialog.validateDirectory()` 校验并生效保存；失败时保留当前目录并提示错误。离开概览会取消进行中的校验或初始化。
@@ -264,7 +280,7 @@ Go 每 200 毫秒采样已下载字节，并通过任务状态返回下载百分
 
 代理配置保存在 `os.UserConfigDir()/devbox/proxy.json`，当前格式版本为 `1`。设置页识别无效文件后提供恢复默认设置操作。保存或恢复失败时保留当前配置。服务首次读取或保存时加载配置，服务注册和接口生成期间无需读取。
 
-连接检查和 uv 发行包下载共用应用内的 HTTP 代理路由。连接检查使用表单草稿，uv 发行包下载使用已保存设置。应用按同一设置为 Homebrew 与 npm 设置子进程环境，WinGet 和 APT 采用各自的系统连接设置。手动代理客户端首次请求通过 SOCKS5 握手识别所选地址，未识别到无认证 SOCKS5 时使用 HTTP，探测结果由客户端复用。应用内的系统和手动模式都绕过本机回环地址。连接检查在 HTTP `CONNECT` 阶段识别代理认证错误。
+连接检查和 uv 发行包下载共用应用内的 HTTP 代理路由。连接检查使用表单草稿，uv 发行包下载使用已保存设置。应用按同一设置为 Homebrew 与 npm 设置子进程环境，为 Ubuntu APT 通过单次命令行 `-o Acquire::http::Proxy` / `Acquire::https::Proxy` 传入代理（直连传 `false`），为 Windows Chocolatey 引导在当次提权进程中透传 HTTP 代理（直连清空代理变量），WinGet 采用 Windows 系统连接设置。手动代理客户端首次请求通过 SOCKS5 握手识别所选地址，未识别到无认证 SOCKS5 时使用 HTTP，探测结果由客户端复用。应用内的系统和手动模式都绕过本机回环地址。连接检查在 HTTP `CONNECT` 阶段识别代理认证错误。
 
 实际路由展示和连接检查共用系统代理解析。启动环境中的 `HTTP_PROXY`、`HTTPS_PROXY` 各自优先，`ALL_PROXY` 填补缺少的协议配置，`NO_PROXY` 匹配的目标直连。请求协议没有环境代理时，交由 MyGo 的 `netproxy.Proxy` 按平台解析。没有代理环境变量时，MyGo 在应用进程内按协议和主机缓存结果五秒。存在代理环境变量时，桌面端通过不继承这些变量的短命令读取系统路由，最长等待六秒。MyGo 返回空路由时直连。macOS 系统配置使用 `scutil --proxy` 读取。外部进程的代理适配见[代理设计](PROXY_DESIGN.md)。
 

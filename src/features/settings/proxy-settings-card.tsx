@@ -37,7 +37,9 @@ export function ProxySettingsCard() {
       <Card>
         <CardHeader>
           <CardTitle>网络代理</CardTitle>
-          <CardDescription>应用联网设置</CardDescription>
+          <CardDescription>
+            适用于应用内下载、Homebrew、npm、APT 与 Chocolatey（HTTP，仅当次生效）；WinGet 遵循 Windows 系统代理
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {settings.status === "loading" && (

@@ -81,16 +81,36 @@ func validMode(mode Mode) bool {
 	return mode == ModeSystem || mode == ModeManual || mode == ModeDirect
 }
 
+func validHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	if len(host) == 0 || len(host) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(strings.TrimSuffix(host, "."), ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := range len(label) {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func normalizeManual(manual ManualConfig) (ManualConfig, error) {
 	address := strings.ReplaceAll(strings.TrimSpace(manual.Address), "：", ":")
 	if !strings.Contains(address, "://") {
 		address = "http://" + address
 	}
 	parsed, err := url.Parse(address)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "socks5") || parsed.Hostname() == "" ||
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "socks5") || !validHost(parsed.Hostname()) ||
 		parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") ||
-		parsed.RawQuery != "" || parsed.Fragment != "" ||
-		strings.ContainsAny(parsed.Hostname(), " \t\r\n") {
+		parsed.RawQuery != "" || parsed.Fragment != "" {
 		return ManualConfig{}, fmt.Errorf("请输入有效的代理地址，例如 127.0.0.1:7890。")
 	}
 	port, err := strconv.Atoi(parsed.Port())

@@ -61,7 +61,7 @@ func (astralUVEngine) run(ctx context.Context, ic installContext) (ToolInstallSt
 	}
 	defer os.RemoveAll(temp)
 
-	client, err := install.downloadClient(ctx)
+	client, err := install.proxy.DownloadClient(ctx)
 	if err != nil {
 		return installFailed, fmt.Sprintf("无法准备 uv 下载（%v）。", err)
 	}

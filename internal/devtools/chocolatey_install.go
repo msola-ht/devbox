@@ -8,19 +8,42 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"strings"
 	"unicode/utf16"
 )
 
-const chocolateyBootstrap = `
+func chocolateyBootstrapScript(mode, scheme, proxyURL string) string {
+	var proxySetup string
+	var webProxyArg string
+	switch mode {
+	case "direct":
+		proxySetup = `
+$env:HTTP_PROXY = $null
+$env:HTTPS_PROXY = $null
+$env:ALL_PROXY = $null
+$env:chocolateyProxyLocation = $null
+[System.Net.WebRequest]::DefaultWebProxy = New-Object System.Net.WebProxy`
+	case "manual":
+		if scheme == "http" && proxyURL != "" {
+			escaped := strings.ReplaceAll(proxyURL, "'", "''")
+			proxySetup = fmt.Sprintf(`
+$env:HTTP_PROXY = '%s'
+$env:HTTPS_PROXY = '%s'
+$env:chocolateyProxyLocation = '%s'`, escaped, escaped, escaped)
+			webProxyArg = fmt.Sprintf(" -Proxy '%s'", escaped)
+		}
+	}
+	return fmt.Sprintf(`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $env:chocolateyDownloadUrl = $null
 $env:chocolateyVersion = $null
-$env:ChocolateyInstall = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'chocolatey'
-$bootstrap = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri 'https://community.chocolatey.org/install.ps1'
+$env:ChocolateyInstall = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'chocolatey'%s
+$bootstrap = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30%s -Uri 'https://community.chocolatey.org/install.ps1'
 & ([ScriptBlock]::Create($bootstrap.Content))
-`
+`, proxySetup, webProxyArg)
+}
 
 type chocolateyEngine struct{}
 
@@ -47,8 +70,15 @@ func (chocolateyEngine) run(ctx context.Context, ic installContext) (ToolInstall
 	if err != nil {
 		return installMissingInstaller, "未找到系统自带 Windows PowerShell，无法运行 Chocolatey 安装程序。"
 	}
+	mode, scheme, proxyURL, err := i.proxy.ResolveProxy(ctx)
+	if err != nil {
+		return installFailed, fmt.Sprintf("无法准备 Chocolatey 代理设置（%v）。", err)
+	}
+	if mode == "manual" && scheme != "http" {
+		return installFailed, "Chocolatey 官方引导暂不支持手动 SOCKS5 代理，请切换为 HTTP 代理或系统代理后重试。"
+	}
 
-	cmd := installerPowerShellCommand(path, chocolateyElevatedScript())
+	cmd := installerPowerShellCommand(path, chocolateyElevatedScript(chocolateyBootstrapScript(mode, scheme, proxyURL)))
 	err = i.runNativePackageCommand(ctx, job, cmd, "正在安装 Chocolatey，请完成系统授权。安装窗口会显示输出。")
 	var exitErr *exec.ExitError
 	if errors.Is(err, context.Canceled) ||
@@ -67,9 +97,9 @@ func (chocolateyEngine) run(ctx context.Context, ic installContext) (ToolInstall
 	return installSucceeded, fmt.Sprintf("Chocolatey %s 已可用。", results[index].Version)
 }
 
-func chocolateyElevatedScript() string {
+func chocolateyElevatedScript(bootstrap string) string {
 	var payload []byte
-	for _, unit := range utf16.Encode([]rune(chocolateyBootstrap)) {
+	for _, unit := range utf16.Encode([]rune(bootstrap)) {
 		payload = binary.LittleEndian.AppendUint16(payload, unit)
 	}
 	return fmt.Sprintf(`
