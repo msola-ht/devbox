@@ -6,5 +6,7 @@
 - [output_unix.go](output_unix.go) 使用独立进程组。
 - [output_windows.go](output_windows.go) 使用 Job Object 和无控制台窗口模式。
 - [output_other.go](output_other.go) 保留其他构建目标的标准库执行语义。
+- [powershell_windows.go](powershell_windows.go) 提供 Windows PowerShell 绝对路径定位与标准非交互参数。
+- [powershell_other.go](powershell_other.go) 在非 Windows 平台提供空路径占位与标准非交互参数。
 
 [后端索引](../index.md) · [项目架构](../../ARCHITECTURE.md)

@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,26 +30,11 @@ type uvReleaseAsset struct {
 }
 
 func latestUVAsset(ctx context.Context, client *http.Client, name string) (uvReleaseAsset, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uvReleaseAPI, nil)
-	if err != nil {
-		return uvReleaseAsset{}, "", err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	response, err := client.Do(req)
-	if err != nil {
-		return uvReleaseAsset{}, "", err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return uvReleaseAsset{}, "", fmt.Errorf("GitHub 返回 HTTP %d", response.StatusCode)
-	}
 	var release struct {
 		Tag    string           `json:"tag_name"`
 		Assets []uvReleaseAsset `json:"assets"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&release); err != nil {
+	if err := fetchGitHubLatestRelease(ctx, client, uvReleaseAPI, 15*time.Second, &release); err != nil {
 		return uvReleaseAsset{}, "", err
 	}
 	for _, asset := range release.Assets {
@@ -77,14 +61,15 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 		target = "unknown-linux-gnu"
 	}
 	name := "uv-" + arch + "-" + target + ".tar.gz"
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	downloadClient := *client
+	downloadClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || len(via) >= 10 {
 			return errors.New("uv 下载的重定向无效")
 		}
 		return nil
 	}
 	i.updateMessage(job, "正在查询 uv 最新版本…")
-	asset, tag, err := latestUVAsset(ctx, client, name)
+	asset, tag, err := latestUVAsset(ctx, &downloadClient, name)
 	if err != nil {
 		return "", fmt.Errorf("无法查询 uv 最新版本：%w", err)
 	}
@@ -112,7 +97,7 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 		return nil
 	}
 	downloader := grab.NewClient()
-	downloader.HTTPClient = client
+	downloader.HTTPClient = &downloadClient
 	downloadCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 

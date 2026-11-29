@@ -2,13 +2,13 @@ package systeminfo
 
 import (
 	"encoding/json"
-	"os"
 	"runtime"
 
 	"devbox/internal/configfile"
 )
 
 const snapshotVersion = 2
+const snapshotFile = "system-info.json"
 
 type storedSnapshot struct {
 	Version int `json:"version"`
@@ -16,15 +16,8 @@ type storedSnapshot struct {
 }
 
 func loadSnapshot() (*SystemSnapshot, error) {
-	path, err := configfile.Path("system-info.json")
-	if err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
+	data, found, err := configfile.Read(snapshotFile)
+	if err != nil || !found {
 		return nil, err
 	}
 	var saved storedSnapshot
@@ -41,9 +34,5 @@ func loadSnapshot() (*SystemSnapshot, error) {
 }
 
 func saveSnapshot(snapshot SystemSnapshot) error {
-	path, err := configfile.Path("system-info.json")
-	if err != nil {
-		return err
-	}
-	return configfile.WriteJSON(path, storedSnapshot{Version: snapshotVersion, SystemSnapshot: snapshot})
+	return configfile.Write(snapshotFile, storedSnapshot{Version: snapshotVersion, SystemSnapshot: snapshot})
 }

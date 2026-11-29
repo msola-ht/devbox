@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { toast } from "@/components/ui/toast";
+import { useLatestRequest } from "@/hooks/use-latest-request";
+import { getErrorMessage } from "@/lib/utils";
 import { ProxyService, type Settings } from "@/mygo";
 
 export const proxyModes = [
@@ -25,7 +27,7 @@ type SettingsState =
   | { status: "loading" }
   | { status: "invalid" }
   | { status: "failed"; error: string }
-  | { status: "ready"; draft: ProxyDraft };
+  | { status: "ready"; draft: ProxyDraft; saved: Settings };
 
 type Action = "saving" | "resetting" | "checking";
 
@@ -37,7 +39,7 @@ function draftFrom(settings: Settings, keepCustom = false): ProxyDraft {
   const preset = addressChoices.find(({ value }) => value === address);
   const choice = keepCustom ? "custom" : preset?.value ?? "custom";
   return {
-    mode: settings.mode as ProxyDraft["mode"],
+    mode: settings.mode,
     choice,
     customAddress: choice === "custom" ? address : "",
   };
@@ -48,108 +50,134 @@ function settingsFrom(draft: ProxyDraft): Settings {
   return { mode: draft.mode, manual: { address } };
 }
 
-function messageFrom(error: unknown, fallback: string) {
-  return error instanceof Error && error.message ? error.message : fallback;
+function isDraftDirty(draft: ProxyDraft, saved: Settings): boolean {
+  if (draft.mode !== saved.mode) return true;
+  if (draft.mode !== "manual") return false;
+  const address = (draft.choice === "custom" ? draft.customAddress : draft.choice).trim();
+  return address !== saved.manual.address;
 }
 
 export function useProxySettings() {
   const [settings, setSettings] = useState<SettingsState>({ status: "loading" });
   const [action, setAction] = useState<Action | null>(null);
-  const activeRequest = useRef<AbortController | Promise<Settings> | null>(null);
+  const cancellable = useLatestRequest();
+  const mounted = useRef(true);
+  const busyRef = useRef(false);
   const draft = settings.status === "ready" ? settings.draft : null;
+  const dirty = settings.status === "ready" ? isDraftDirty(settings.draft, settings.saved) : false;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const load = useCallback(async () => {
-    if (activeRequest.current) return;
-    const controller = new AbortController();
-    activeRequest.current = controller;
+    if (busyRef.current) return;
+    const signal = cancellable.start();
+    busyRef.current = true;
     setSettings({ status: "loading" });
     try {
       if (pendingWrite) await pendingWrite.catch(() => undefined);
-      if (controller.signal.aborted) return;
-      const result = await ProxyService.get.with({ signal: controller.signal })();
-      if (!controller.signal.aborted) {
-        setSettings(result ? { status: "ready", draft: draftFrom(result) } : { status: "invalid" });
+      if (signal.aborted) return;
+      const result = await ProxyService.get.with({ signal })();
+      if (!signal.aborted) {
+        setSettings(
+          result
+            ? { status: "ready", draft: draftFrom(result), saved: result }
+            : { status: "invalid" },
+        );
       }
     } catch (err) {
-      if (!controller.signal.aborted) {
-        setSettings({ status: "failed", error: messageFrom(err, "无法读取代理设置。") });
+      if (!signal.aborted) {
+        setSettings({ status: "failed", error: getErrorMessage(err, "无法读取代理设置。") });
       }
     } finally {
-      if (activeRequest.current === controller) activeRequest.current = null;
+      if (!signal.aborted) busyRef.current = false;
     }
-  }, []);
+  }, [cancellable.start]);
 
   useEffect(() => {
     void load();
     return () => {
-      const request = activeRequest.current;
-      if (request instanceof AbortController) request.abort();
-      activeRequest.current = null;
+      busyRef.current = false;
     };
   }, [load]);
 
   function change(changes: Partial<ProxyDraft>) {
-    setSettings((current) => current.status === "ready"
-      ? { status: "ready", draft: { ...current.draft, ...changes } }
-      : current);
+    setSettings((current) =>
+      current.status === "ready"
+        ? { ...current, draft: { ...current.draft, ...changes } }
+        : current,
+    );
   }
 
   async function writeSettings(next: ProxyDraft | null) {
-    if (activeRequest.current || pendingWrite) return;
+    if (busyRef.current || pendingWrite) return;
     const request = next ? ProxyService.save(settingsFrom(next)) : ProxyService.reset();
-    activeRequest.current = request;
+    busyRef.current = true;
     pendingWrite = request;
     setAction(next ? "saving" : "resetting");
     try {
       const result = await request;
-      if (activeRequest.current === request) {
+      if (mounted.current) {
         const keepCustom = next?.mode === "manual" && next.choice === "custom";
-        setSettings({ status: "ready", draft: draftFrom(result, keepCustom) });
+        setSettings({ status: "ready", draft: draftFrom(result, keepCustom), saved: result });
       }
       toast.add({ title: next ? "设置已保存" : "已恢复默认设置", type: "success" });
     } catch (err) {
       const title = next ? "保存失败" : "恢复失败";
-      toast.add({ title, description: messageFrom(err, title), type: "error" });
+      toast.add({ title, description: getErrorMessage(err, title), type: "error" });
     } finally {
       pendingWrite = null;
-      if (activeRequest.current === request) {
-        activeRequest.current = null;
-        setAction(null);
-      }
+      busyRef.current = false;
+      if (mounted.current) setAction(null);
     }
   }
 
   async function check() {
-    if (!draft || activeRequest.current) return;
-    const controller = new AbortController();
-    activeRequest.current = controller;
+    if (!draft || busyRef.current) return;
+    const signal = cancellable.start();
+    busyRef.current = true;
     setAction("checking");
     try {
-      await ProxyService.check.with({ signal: controller.signal })(settingsFrom(draft));
-      if (!controller.signal.aborted) toast.add({ title: "连接成功", type: "success" });
+      await ProxyService.check.with({ signal })(settingsFrom(draft));
+      if (!signal.aborted) toast.add({ title: "连接成功", type: "success" });
     } catch (err) {
-      if (!controller.signal.aborted) {
-        toast.add({ title: "连接失败", description: messageFrom(err, "连接检查失败。"), type: "error" });
+      if (!signal.aborted) {
+        toast.add({
+          title: "连接失败",
+          description: getErrorMessage(err, "连接检查失败。"),
+          type: "error",
+        });
       }
     } finally {
-      if (activeRequest.current === controller) {
-        activeRequest.current = null;
+      if (!signal.aborted) {
+        busyRef.current = false;
         setAction(null);
       }
     }
   }
 
   function cancelCheck() {
-    const request = activeRequest.current;
-    if (action !== "checking" || !(request instanceof AbortController)) return;
-    request.abort();
-    activeRequest.current = null;
+    if (action !== "checking") return;
+    cancellable.abort();
+    busyRef.current = false;
     setAction(null);
   }
 
   return {
-    settings, action, load, change, check, cancelCheck,
-    save: () => { if (draft) return writeSettings(draft); },
+    settings,
+    action,
+    dirty,
+    load,
+    change,
+    check,
+    cancelCheck,
+    save: () => {
+      if (draft && dirty) return writeSettings(draft);
+    },
     reset: () => writeSettings(null),
   };
 }

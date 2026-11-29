@@ -1,6 +1,6 @@
 import { RefreshCwIcon } from "lucide-react";
 import type { Cancellable } from "mygo-runtime";
-import { lazy, Suspense, useCallback, useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -23,24 +22,32 @@ import {
 import { useRefreshable } from "@/hooks/use-refreshable";
 import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
+import { ToolInstallAction } from "./tool-install-action";
 import { ToolResult, ToolResultsDialog } from "./tool-results";
-
-const ToolInstallAction = lazy(() => import("./tool-install-action"));
 
 interface ToolCardProps {
   id: InstallTool;
   name: string;
   description: string;
   detect: Cancellable<[boolean], ToolDetection[]>;
-  channel?: InstallChannel;
+  channels: readonly InstallChannel[];
   recheckRevision: number;
   onInstallSettled: (tool: InstallTool) => void;
   hideInstallButton: boolean;
-  onAvailabilityChange?: (available: boolean) => void;
+  onAvailabilityChange?: (tool: InstallTool, available: boolean) => void;
 }
 
-export function ToolCard({ id, name, description, detect, channel, recheckRevision, onInstallSettled, hideInstallButton,
-  onAvailabilityChange }: ToolCardProps) {
+export function ToolCard({
+  id,
+  name,
+  description,
+  detect,
+  channels,
+  recheckRevision,
+  onInstallSettled,
+  hideInstallButton,
+  onAvailabilityChange,
+}: ToolCardProps) {
   const { data, pending, failed: requestFailed, refresh, reload } = useRefreshable(detect);
   const results = data ?? [];
   const detecting = pending !== null;
@@ -62,7 +69,9 @@ export function ToolCard({ id, name, description, detect, channel, recheckRevisi
     if (recheckRevision > 0) void reload();
   }, [recheckRevision, reload]);
 
-  useEffect(() => { onAvailabilityChange?.(available); }, [available, onAvailabilityChange]);
+  useEffect(() => {
+    onAvailabilityChange?.(id, available);
+  }, [id, available, onAvailabilityChange]);
 
   return (
     <Card>
@@ -113,10 +122,19 @@ export function ToolCard({ id, name, description, detect, channel, recheckRevisi
       >
         {requestFailed && (
           <Alert variant="destructive">
-            <AlertDescription>
+            <AlertDescription className="flex flex-wrap items-center gap-2">
               {summary
                 ? "刷新失败，当前显示上次检测结果。"
-                : "暂时无法读取检测结果，请重试。"}
+                : "暂时无法读取检测结果。"}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={detecting}
+                onClick={() => void refresh()}
+              >
+                重试
+              </Button>
             </AlertDescription>
           </Alert>
         )}
@@ -129,27 +147,17 @@ export function ToolCard({ id, name, description, detect, channel, recheckRevisi
           </Item>
         )}
       </CardContent>
-      {channel === "homebrew_setup" && !detecting && !requestFailed &&
-        (summary?.status === "not_found" || summary?.status === "failed") && (
-        <CardFooter>
-          <Button size="sm" nativeButton={false}
-            render={<a href="https://docs.brew.sh/Installation" target="_blank" rel="noreferrer" />}>
-            查看 Homebrew 安装说明
-          </Button>
-        </CardFooter>
-      )}
-      {channel && channel !== "homebrew_setup" && (
-        <Suspense fallback={null}>
-          <ToolInstallAction
-            tool={id}
-            channel={channel}
-            name={name}
-            results={results}
-            hideInstallButton={hideInstallButton}
-            ready={!detecting}
-            reload={reloadAfterInstall}
-          />
-        </Suspense>
+      {channels.length > 0 && (
+        <ToolInstallAction
+          tool={id}
+          channels={channels}
+          name={name}
+          results={results}
+          hideInstallButton={hideInstallButton}
+          ready={!detecting}
+          requestFailed={requestFailed}
+          reload={reloadAfterInstall}
+        />
       )}
     </Card>
   );

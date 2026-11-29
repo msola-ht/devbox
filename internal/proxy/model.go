@@ -9,6 +9,15 @@ import (
 	"strings"
 )
 
+// Mode identifies how Devbox routes outbound traffic.
+type Mode string
+
+const (
+	ModeSystem Mode = "system"
+	ModeManual Mode = "manual"
+	ModeDirect Mode = "direct"
+)
+
 // ManualConfig identifies the server shared by HTTP and SOCKS5 proxies.
 type ManualConfig struct {
 	Address string `json:"address"`
@@ -16,7 +25,7 @@ type ManualConfig struct {
 
 // Settings contains the effective mode and the last manual proxy.
 type Settings struct {
-	Mode   string       `json:"mode"`
+	Mode   Mode         `json:"mode"`
 	Manual ManualConfig `json:"manual"`
 }
 
@@ -63,13 +72,13 @@ var errInvalidMode = errors.New("请选择有效的代理模式。")
 
 func defaultSettings() Settings {
 	return Settings{
-		Mode:   "system",
+		Mode:   ModeSystem,
 		Manual: ManualConfig{Address: "127.0.0.1:7890"},
 	}
 }
 
-func validMode(mode string) bool {
-	return mode == "system" || mode == "manual" || mode == "direct"
+func validMode(mode Mode) bool {
+	return mode == ModeSystem || mode == ModeManual || mode == ModeDirect
 }
 
 func normalizeManual(manual ManualConfig) (ManualConfig, error) {

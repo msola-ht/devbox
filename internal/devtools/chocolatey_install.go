@@ -22,12 +22,19 @@ $bootstrap = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri 'https://com
 & ([ScriptBlock]::Create($bootstrap.Content))
 `
 
-func (s *Service) installChocolatey(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+type chocolateyEngine struct{}
+
+func (chocolateyEngine) cancelMessage(installRecipe) string {
+	return "已取消 Chocolatey 安装。"
+}
+
+func (chocolateyEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	s, job := ic.service, ic.job
 	i := &s.installation
-	if !i.claimInstaller(string(channelWinGet)) {
+	if !i.claimInstaller(windowsPkgLockKey) {
 		return installFailed, "已有 Windows 安装任务进行中，请稍后重试。"
 	}
-	defer i.releaseInstaller(string(channelWinGet))
+	defer i.releaseInstaller(windowsPkgLockKey)
 
 	results, err := s.DetectChocolatey(ctx, true)
 	if err != nil {
@@ -43,13 +50,13 @@ func (s *Service) installChocolatey(ctx context.Context, job *toolInstallJob) (T
 
 	cmd := installerPowerShellCommand(path, chocolateyElevatedScript())
 	err = i.runNativePackageCommand(ctx, job, cmd, "正在安装 Chocolatey，请完成系统授权。安装窗口会显示输出。")
-	i.updateMessage(job, "正在重新检测 Chocolatey…")
-	results, detectErr := s.DetectChocolatey(i.ctx, true)
 	var exitErr *exec.ExitError
 	if errors.Is(err, context.Canceled) ||
 		errors.As(err, &exitErr) && exitErr.ExitCode() == 126 {
 		return installCanceled, "已取消 Chocolatey 安装。"
 	}
+	i.updateMessage(job, "正在重新检测 Chocolatey…")
+	results, detectErr := s.DetectChocolatey(i.ctx, true)
 	if err != nil {
 		return installFailed, fmt.Sprintf("Chocolatey 安装失败（%v）。可查看官方安装说明。", err)
 	}

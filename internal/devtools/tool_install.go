@@ -37,6 +37,7 @@ const (
 type ToolInstallTask struct {
 	ID              int               `json:"id"`
 	Action          ToolInstallAction `json:"action"`
+	Channel         InstallChannel    `json:"channel,omitempty"`
 	Status          ToolInstallStatus `json:"status"`
 	Message         string            `json:"message"`
 	Output          string            `json:"output"`
@@ -51,7 +52,7 @@ type toolInstallation struct {
 	downloadClient   func(context.Context) (*http.Client, error)
 	latest           map[installTarget]*toolInstallJob
 	activeInstallers map[string]bool
-	nativeJob        *toolInstallJob
+	nativeJobs       map[*toolInstallJob]struct{}
 	quitting         bool
 }
 
@@ -61,11 +62,12 @@ type installTarget struct {
 }
 
 type toolInstallJob struct {
-	task         ToolInstallTask
-	cancel       context.CancelFunc
-	done         chan struct{}
-	output       installOutput
-	cancelClosed bool
+	task          ToolInstallTask
+	cancel        context.CancelFunc
+	done          chan struct{}
+	output        installOutput
+	cancelClosed  bool
+	cancelMessage string
 }
 
 type installWork func(context.Context, *toolInstallJob) (ToolInstallStatus, string)
@@ -77,16 +79,17 @@ func NewService(environment func(context.Context) ([]string, error), downloadCli
 		ctx: ctx, environment: environment, downloadClient: downloadClient,
 		latest:           make(map[installTarget]*toolInstallJob),
 		activeInstallers: make(map[string]bool),
+		nativeJobs:       make(map[*toolInstallJob]struct{}),
 	}}
 	return service, func() {
 		cancel()
 		service.installation.mu.Lock()
 		jobs := slices.Collect(maps.Values(service.installation.latest))
-		native := service.installation.nativeJob
+		native := maps.Clone(service.installation.nativeJobs)
 		service.installation.mu.Unlock()
 		for _, job := range jobs {
 			// A forced end-session can bypass the normal window close guard.
-			if job != native {
+			if _, isNative := native[job]; !isNative {
 				<-job.done
 			}
 		}
@@ -98,7 +101,7 @@ func PrepareQuit(s *Service) bool {
 	i := &s.installation
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.nativeJob != nil {
+	if len(i.nativeJobs) > 0 {
 		return false
 	}
 	i.quitting = true
@@ -113,7 +116,7 @@ func ResumeAfterCanceledQuit(s *Service) {
 	i.quitting = false
 }
 
-func (install *toolInstallation) start(ctx context.Context, target installTarget, action ToolInstallAction, work installWork) (ToolInstallTask, error) {
+func (install *toolInstallation) start(ctx context.Context, target installTarget, action ToolInstallAction, channel InstallChannel, initialMessage, cancelMessage string, work installWork) (ToolInstallTask, error) {
 	install.mu.Lock()
 	defer install.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -134,11 +137,17 @@ func (install *toolInstallation) start(ctx context.Context, target installTarget
 		}
 		id = latest.task.ID + 1
 	}
+	if initialMessage == "" {
+		initialMessage = fmt.Sprintf("正在检查 %s 安装位置…", target.tool)
+	}
+	if cancelMessage == "" {
+		cancelMessage = fmt.Sprintf("已取消 %s 操作。", target.tool)
+	}
 	taskCtx, cancel := context.WithCancel(install.ctx)
-	task := ToolInstallTask{ID: id, Action: action, Status: installRunning, Message: fmt.Sprintf("正在检查 %s 安装位置…", target.tool)}
-	job := &toolInstallJob{task: task, cancel: cancel, done: make(chan struct{})}
+	task := ToolInstallTask{ID: id, Action: action, Channel: channel, Status: installRunning, Message: initialMessage}
+	job := &toolInstallJob{task: task, cancel: cancel, done: make(chan struct{}), cancelMessage: cancelMessage}
 	install.latest[target] = job
-	go install.run(taskCtx, target, job, work)
+	go install.run(taskCtx, job, work)
 	return job.snapshot(), nil
 }
 
@@ -181,20 +190,14 @@ func (j *toolInstallJob) cancelable() bool {
 	return j.task.Status == installRunning && !j.cancelClosed
 }
 
-func (i *toolInstallation) run(ctx context.Context, target installTarget, job *toolInstallJob, work installWork) {
+func (i *toolInstallation) run(ctx context.Context, job *toolInstallJob, work installWork) {
 	defer close(job.done)
 	defer job.cancel()
 	status, message := work(ctx, job)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if ctx.Err() != nil && !job.cancelClosed {
-		status, message = installCanceled, "已取消项目 uv 操作。"
-		if target.project == "" {
-			message = fmt.Sprintf("已取消 %s 安装。安装期间的本机变更可能已生效。", target.tool)
-			if target.tool == toolWinGet {
-				message = "已取消 WinGet 操作。"
-			}
-		}
+		status, message = installCanceled, job.cancelMessage
 	}
 	job.task.Status = status
 	job.task.Message = message
@@ -238,14 +241,14 @@ func (i *toolInstallation) beginNativeInstall(ctx context.Context, job *toolInst
 	}
 	job.cancelClosed = true
 	job.task.Message = message
-	i.nativeJob = job
+	i.nativeJobs[job] = struct{}{}
 	return true
 }
 
-func (i *toolInstallation) endNativeInstall() {
+func (i *toolInstallation) endNativeInstall(job *toolInstallJob) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.nativeJob = nil
+	delete(i.nativeJobs, job)
 }
 
 func (i *toolInstallation) updateMessage(job *toolInstallJob, message string) {

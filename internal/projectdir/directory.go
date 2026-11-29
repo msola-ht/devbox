@@ -17,6 +17,9 @@ func Default() (string, error) {
 	if !filepath.IsAbs(home) {
 		return "", errors.New("无法确定用户主目录的绝对路径")
 	}
+	if resolvedHome, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolvedHome
+	}
 	path := filepath.Join(home, ".heforge-devbox")
 	resolved, err := filepath.EvalSymlinks(path)
 	if errors.Is(err, os.ErrNotExist) {

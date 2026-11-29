@@ -19,8 +19,8 @@ func Output(ctx context.Context, path string, args, env []string) ([]byte, error
 	if errors.As(err, &exitErr) {
 		exitErr.Stderr = stderr.Bytes()
 	}
-	if canceled := ctx.Err(); canceled != nil {
-		return nil, canceled
+	if err != nil && ctx.Err() != nil {
+		return nil, err
 	}
 	return stdout.Bytes(), err
 }

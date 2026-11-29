@@ -9,7 +9,14 @@ import (
 	"devbox/internal/localcmd"
 )
 
-func (s *Service) installHomebrewTool(ctx context.Context, tool InstallTool, recipe installRecipe, job *toolInstallJob) (ToolInstallStatus, string) {
+type homebrewEngine struct{}
+
+func (homebrewEngine) cancelMessage(recipe installRecipe) string {
+	return defaultInstallCancelMessage(recipe)
+}
+
+func (homebrewEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	s, tool, recipe, spec, job := ic.service, ic.tool, ic.recipe, ic.spec, ic.job
 	brews, err := s.DetectHomebrew(ctx, true)
 	if err != nil {
 		return installFailed, fmt.Sprintf("无法检测 Homebrew（%v）。", err)
@@ -29,14 +36,15 @@ func (s *Service) installHomebrewTool(ctx context.Context, tool InstallTool, rec
 		return installFailed, fmt.Sprintf("无法访问 Homebrew 安装位置（%v）。", err)
 	}
 	install := &s.installation
-	if !install.claimInstaller(prefix) {
+	lockKey := "homebrew:" + prefix
+	if !install.claimInstaller(lockKey) {
 		return installFailed, "该 Homebrew 正在安装另一个工具。请在当前任务完成后重试。"
 	}
-	defer install.releaseInstaller(prefix)
+	defer install.releaseInstaller(lockKey)
 
 	bindir := filepath.Join(prefix, "bin")
-	if recipe.brew == "node@24" {
-		bindir = filepath.Join(prefix, "opt", recipe.brew, "bin")
+	if spec.kegOnly {
+		bindir = filepath.Join(prefix, "opt", spec.packageID, "bin")
 	}
 	location := homebrewLocation{bin: filepath.Join(bindir, recipe.bin)}
 	if output, err := runCommand(ctx, brew, []string{"--cellar"}); err == nil {
@@ -44,10 +52,14 @@ func (s *Service) installHomebrewTool(ctx context.Context, tool InstallTool, rec
 			location.cellar = cellar
 		}
 	}
-	s.homebrewPaths.remember(tool, location)
+	s.homebrewPaths.remember(tool, spec.companion, location)
 
-	if results, err := recipe.detect(s, ctx, true); err == nil && slices.ContainsFunc(results, availableTool) {
-		s.refreshCompanionTool(ctx, tool)
+	results, err := recipe.detect(s, ctx, true)
+	if err != nil {
+		return installFailed, fmt.Sprintf("安装前无法检测 %s（%v）。", recipe.name, err)
+	}
+	if slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(tool, result) }) {
+		s.refreshCompanionTool(ctx, spec.companion)
 		return installSucceeded, fmt.Sprintf("已检测到可用的 %s。", recipe.name)
 	}
 	env, err := install.environment(ctx)
@@ -63,11 +75,11 @@ func (s *Service) installHomebrewTool(ctx context.Context, tool InstallTool, rec
 		"NONINTERACTIVE=1",
 	)
 	install.updateMessage(job, fmt.Sprintf("正在通过 Homebrew 安装 %s…", recipe.name))
-	runErr := localcmd.Run(ctx, brew, []string{"install", "--formula", recipe.brew}, env, &job.output, &job.output)
+	runErr := localcmd.Run(ctx, brew, []string{"install", "--formula", spec.packageID}, env, &job.output, &job.output)
 
 	// The command has finished changing the system. Finish detection even if the user canceled it.
 	install.closeCancellation(ctx, job, fmt.Sprintf("正在重新检测 %s…", recipe.name))
-	results, companion, err := s.refreshInstalledTool(tool, recipe)
+	results, companion, err := s.refreshInstalledTool(recipe, spec.companion)
 	if runErr != nil {
 		return installFailed, fmt.Sprintf("Homebrew 安装 %s 失败（%v）。", recipe.name, runErr)
 	}
@@ -75,11 +87,13 @@ func (s *Service) installHomebrewTool(ctx context.Context, tool InstallTool, rec
 		return installNotDetected, fmt.Sprintf("Homebrew 安装命令已完成，重新检测 %s 失败（%v）。", recipe.name, err)
 	}
 	if availableAt(results, location.bin) {
-		if tool == toolNode || tool == toolNPM {
-			other := installRecipes[companionTool(tool)]
+		if spec.verifyCompanion && spec.companion != "" {
+			other := installRecipes[spec.companion]
 			if !availableAt(companion, filepath.Join(bindir, other.bin)) {
 				return installNotDetected, fmt.Sprintf("已检测到 %s，暂未检出同一 formula 提供的 %s。", recipe.name, other.name)
 			}
+		}
+		if spec.kegOnly {
 			return installSucceeded, fmt.Sprintf("已通过 Homebrew 安装 %s。终端若未检出，可将 %s 加入 PATH。", recipe.name, bindir)
 		}
 		return installSucceeded, fmt.Sprintf("已通过 Homebrew 安装 %s。", recipe.name)

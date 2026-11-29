@@ -28,11 +28,11 @@ func physicalDiskCapacity(ctx context.Context) *uint64 {
 	for _, disk := range disks.Children {
 		size := disk.entry("Size")
 		if size == nil || size.XMLName.Local != "integer" {
-			return nil
+			continue
 		}
 		capacity, err := strconv.ParseUint(strings.TrimSpace(size.Text), 10, 64)
 		if err != nil {
-			return nil
+			continue
 		}
 		total += capacity
 	}

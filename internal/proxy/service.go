@@ -11,19 +11,32 @@ import (
 
 // Service owns the proxy configuration and exposes the settings operations.
 type Service struct {
+	mu            sync.Mutex
+	settings      *Settings
+	system        readcache.Cache[SystemProxyInfo]
+	protocolCache protocolEntry
+}
+
+type protocolEntry struct {
 	mu       sync.Mutex
-	settings *Settings
-	system   readcache.Cache[SystemProxyInfo]
+	address  string
+	protocol string
+	expires  time.Time
+}
+
+// Runtime exposes non-bound proxy helpers for internal Go services.
+type Runtime struct {
+	service *Service
+}
+
+// NewRuntime returns an internal proxy helper backed by service.
+func NewRuntime(service *Service) *Runtime {
+	return &Runtime{service: service}
 }
 
 // Get returns the current settings, or null if the file needs to be reset.
 func (s *Service) Get(ctx context.Context) (*Settings, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	settings, err := s.load()
+	settings, err := s.currentSettings(ctx)
 	if errors.Is(err, errInvalidSettings) {
 		return nil, nil
 	}
@@ -31,6 +44,15 @@ func (s *Service) Get(ctx context.Context) (*Settings, error) {
 		return nil, err
 	}
 	return &settings, nil
+}
+
+func (s *Service) currentSettings(ctx context.Context) (Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Settings{}, err
+	}
+	return s.load()
 }
 
 // GetSystemInfo returns the system proxy settings and current routes.
@@ -50,7 +72,7 @@ func (s *Service) Save(input Settings) (Settings, error) {
 		return Settings{}, errInvalidMode
 	}
 	next.Mode = input.Mode
-	if input.Mode == "manual" {
+	if input.Mode == ModeManual {
 		next.Manual, err = normalizeManual(input.Manual)
 		if err != nil {
 			return Settings{}, err
@@ -88,5 +110,6 @@ func (s *Service) persist(settings Settings) (Settings, error) {
 		return Settings{}, err
 	}
 	s.settings = &settings
+	s.protocolCache.clear()
 	return settings, nil
 }
