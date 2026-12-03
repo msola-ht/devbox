@@ -2,17 +2,15 @@ package devtools
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
-	"time"
 
-	"devbox/internal/localcmd"
 	"devbox/internal/projectdir"
+	"devbox/internal/readcache"
 )
+
+const scopedUVExecutionBlockedMessage = "安装已通过校验，所在文件系统禁止执行。请选择允许运行程序的目录。"
 
 // DetectUV returns cached or newly detected uv executables.
 func (s *Service) DetectUV(ctx context.Context, refresh bool) ([]ToolDetection, error) {
@@ -22,58 +20,67 @@ func (s *Service) DetectUV(ctx context.Context, refresh bool) ([]ToolDetection, 
 			paths = append(paths, filepath.Join(dir, "uv"))
 		}
 	}
-	return s.uv.Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
+	return s.globalUVCache().Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
 		return s.detectVersionedTool(ctx, toolUV, "uv", "uv ", paths)
 	})
 }
 
-func (s *Service) detectScopedUV(ctx context.Context, homeDir string) ([]ToolDetection, error) {
-	root, err := projectdir.Open(homeDir)
-	if err != nil {
-		return []ToolDetection{{
-			Status:  statusProjectUnavailable,
-			Message: err.Error(),
-		}}, nil
+func (s *Service) globalUVCache() *readcache.Cache[[]ToolDetection] {
+	s.detectionMu.Lock()
+	defer s.detectionMu.Unlock()
+	if s.uv == nil {
+		s.uv = &readcache.Cache[[]ToolDetection]{}
 	}
-	_ = root.Close()
-
-	uvName, _ := uvBinaryNames()
-	uvPath := filepath.Join(homeDir, ".local", "bin", uvName)
-	info, err := os.Stat(uvPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return []ToolDetection{{
-				Status:  statusNotFound,
-				Message: "当前指定目录未安装 uv。",
-			}}, nil
-		}
-		return []ToolDetection{pathFailure(uvPath, err)}, nil
-	}
-	if info.IsDir() {
-		return []ToolDetection{{
-			Status:  statusFailed,
-			Path:    uvPath,
-			Message: "目标入口是目录，无法作为可执行文件运行。",
-		}}, nil
-	}
-
-	env, err := projectdir.ApplyHomeEnv(nil, homeDir)
-	if err != nil {
-		return []ToolDetection{{
-			Status:  statusProjectUnavailable,
-			Message: err.Error(),
-		}}, nil
-	}
-	return []ToolDetection{detectVersionWithEnv(ctx, uvPath, "uv ", env)}, nil
+	return s.uv
 }
 
-func detectVersionWithEnv(ctx context.Context, path, prefix string, env []string) ToolDetection {
-	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func (s *Service) invalidateGlobalUV() {
+	s.detectionMu.Lock()
+	s.uv = nil
+	s.detectionMu.Unlock()
+	s.onUVEntriesChanged("")
+}
+
+func detectScopedUVAtRoot(ctx context.Context, root *os.Root) (ToolDetection, error) {
+	probeCtx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
 	defer cancel()
-	output, err := localcmd.Output(probeCtx, path, []string{"--version"}, env)
-	version, found := strings.CutPrefix(firstOutputLine(output), prefix)
-	if !found {
-		version = ""
+	result := inspectScopedUV(probeCtx, root)
+	return result, probeCtx.Err()
+}
+
+func inspectScopedUV(ctx context.Context, root *os.Root) ToolDetection {
+	state, err := readScopedUV(ctx, root)
+	if locationErr := projectdir.CheckLocationContext(ctx, root); locationErr != nil {
+		return ToolDetection{Status: statusProjectUnavailable, Message: locationErr.Error()}
 	}
-	return versionDetection(path, strings.TrimSpace(version), err)
+	if err != nil {
+		return ToolDetection{Status: statusFailed, Message: err.Error()}
+	}
+	if !state.hasFiles() {
+		return ToolDetection{
+			Status:  statusNotFound,
+			Message: "当前指定目录未安装 uv。",
+		}
+	}
+	names := scopedUVNames()
+	path := filepath.Join(root.Name(), scopedUVBin, names[0])
+	if state.version == "" {
+		if state.files[0] == nil {
+			path = filepath.Join(root.Name(), scopedUVBin, names[1])
+		}
+		return ToolDetection{
+			Status:  statusUnverified,
+			Path:    path,
+			Message: "已有 uv 或 uvx 入口，来源待确认。可在管理中用官方版本替换。",
+		}
+	}
+	if state.executionBlocked {
+		return ToolDetection{
+			Status:  statusExecutionBlocked,
+			Path:    path,
+			Version: state.version,
+			Message: scopedUVExecutionBlockedMessage,
+		}
+	}
+	return ToolDetection{Status: statusAvailable, Path: path, Version: state.version}
 }

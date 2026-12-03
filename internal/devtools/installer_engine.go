@@ -3,18 +3,20 @@ package devtools
 import (
 	"context"
 	"fmt"
+	"io/fs"
 )
 
 const windowsPkgLockKey = "windows_pkg"
 
 type installContext struct {
-	service *Service
-	tool    InstallTool
-	project string
-	action  ToolInstallAction
-	recipe  installRecipe
-	spec    installSpec
-	job     *toolInstallJob
+	service     *Service
+	tool        InstallTool
+	project     string
+	projectInfo fs.FileInfo
+	action      ToolInstallAction
+	recipe      installRecipe
+	spec        installSpec
+	job         *toolInstallJob
 }
 
 // installerEngine encapsulates one installation channel's lifecycle.

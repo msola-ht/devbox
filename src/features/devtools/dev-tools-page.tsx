@@ -58,11 +58,12 @@ function ToolGroup({
           const prerequisite = getPrerequisite(tool.id);
           const toolScopedChannels = scopedChannels.get(tool.id);
           const useScoped = Boolean(activeProject && toolScopedChannels && toolScopedChannels.length > 0);
+          const scopedProject = useScoped ? activeProject : "";
           return (
             <ToolCard
-              key={tool.id}
+              key={`${tool.id}\0${scopedProject}`}
               {...tool}
-              scopedProject={useScoped ? activeProject : ""}
+              scopedProject={scopedProject}
               channels={useScoped ? toolScopedChannels! : (channels.get(tool.id) ?? emptyChannels)}
               onInstallSettled={onInstallSettled}
               prerequisiteMissing={
@@ -122,16 +123,14 @@ export function DevToolsPage() {
         };
         setChannels(groupOptions(globalOptions));
         setScopedChannels(groupOptions(scopedOptions));
+        setOptionsResolved(true);
         setInstallOptionsFailed(false);
       })
       .catch(() => {
         if (!signal.aborted) setInstallOptionsFailed(true);
       })
       .finally(() => {
-        if (!signal.aborted) {
-          setLoadingInstallOptions(false);
-          setOptionsResolved(true);
-        }
+        if (!signal.aborted) setLoadingInstallOptions(false);
       });
   }, [optionsRequest, platform]);
 

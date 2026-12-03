@@ -53,9 +53,9 @@ export function useRefreshable<T>(read: Cancellable<[boolean], T>) {
     void load(false, true);
   }, [load]);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (supersedeRefresh = false) => {
     const refresh = manualRefresh.current;
-    if (refresh) {
+    if (refresh && !supersedeRefresh) {
       await refresh.done;
       if (refresh.signal.aborted) return;
     }

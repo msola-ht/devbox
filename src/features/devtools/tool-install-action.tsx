@@ -36,7 +36,7 @@ import {
   getChannelInstallLabel,
 } from "./install-policy";
 import { ToolInstallOutput } from "./tool-install-output";
-import { useToolInstall } from "./use-tool-install";
+import { toolInstallActionLabels, useToolInstall } from "./use-tool-install";
 
 interface ToolInstallActionProps {
   tool: InstallTool;
@@ -47,6 +47,7 @@ interface ToolInstallActionProps {
   ready: boolean;
   requestFailed: boolean;
   reload: () => Promise<void>;
+  refresh: () => Promise<boolean>;
   prerequisiteMissing: boolean;
 }
 
@@ -109,7 +110,9 @@ function ManagedToolInstallDialog({
   name,
   results,
   ready,
+  requestFailed,
   reload,
+  refresh,
   prerequisiteMissing,
 }: ToolInstallActionProps & {
   managedChannels: readonly InstallChannel[];
@@ -126,7 +129,7 @@ function ManagedToolInstallDialog({
     startUpdate,
     startUninstall,
     cancel,
-  } = useToolInstall(tool, name, reload, project);
+  } = useToolInstall(tool, name, reload, project, results[0]?.projectRevision ?? 0);
   const [open, setOpen] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
   const [confirmingUninstall, setConfirmingUninstall] = useState(false);
@@ -163,6 +166,13 @@ function ManagedToolInstallDialog({
     (task?.status === "failed" || task?.status === "not_detected" || missingInstaller);
 
   const availableSummary = results.find(({ status }) => status === "available");
+  const scopedDetectionIssue = project
+    ? results.find(({ status }) => status === "failed" || status === "project_unavailable")
+    : undefined;
+  const canRetryDetection = Boolean(project && (requestFailed || scopedDetectionIssue));
+  const replacesExisting = Boolean(project) && results.some(({ status }) => status === "unverified");
+  const isNewInstall = policy.canInstall && !replacesExisting;
+  const showInstallTrigger = isNewInstall && !policy.canUpdate && !policy.canUninstall;
 
   // Keep the trigger visible while the dialog is open or whenever an action/status exists.
   const hasTrigger =
@@ -171,6 +181,7 @@ function ManagedToolInstallDialog({
     busy ||
     failed ||
     readFailed ||
+    Boolean(project && task) ||
     policy.showHelpWithoutAction ||
     Boolean(policy.prerequisiteHint);
 
@@ -198,17 +209,15 @@ function ManagedToolInstallDialog({
     operation === "canceling" || task?.status === "canceling"
       ? "正在取消"
       : canCancel
-        ? task.action === "update"
-          ? "取消更新"
-          : task.action === "uninstall"
-            ? "取消卸载"
-            : "取消安装"
+        ? `取消${toolInstallActionLabels[task.action]}`
         : busy
           ? policy.busyLabel
           : canTriggerPrimary
             ? policy.installLabel
             : "操作已结束";
-  const startDisabled = busy || !ready || rechecking || task === undefined || readFailed;
+  const startDisabled =
+    busy || !ready || rechecking || task === undefined || readFailed ||
+    Boolean(project && (requestFailed || !results[0]?.projectRevision));
   const actionDisabled = !canCancel && (!canTriggerPrimary || startDisabled);
 
   const showUpdateButton =
@@ -220,19 +229,19 @@ function ManagedToolInstallDialog({
       operation === "uninstall" ||
       (active && task?.action === "uninstall"));
   const showInstallOrCancelButton = busy || canTriggerPrimary;
-  const showChannelPicker = !busy && policy.canInstall && extraChannels.length > 0;
+  const showChannelPicker = !busy && isNewInstall && extraChannels.length > 0;
   const channelPickerLabel = `选择 ${name} 其他安装渠道`;
 
   const triggerTooltip = busy
     ? `查看 ${name} 操作进度`
     : failed || readFailed
       ? `查看 ${name} 失败详情`
-      : policy.canInstall && !policy.canUpdate && !policy.canUninstall
+      : showInstallTrigger
         ? `安装 ${name}`
         : `管理 ${name}`;
 
   const dialogTitle =
-    policy.canInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
+    isNewInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -255,7 +264,7 @@ function ManagedToolInstallDialog({
             <Spinner aria-hidden />
           ) : failed || readFailed ? (
             <AlertCircleIcon className="text-destructive" aria-hidden />
-          ) : policy.canInstall && !policy.canUpdate && !policy.canUninstall ? (
+          ) : showInstallTrigger ? (
             <DownloadIcon aria-hidden />
           ) : (
             <Settings2Icon aria-hidden />
@@ -268,9 +277,11 @@ function ManagedToolInstallDialog({
           <DialogTitle>{dialogTitle}</DialogTitle>
           <DialogDescription>
             {project
-              ? availableSummary
-                ? `当前目录已安装 ${availableSummary.version}`
-                : "在当前指定目录中安装与管理"
+              ? replacesExisting
+                ? "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 uv 和 uvx。"
+                : availableSummary
+                  ? `当前目录已安装 ${availableSummary.version}`
+                  : "在当前指定目录中安装与管理"
               : availableSummary
                 ? `本机当前版本：${availableSummary.version}`
                 : "本机全局环境"}
@@ -308,7 +319,23 @@ function ManagedToolInstallDialog({
           )}
           {failed && (
             <Alert variant="destructive">
-              <AlertDescription className="wrap-anywhere">{taskMessage}</AlertDescription>
+              <AlertDescription className="select-text wrap-anywhere">{taskMessage}</AlertDescription>
+            </Alert>
+          )}
+          {canRetryDetection && !busy && (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
+                {requestFailed ? "无法读取当前检测结果。" : scopedDetectionIssue?.message}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!ready || rechecking}
+                  onClick={() => void refresh()}
+                >
+                  重新检测
+                </Button>
+              </AlertDescription>
             </Alert>
           )}
           {readFailed && (
@@ -406,7 +433,7 @@ function ManagedToolInstallDialog({
                   disabled={actionDisabled}
                   focusableWhenDisabled
                   onClick={() =>
-                    void (canCancel && task ? cancel(task.id) : startInstall(channel))
+                    void (canCancel && task ? cancel(task.id) : startInstall(channel, replacesExisting))
                   }
                 >
                   {actionLabel}

@@ -3,7 +3,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCopyText } from "@/hooks/use-copy-text";
-import { cn } from "@/lib/utils";
+import { cn, formatPathForDisplay } from "@/lib/utils";
 
 interface TruncatedPathProps {
   path: string;
@@ -13,6 +13,7 @@ interface TruncatedPathProps {
 
 export function TruncatedPath({ path, className, copyable = false }: TruncatedPathProps) {
   const { copied, copy } = useCopyText("复制路径失败");
+  const displayPath = formatPathForDisplay(path);
 
   const code = (
     <Tooltip>
@@ -20,18 +21,18 @@ export function TruncatedPath({ path, className, copyable = false }: TruncatedPa
         render={
           <code
             className={cn(
-              "block min-w-0 truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "block min-w-0 truncate whitespace-pre rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               className,
             )}
             tabIndex={0}
           />
         }
       >
-        {path}
+        {displayPath}
       </TooltipTrigger>
       <TooltipContent>
-        <code className="min-w-0 wrap-anywhere" aria-hidden="true">
-          {path}
+        <code className="min-w-0 whitespace-break-spaces wrap-anywhere" aria-hidden="true">
+          {displayPath}
         </code>
       </TooltipContent>
     </Tooltip>

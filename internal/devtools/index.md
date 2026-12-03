@@ -20,7 +20,9 @@
 - [windows_package_managers.go](windows_package_managers.go) 检测 WinGet 和 Chocolatey，定位系统 Windows PowerShell。
 - [winget_maintenance.go](winget_maintenance.go) 使用微软模块安装、修复和更新当前用户的 WinGet。
 - [chocolatey_install.go](chocolatey_install.go) 通过原生授权运行 Chocolatey 官方安装程序。
-- [user_uv_install.go](user_uv_install.go) 实现 Astral uv 渠道引擎，支持 Linux 用户目录安装以及 macOS/Linux/Windows 指定目录（`<目录>/.local/bin`）的安装、更新与卸载。
+- [user_uv_install.go](user_uv_install.go) 实现 Astral uv 渠道引擎及 Linux 用户目录安装。
+- [scoped_uv_install.go](scoped_uv_install.go) 在指定目录根内暂存和发布官方 uv，处理明确替换、更新和卸载。
+- [scoped_uv_record.go](scoped_uv_record.go) 检查目录入口并根据应用侧安装记录校验 uv 和 uvx。
 - [uv_release.go](uv_release.go) 查询、下载、核验并解包 macOS、Linux（`.tar.gz`）和 Windows（`.zip`）的 uv 发行包。
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。

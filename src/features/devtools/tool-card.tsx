@@ -1,5 +1,5 @@
 import { RefreshCwIcon } from "lucide-react";
-import type { CallOptions, Cancellable } from "mygo-runtime";
+import { isMyGo, type CallOptions, type Cancellable } from "mygo-runtime";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -21,7 +21,7 @@ import {
 
 import { useRefreshable } from "@/hooks/use-refreshable";
 import { cn } from "@/lib/utils";
-import { DevToolsService, type InstallChannel, type InstallTool, type ToolDetection } from "@/mygo";
+import { DevToolsService, events, type InstallChannel, type InstallTool, type ToolDetection } from "@/mygo";
 
 import { ToolInstallAction } from "./tool-install-action";
 import { ToolPathAction } from "./tool-path-action";
@@ -77,12 +77,19 @@ export function ToolCard({
   const shortVersion = version.replace(/\s+\([^()]*\)$/, "");
   const available = summary?.status === "available";
   const reloadAfterInstall = useCallback(async () => {
-    onInstallSettled(id);
-    await reload();
-  }, [id, onInstallSettled, reload]);
+    if (!scopedProject) onInstallSettled(id);
+    await reload(Boolean(scopedProject));
+  }, [id, onInstallSettled, reload, scopedProject]);
 
   const lastRecheckRef = useRef(recheckRevision);
   const lastRefreshAllRef = useRef(refreshAllRevision);
+
+  useEffect(() => {
+    if (id !== "uv" || !isMyGo()) return;
+    return events.uvEntriesChanged.on((project) => {
+      if (project === scopedProject) void reload(true);
+    });
+  }, [id, reload, scopedProject]);
 
   useEffect(() => {
     if (recheckRevision !== lastRecheckRef.current) {
@@ -156,7 +163,6 @@ export function ToolCard({
             )}
             {channels.length > 0 && (
               <ToolInstallAction
-                key={`${id}:${scopedProject}`}
                 tool={id}
                 project={scopedProject}
                 channels={channels}
@@ -166,6 +172,7 @@ export function ToolCard({
                 ready={!detecting}
                 requestFailed={requestFailed}
                 reload={reloadAfterInstall}
+                refresh={refresh}
               />
             )}
             <Tooltip>

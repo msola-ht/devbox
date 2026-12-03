@@ -5,15 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-
-	"devbox/internal/projectdir"
 )
 
 // InstallTool is the fixed identifier of a tool Devbox can install.
@@ -74,7 +72,7 @@ type installRecipe struct {
 	name         string
 	bin          string
 	detect       func(*Service, context.Context, bool) ([]ToolDetection, error)
-	detectScoped func(*Service, context.Context, string) ([]ToolDetection, error)
+	detectScoped func(context.Context, *os.Root) ToolDetection
 	specs        []installSpec
 	scopedSpecs  []installSpec
 }
@@ -125,7 +123,7 @@ var installRecipes = map[InstallTool]installRecipe{
 		name:         "uv",
 		bin:          "uv",
 		detect:       (*Service).DetectUV,
-		detectScoped: (*Service).detectScopedUV,
+		detectScoped: inspectScopedUV,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "uv"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "astral-sh.uv"},
@@ -318,14 +316,6 @@ func (s *Service) GetScopedToolInstallOptions() []ToolInstallOption {
 	return options
 }
 
-func normalizeScope(project string) string {
-	dir := strings.TrimSpace(project)
-	if dir == "" {
-		return ""
-	}
-	return filepath.Clean(dir)
-}
-
 // DetectScopedTool detects a tool within a scoped home directory, falling back to
 // global detection when project is empty or the tool does not support directory isolation.
 func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, project string, refresh bool) ([]ToolDetection, error) {
@@ -333,11 +323,8 @@ func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, projec
 	if !ok {
 		return nil, errors.New("未知的工具类型。")
 	}
-	dir := normalizeScope(project)
-	if dir != "" && recipe.detectScoped != nil {
-		return s.scopedCacheFor(installTarget{tool: tool, project: dir}).Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
-			return recipe.detectScoped(s, ctx, dir)
-		})
+	if project != "" && recipe.detectScoped != nil {
+		return s.detectInDirectory(ctx, installTarget{tool: tool, project: project}, refresh, recipe.detectScoped)
 	}
 	return recipe.detect(s, ctx, refresh)
 }
@@ -350,28 +337,23 @@ func (s *Service) StartScopedToolAction(
 	channel InstallChannel,
 	project string,
 	action ToolInstallAction,
+	projectRevision int,
 ) (ToolInstallTask, error) {
 	recipe, ok := installRecipes[tool]
 	if !ok {
 		return ToolInstallTask{}, errors.New("当前平台没有适用的安装渠道。")
 	}
-	dir := normalizeScope(project)
 	if action == "" {
 		action = installAction
 	}
 	switch action {
-	case installAction, updateAction, uninstallAction:
+	case installAction, updateAction, uninstallAction, replaceAction:
 	default:
 		return ToolInstallTask{}, errors.New("不支持的操作类型。")
 	}
 
 	var specs []installSpec
-	if dir != "" {
-		root, err := projectdir.Open(dir)
-		if err != nil {
-			return ToolInstallTask{}, err
-		}
-		_ = root.Close()
+	if project != "" {
 		specs = recipe.matchingScopedSpecs(detectHostPlatform())
 	} else {
 		specs = recipe.matchingSpecs(detectHostPlatform())
@@ -389,7 +371,7 @@ func (s *Service) StartScopedToolAction(
 	if !found {
 		return ToolInstallTask{}, errors.New("当前平台没有适用的安装渠道。")
 	}
-	if dir == "" && action != installAction && !(action == updateAction && selected.supportsUpdate) {
+	if project == "" && action != installAction && !(action == updateAction && selected.supportsUpdate) {
 		return ToolInstallTask{}, errors.New("全局模式暂不支持此操作。")
 	}
 	engine, ok := channelEngines[selected.channel]
@@ -399,6 +381,9 @@ func (s *Service) StartScopedToolAction(
 
 	initialMessage := fmt.Sprintf("正在检查 %s 安装位置…", recipe.name)
 	cancelMessage := engine.cancelMessage(recipe)
+	if project != "" {
+		cancelMessage = fmt.Sprintf("已取消 %s 安装。", recipe.name)
+	}
 	switch action {
 	case updateAction:
 		initialMessage = fmt.Sprintf("正在检查 %s 更新…", recipe.name)
@@ -406,29 +391,44 @@ func (s *Service) StartScopedToolAction(
 	case uninstallAction:
 		initialMessage = fmt.Sprintf("正在准备移除 %s…", recipe.name)
 		cancelMessage = fmt.Sprintf("已取消 %s 卸载。", recipe.name)
+	case replaceAction:
+		initialMessage = fmt.Sprintf("正在准备替换 %s…", recipe.name)
+		cancelMessage = fmt.Sprintf("已取消 %s 替换。", recipe.name)
 	}
 
-	return s.installation.start(ctx, installTarget{tool: tool, project: dir}, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+	target := installTarget{tool: tool, project: project}
+	var projectInfo fs.FileInfo
+	if project != "" {
+		projectInfo = s.scopedDirectory(target, projectRevision)
+		if projectInfo == nil {
+			return ToolInstallTask{}, errors.New("指定目录的检测结果已更新，请重新检测后再操作。")
+		}
+	}
+	return s.installation.start(ctx, target, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+		if project != "" {
+			defer s.invalidateScopedDetection(target)
+		}
 		return engine.run(ctx, installContext{
-			service: s,
-			tool:    tool,
-			project: dir,
-			action:  action,
-			recipe:  recipe,
-			spec:    selected,
-			job:     job,
+			service:     s,
+			tool:        tool,
+			project:     project,
+			projectInfo: projectInfo,
+			action:      action,
+			recipe:      recipe,
+			spec:        selected,
+			job:         job,
 		})
 	})
 }
 
 // GetScopedToolInstall reads the most recent task for a tool in the given scope.
 func (s *Service) GetScopedToolInstall(tool InstallTool, project string) *ToolInstallTask {
-	return s.installation.get(installTarget{tool: tool, project: normalizeScope(project)})
+	return s.installation.get(installTarget{tool: tool, project: project})
 }
 
 // CancelScopedToolInstall requests cancellation of a scoped tool task.
 func (s *Service) CancelScopedToolInstall(tool InstallTool, project string, id int) *ToolInstallTask {
-	return s.installation.cancel(installTarget{tool: tool, project: normalizeScope(project)}, id)
+	return s.installation.cancel(installTarget{tool: tool, project: project}, id)
 }
 
 func availableForInstall(tool InstallTool, result ToolDetection) bool {

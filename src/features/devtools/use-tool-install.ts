@@ -6,6 +6,7 @@ import {
   DevToolsService,
   type InstallChannel,
   type InstallTool,
+  type ToolInstallAction,
   type ToolInstallTask,
 } from "@/mygo";
 
@@ -19,11 +20,19 @@ function isActive(task: ToolInstallTask | null | undefined) {
 type NextReadMode = "immediate" | "delayed" | "skip";
 type OperationKind = "install" | "update" | "uninstall" | "canceling";
 
+export const toolInstallActionLabels: Record<ToolInstallAction, string> = {
+  install: "安装",
+  update: "更新",
+  uninstall: "卸载",
+  replace: "替换",
+};
+
 export function useToolInstall(
   tool: InstallTool,
   name: string,
   reload: () => Promise<void>,
   project = "",
+  projectRevision = 0,
 ) {
   const submissionKey = `${tool}\0${project}`;
   const [task, setTask] = useState<ToolInstallTask | null>();
@@ -98,30 +107,21 @@ export function useToolInstall(
     if (
       task &&
       !isActive(task) &&
-      seenActiveTaskId.current === task.id &&
+      (project || seenActiveTaskId.current === task.id) &&
       handledTaskId.current !== task.id
     ) {
       handledTaskId.current = task.id;
-      seenActiveTaskId.current = null;
-      const actionText =
-        task.action === "update" ? "更新" : task.action === "uninstall" ? "卸载" : "安装";
-      if (task.status === "succeeded") {
+      if (seenActiveTaskId.current === task.id) {
+        seenActiveTaskId.current = null;
+        const actionText = toolInstallActionLabels[task.action];
+        const outcome = task.status === "succeeded"
+          ? { title: `${name} ${actionText}完成`, type: "success" as const }
+          : task.status === "canceled"
+            ? { title: `已取消 ${name} ${actionText}`, type: "info" as const }
+            : { title: `${name} ${actionText}未完成`, type: "error" as const };
         toast.add({
-          title: `${name} ${actionText}完成`,
+          ...outcome,
           description: task.message,
-          type: "success",
-        });
-      } else if (task.status === "canceled") {
-        toast.add({
-          title: `已取消 ${name} ${actionText}`,
-          description: task.message,
-          type: "info",
-        });
-      } else {
-        toast.add({
-          title: `${name} ${actionText}未完成`,
-          description: task.message,
-          type: "error",
         });
       }
       setRechecking(true);
@@ -129,7 +129,7 @@ export function useToolInstall(
         if (mounted.current) setRechecking(false);
       });
     }
-  }, [name, task, reload]);
+  }, [name, project, task, reload]);
 
   const reread = useCallback(() => {
     polling.current?.abort();
@@ -169,17 +169,18 @@ export function useToolInstall(
           description: getErrorMessage(err, ""),
           type: "error",
         });
+        if (project && kind !== "canceling" && mounted.current) await reload();
       } finally {
         submissions.delete(submissionKey);
         nextReadMode.current = nextMode;
         if (mounted.current) setOperation(null);
       }
     },
-    [submissionKey],
+    [project, reload, submissionKey],
   );
 
   const startInstall = useCallback(
-    (channel?: InstallChannel) =>
+    (channel?: InstallChannel, replace = false) =>
       runSubmission(
         "install",
         () =>
@@ -187,11 +188,12 @@ export function useToolInstall(
             tool,
             (channel ?? "") as InstallChannel,
             project,
-            "install",
+            replace ? "replace" : "install",
+            projectRevision,
           ),
-        `无法启动 ${name} 安装`,
+        `无法启动 ${name} ${replace ? "替换" : "安装"}`,
       ),
-    [name, project, runSubmission, tool],
+    [name, project, projectRevision, runSubmission, tool],
   );
 
   const startUpdate = useCallback(
@@ -204,10 +206,11 @@ export function useToolInstall(
             (channel ?? "") as InstallChannel,
             project,
             "update",
+            projectRevision,
           ),
         `无法启动 ${name} 更新`,
       ),
-    [name, project, runSubmission, tool],
+    [name, project, projectRevision, runSubmission, tool],
   );
 
   const startUninstall = useCallback(
@@ -221,11 +224,12 @@ export function useToolInstall(
             (channel ?? "") as InstallChannel,
             project,
             "uninstall",
+            projectRevision,
           ),
         `无法卸载 ${name}`,
       );
     },
-    [name, project, runSubmission, tool],
+    [name, project, projectRevision, runSubmission, tool],
   );
 
   const cancel = useCallback(
@@ -242,7 +246,7 @@ export function useToolInstall(
   return {
     task,
     active,
-    rechecking,
+    rechecking: rechecking || Boolean(project && task && !active && handledTaskId.current !== task.id),
     operation,
     readFailed,
     reread,

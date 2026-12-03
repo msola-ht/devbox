@@ -15,16 +15,15 @@ func ApplyHomeEnv(baseEnv []string, homeDir string) ([]string, error) {
 	if baseEnv == nil {
 		baseEnv = os.Environ()
 	}
-	dir := strings.TrimSpace(homeDir)
-	if dir == "" {
+	if homeDir == "" {
 		return baseEnv, nil
 	}
-	root, err := Open(dir)
+	root, err := Open(homeDir)
 	if err != nil {
 		return nil, err
 	}
 	_ = root.Close()
-	return overrideHomeEnv(baseEnv, dir, runtime.GOOS), nil
+	return overrideHomeEnv(baseEnv, homeDir, runtime.GOOS), nil
 }
 
 func overrideHomeEnv(environ []string, homeDir, goos string) []string {
