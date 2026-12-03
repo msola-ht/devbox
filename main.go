@@ -31,7 +31,12 @@ func main() {
 			_ = uvEntriesChanged.Emit(window, project)
 		}
 	})
-	mygo.App.OnQuit(stopTools)
+	envService := &runtimeenv.Service{}
+	shellService := shellenv.NewService(envService)
+	mygo.App.OnQuit(func() {
+		shellenv.Stop(shellService)
+		stopTools()
+	})
 
 	guard := newQuitGuard(quitBlocker{
 		canCloseWindow: func() bool { return devtools.CanCloseWindow(toolsService) },
@@ -39,14 +44,17 @@ func main() {
 		onQuitCanceled: func() { devtools.ResumeAfterCanceledQuit(toolsService) },
 		title:          "正在安装开发工具",
 		message:        "请等待安装结束后再退出。如果系统正在请求授权，请完成或关闭授权窗口。",
+	}, quitBlocker{
+		canCloseWindow: func() bool { return true },
+		canQuit:        func() bool { return shellenv.PrepareQuit(shellService) },
+		onQuitCanceled: func() { shellenv.ResumeAfterCanceledQuit(shellService) },
 	})
 	mygo.App.OnBeforeQuit(guard.beforeQuit)
 	mygo.App.OnQuitCanceled(guard.quitCanceled)
 
-	envService := &runtimeenv.Service{}
 	mygo.BindAs("SystemService", &systeminfo.Service{})
 	mygo.BindAs("EnvironmentService", envService)
-	mygo.BindAs("ShellEnvService", shellenv.NewService(envService))
+	mygo.BindAs("ShellEnvService", shellService)
 	mygo.BindAs("ProxyService", proxyService)
 	mygo.BindAs("DevToolsService", toolsService)
 	mygo.BindAs("ProjectDialog", projectdir.Service{})

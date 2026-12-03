@@ -84,7 +84,7 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 		return installFailed, fmt.Sprintf("无法准备 uv 下载（%v）。", err)
 	}
 	defer client.CloseIdleConnections()
-	release, err := install.downloadUVRelease(ctx, client, temp, original.version, job)
+	release, err := install.downloadUVRelease(ctx, client, temp, original.version, original.asset, job)
 	if err != nil {
 		return installFailed, err.Error()
 	}
@@ -110,7 +110,7 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 	if err := extractUVRelease(ctx, release.archive, extracted); err != nil {
 		return installFailed, err.Error()
 	}
-	record := scopedUVRecord{Version: release.version, OS: runtime.GOOS, Arch: runtime.GOARCH}
+	record := scopedUVRecord{Version: release.version, OS: runtime.GOOS, Arch: runtime.GOARCH, Asset: release.asset}
 	return applyScopedUV(ctx, ic, root, original, extracted, &record)
 }
 

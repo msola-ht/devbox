@@ -77,7 +77,7 @@ func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus,
 		return installFailed, fmt.Sprintf("无法准备 uv 下载（%v）。", err)
 	}
 	defer client.CloseIdleConnections()
-	release, err := install.downloadUVRelease(ctx, client, temp, "", job)
+	release, err := install.downloadUVRelease(ctx, client, temp, "", "", job)
 	if err != nil {
 		return installFailed, err.Error()
 	}

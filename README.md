@@ -1,10 +1,15 @@
 # Devbox
 
-Devbox 是一个面向 macOS、Windows 和 Linux 的桌面开发环境工具箱，用于查看本机系统信息，并逐步支持检测和安装 Git、Python、uv 等开发工具。
+Devbox 是一个面向 macOS、Windows 和 Linux 的桌面开发环境工具箱，用于查看本机系统信息、检测和安装开发工具，以及管理全局与工作区环境。
 
-目前已实现系统信息采集、本地快照、运行环境展示和应用级代理设置。“开发工具”页检测系统包管理器、基础工具、Python、JavaScript 和 Shell，支持单项刷新和查看多个检测结果。详情显示版本、安装来源或失败原因。开发工具页支持 macOS Homebrew、Windows WinGet 和 Ubuntu 的本机安装渠道，平台和工具范围见[安装设计](DESIGN.md#本机工具安装)。项目使用 MyGo、Go 和 React 构建。
+主要功能：
 
-概览页支持选择并确认工作目录。
+- 查看系统信息和运行环境，使用本地快照并按需刷新。
+- 检测 Git、Python、uv、Node.js 等开发工具，查看版本、路径、来源和失败原因。
+- 通过 macOS Homebrew、Windows WinGet 和 Ubuntu 安装渠道安装工具；在工作区内安装、更新和卸载 uv。
+- 切换全局与工作区作用范围，选择系统代理、手动代理或直连，并按需配置 Shell PATH。
+
+项目使用 MyGo、Go 和 React 构建。
 
 ## 开发
 

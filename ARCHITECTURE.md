@@ -9,7 +9,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | 位置 | 职责 |
 | --- | --- |
 | [main.go](main.go) | 分派系统代理查询子命令，组装 Go 服务和退出清理，创建窗口并启动 MyGo 应用 |
-| [quit_guard.go](quit_guard.go) | 以原子状态管理关闭拦截、会话结束标记与弹窗防重，支持注册式退出守卫 |
+| [quit_guard.go](quit_guard.go) | 将最后窗口关闭转为应用退出，管理退出阶段、会话结束标记与弹窗防重，支持注册式退出守卫 |
 | [mygo.config.ts](mygo.config.ts) | 配置前端开发地址、构建命令、产物和接口生成路径 |
 | [src/main.tsx](src/main.tsx) | 恢复上次路由，挂载 React、StrictMode、HashRouter、代理配置、系统代理状态和浮动提示 |
 | [src/app.tsx](src/app.tsx) | 将合法路由映射为页面，组合应用外壳、导航和页面 |
@@ -117,10 +117,10 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | 系统信息 | 本机采集为数据来源，`SystemService` 保留本次运行中最近一次采集结果，文件快照供下次启动读取 |
 | 当前展示的快照、刷新中和错误 | 查询 Hook 的 React 内存状态 |
 | 运行环境 | `EnvironmentService` 的会话内结果，由运行环境卡片独立刷新 |
-| Shell PATH 标记块 | `ShellEnvService` 按用户显式操作读写 Unix 登录 Shell 配置文件（`~/.zshrc`、`~/.bash_profile`、`~/.bashrc`、`~/.profile`）中的 `# >>> devbox path >>>` 标记块 |
+| Shell PATH 标记块 | `ShellEnvService` 按用户显式操作读写 Unix 登录 Shell 配置文件（Zsh 的 `.zshrc`，Bash 的 `.bash_profile`、`.bash_login`、`.profile` 或 `.bashrc`）中的 `# >>> devbox path >>>` 标记块；修改已有文件时在同目录保留恢复副本 |
 | 开发工具检测结果 | `DevToolsService` 的会话内结果，按工具单独刷新 |
 | 工具安装任务与最近输出 | `DevToolsService` 按工具保留本次运行中最近的任务与输出，页面负责查询与展示 |
-| 工作区的 uv 安装记录 | `DevToolsService` 在 `os.UserConfigDir()/devbox/scoped-uv/` 按规范目录路径保存版本、平台及 uv、uvx 文件摘要 |
+| 工作区的 uv 安装记录 | `DevToolsService` 在 `os.UserConfigDir()/devbox/scoped-uv/` 按规范目录路径保存版本、平台、发行包名及 uv、uvx 文件摘要 |
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
 | 已保存的代理设置和写入状态 | 应用级 React Context，供侧栏与设置页读取 |
 | 系统代理展示结果 | `ProxyService` 管理 30 秒缓存，前端共享最新展示结果 |
@@ -239,6 +239,8 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 系统自带工具禁止卸载。开发工具页支持本机检测、安装及 WinGet 手动维护。
 
+最后窗口的用户关闭动作先阻止销毁，再交给应用退出流程。退出检查通过任务锁设置 `quitting`，与原生安装登记互斥；原生安装已登记时取消退出并保留窗口，退出获准时不再允许新原生安装进入。其他退出监听者取消退出时恢复门闩。系统结束会话沿用不可取消的退出路径。
+
 ### Shell PATH 可选配置
 
 在 macOS 和 Linux 上，对于常见不在默认交互 Shell `PATH` 中的安装目录（Homebrew keg-only 的 `*/opt/*/bin` 和用户目录 `*/.local/bin`），[tool-path-action.tsx](src/features/devtools/tool-path-action.tsx) 组合 [use-shell-path.ts](src/features/devtools/use-shell-path.ts) 通过 `ShellEnvService` 提供状态检测、一键写入/移除和复制 `export PATH` 命令。
@@ -250,6 +252,14 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 | `ShellEnvService.removePath(dir)` | 仅从 Devbox 标记块移除该目录；块为空时整块删除，不改动用户其他配置 |
 
 遇到未闭合或重复标记块时拒绝自动写入并报错；非 POSIX Shell（如 `fish`、`csh`、`tcsh`）返回 `supported: false`。共用同一目录的工具卡片通过模块级目录订阅实时同步状态。
+
+默认登录 Shell 未知时返回错误，不猜测或写入 `.profile`；可在概览页刷新运行环境后重试。Zsh 配置目录通过默认 Zsh 的非交互查询确定，读取 `.zshenv` 中及继承环境中的 `ZDOTDIR`，未设置时使用 `HOME`。查询预算为两秒，随调用取消，不加载 `.zshrc` 中的交互配置。配置目录必须为绝对路径。状态读取、添加和移除共用这一定位，`profilePath` 在主目录内沿用 `~/.zshrc`，自定义配置目录返回完整路径。
+
+macOS Bash 按 `.bash_profile`、`.bash_login`、`.profile` 的顺序选择首个可读的现有普通文件，仅在没有可用登录配置时使用 `.bash_profile`；Linux Bash 继续使用 `.bashrc`。配置文件允许符号链接，写入定位其实际目标。Unix 以非阻塞方式打开后确认普通文件，拒绝 FIFO 等特殊入口，读取期间及发布前核对身份、修改时间和内容。
+
+新配置通过同文件系统硬链接无覆盖发布。更新已有配置时，macOS/Linux 分别通过原子交换发布新文件并保留被交换出的原入口，再核对实际替换的内容；发现并发变化时交换恢复，不无条件覆盖任何一份内容。旧文件保存在同目录的 `.<文件名>.devbox-backup-*`，保留原文件句柄上的后续写入；成功操作通过可选 `PathStatus.backupPath` 返回恢复副本的完整路径。恢复冲突或失败时错误包含保留位置。恢复副本不自动删除，用户确认不再需要后可清理。文件系统不支持无覆盖创建或原子交换时返回错误，不回退为无条件覆盖。提交开始后完成发布或恢复，不因 IPC 取消中断；提交前取消不写入配置。
+
+Shell 提交登记与退出获准使用同一把生命周期锁。退出获准后禁止新提交，退出被取消时恢复登记；`OnQuit` 只等待已登记的文件发布与恢复，不等待普通状态读取、Zsh 查询或准备阶段。配置符号链接在操作开始时解析，快照和恢复保护该次解析出的实际目标。
 
 ## 工作区与作用范围
 
@@ -266,6 +276,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 `DevToolsService` 通过上述统一的按作用域检测与多动作任务接口，支持后续所有目录隔离工具复用。当前 `uv` 已接入 macOS、Linux 与 Windows 三端的工作区隔离：
 - **落盘位置**：`<工作区>/.local/bin/`（Unix 为 `uv`、`uvx`，Windows 为 `uv.exe`、`uvx.exe`）。检测返回会话内目录身份版本。提交使用卡片上次检测的版本在内存中取得目标身份，登记后由任务打开目录并核对身份。任务通过受限目录根执行目标检查、暂存、发布和清理。目录路径发生变化或工具路径包含符号链接时，返回具体错误。
 - **下载与校验**：[uv_release.go](internal/devtools/uv_release.go) 通过 [github_release.go](internal/devtools/github_release.go) 对 `https://github.com/astral-sh/uv/releases/latest` 发起 `HEAD` 请求解析 302 跳转获取最新版本号（不消耗 `api.github.com` 匿名限流配额，查询期限 15 秒），下载对应 `.sha256` 校验文件后，由 Grab 在五分钟内下载对应平台架构的 `.tar.gz` 或 `.zip` 发行包并强制核验 SHA-256，每 200 毫秒采样下载百分比。
+- **Linux 兼容与更新**：amd64、arm64 的 Astral 下载统一选择官方完全静态链接的 musl 发行包，不依赖宿主 glibc。新工作区安装记录包含 `asset` 发行包名；旧记录继续支持原有校验、更新和卸载。显式更新 Linux 旧安装时，即使版本相同，也重新发布当前静态发行包并保存包名；版本与包名均匹配时跳过下载。macOS 和 Windows 的旧记录保留同版本跳过下载的行为。[uv 平台支持](https://docs.astral.sh/uv/reference/policies/platforms/)
 - **提交与恢复**：[scoped_uv_install.go](internal/devtools/scoped_uv_install.go) 在应用私有临时目录解包，再复制到工具目录内的暂存位置。提交前复核目录和入口身份，随后以禁止覆盖重命名备份旧入口、发布新文件，并写入安装记录。卸载使用相同的备份和恢复流程，在确认入口移除后删除记录。从工具目录移入私有暂存目录后若身份核对失败，先尝试将实际移走的入口放回原位，再回退其他已移动的入口。原位已被占用或恢复失败时保留暂存文件，在任务详情及日志中报告位置。清理只处理身份匹配的暂存文件，再移除空目录。提交成功后复检原来打开的目录，确认版本或卸载结果。
 - **任务取消与退出**：打开目录、入口探测、摘要读取、解包和暂存复制在系统调用或分块读写之间检查取消。已进入的同步文件系统调用需要先返回。提交边界与取消请求和退出决策由同一把任务锁协调。应用退出时只等待已开始的文件和记录提交或恢复。阻塞在准备、临时文件清理或只读复检中的任务可以随应用结束，临时文件可能留下。提交后的任务按已发生的写入和复检结果反馈。
 - **自动检测与旧版本**：[scoped_uv_record.go](internal/devtools/scoped_uv_record.go) 对照应用侧记录读取普通文件的摘要，读取结束后复核两个入口的身份。卡片检测与任务共用这一校验。macOS 和 Linux 查询打开的文件所在卷是否禁止执行。旧版、自装或内容已变化的入口显示「已有入口，来源待确认」，由用户在管理弹窗选择「用官方版本替换」。更新和卸载只面向文件校验通过的安装，运行受限的安装可卸载。
@@ -283,7 +294,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 | 前端调用 | 行为 |
 | --- | --- |
 | `ProxyService.get()` | 返回已保存设置。文件缺失时返回默认值，文件内容无效或版本不兼容时返回 `null`，其他读取错误拒绝 |
-| `ProxyService.getSystemInfo()` | 返回 30 秒内的结果，过期时读取系统配置和示例路由。取消可终止 macOS 配置查询和子进程路由查询。进程内的 MyGo 平台解析会继续到返回 |
+| `ProxyService.getSystemInfo()` | 返回 30 秒内的结果，过期时读取系统配置和示例路由。取消可终止 macOS 配置查询、路由读取等待和平台解析子进程 |
 | `ProxyService.save(settings)` | 验证并保存设置，成功后更新服务状态。非手动模式保留上次的手动地址 |
 | `ProxyService.reset()` | 用系统模式和 `127.0.0.1:7890` 替换设置文件，成功后返回默认设置 |
 | `ProxyService.check(settings)` | 用草稿对 `https://example.com/` 发起 HEAD 请求，成功时返回 `void`。请求使用十秒截止时间，可取消手动探测、子进程路由查询和网络请求 |
@@ -292,7 +303,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 连接检查和 uv 发行包下载共用应用内的 HTTP 代理路由。连接检查使用表单草稿，uv 发行包下载使用已保存设置。应用按同一设置为 Homebrew 与 npm 设置子进程环境，为 Ubuntu APT 通过单次命令行 `-o Acquire::http::Proxy` / `Acquire::https::Proxy` 传入代理（直连传 `false`），为 Windows Chocolatey 引导在当次提权进程中透传 HTTP 代理（直连清空代理变量），WinGet 采用 Windows 系统连接设置。手动代理客户端首次请求通过 SOCKS5 握手识别所选地址，未识别到无认证 SOCKS5 时使用 HTTP，探测结果由客户端复用。应用内的系统和手动模式都绕过本机回环地址。连接检查在 HTTP `CONNECT` 阶段识别代理认证错误。
 
-实际路由展示和连接检查共用系统代理解析。启动环境中的 `HTTP_PROXY`、`HTTPS_PROXY` 各自优先，`ALL_PROXY` 填补缺少的协议配置，`NO_PROXY` 匹配的目标直连。请求协议没有环境代理时，交由 MyGo 的 `netproxy.Proxy` 按平台解析。没有代理环境变量时，MyGo 在应用进程内按协议和主机缓存结果五秒。存在代理环境变量时，桌面端通过不继承这些变量的短命令读取系统路由，最长等待六秒。MyGo 返回空路由时直连。macOS 系统配置使用 `scutil --proxy` 读取。外部进程的代理适配见[代理设计](PROXY_DESIGN.md)。
+实际路由展示和连接检查共用系统代理解析。启动环境中的 `HTTP_PROXY`、`HTTPS_PROXY` 各自优先，`ALL_PROXY` 填补缺少的协议配置，`NO_PROXY` 匹配的目标直连。请求协议没有环境代理时，桌面端统一通过不继承代理变量的短命令调用 MyGo 的 `netproxy.Proxy` 按平台解析，等待同项读取和子进程解析共用六秒预算，随调用取消。父进程通过 `readcache` 按协议和主机协调并发读取，成功的代理和直连结果缓存五秒，错误不缓存；路由表最多保留 256 项。MyGo 返回空路由时直连，解析超时或子进程失败时返回错误。macOS 系统配置使用 `scutil --proxy` 读取。外部进程的代理适配见[代理设计](PROXY_DESIGN.md)。
 
 ## 修改与验证
 

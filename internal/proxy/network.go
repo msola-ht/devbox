@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/netproxy"
 	"golang.org/x/net/http/httpproxy"
 )
 
@@ -45,10 +44,6 @@ func systemProxy(req *http.Request) (*url.URL, error) {
 	if (req.URL.Scheme == "http" && config.HTTPProxy != "") ||
 		(req.URL.Scheme == "https" && config.HTTPSProxy != "") {
 		return config.ProxyFunc()(req.URL)
-	}
-
-	if config.HTTPProxy == "" && config.HTTPSProxy == "" && config.NoProxy == "" {
-		return netproxy.Proxy(req)
 	}
 
 	if config.NoProxy != "" {

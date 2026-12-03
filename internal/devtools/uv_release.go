@@ -48,7 +48,7 @@ func uvReleaseAssetName() (string, error) {
 	case "darwin":
 		return "uv-" + arch + "-apple-darwin.tar.gz", nil
 	case "linux":
-		return "uv-" + arch + "-unknown-linux-gnu.tar.gz", nil
+		return "uv-" + arch + "-unknown-linux-musl.tar.gz", nil
 	case "windows":
 		return "uv-" + arch + "-pc-windows-msvc.zip", nil
 	default:
@@ -89,10 +89,11 @@ func fetchUVAssetSHA256(ctx context.Context, client *http.Client, checksumURL st
 type uvRelease struct {
 	archive string
 	version string
+	asset   string
 }
 
-// An empty archive means the target already has the latest release.
-func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.Client, directory, currentVersion string, job *toolInstallJob) (uvRelease, error) {
+// An empty archive means the target already has the latest release and asset.
+func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.Client, directory, currentVersion, currentAsset string, job *toolInstallJob) (uvRelease, error) {
 	name, err := uvReleaseAssetName()
 	if err != nil {
 		return uvRelease{}, err
@@ -109,8 +110,9 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 	if err != nil {
 		return uvRelease{}, fmt.Errorf("无法查询 uv 最新版本：%w", err)
 	}
-	if current, _, _ := strings.Cut(currentVersion, " "); current != "" && current == tag {
-		return uvRelease{version: tag}, nil
+	if current, _, _ := strings.Cut(currentVersion, " "); current != "" && current == tag &&
+		(currentAsset == name || (runtime.GOOS != "linux" && currentAsset == "")) {
+		return uvRelease{version: tag, asset: name}, nil
 	}
 
 	assetURL := uvReleaseDownload + tag + "/" + name
@@ -148,7 +150,7 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 			if err := response.Err(); err != nil {
 				return uvRelease{}, fmt.Errorf("无法下载或校验 uv 发行包：%w", err)
 			}
-			return uvRelease{archive: archive, version: tag}, nil
+			return uvRelease{archive: archive, version: tag, asset: name}, nil
 		case <-ticker.C:
 			if total := response.Size(); total > 0 {
 				if received := response.BytesComplete(); received < total {
