@@ -22,7 +22,6 @@ const statusLabels: Record<Exclude<ToolStatus, "available">, string> = {
   not_found: "当前环境未找到",
   unsupported: "当前平台不适用",
   failed: "检测失败",
-  incompatible: "架构或系统不匹配",
   project_unavailable: "指定目录不可用",
 };
 
@@ -53,7 +52,7 @@ export function ToolResultsDialog({
         <DialogTrigger
           aria-label={label}
           render={
-            <TooltipTrigger render={<Button variant="secondary" size="icon-sm" />} />
+            <TooltipTrigger render={<Button type="button" variant="secondary" size="icon-sm" />} />
           }
         >
           {results.length}
@@ -92,7 +91,14 @@ export function ToolResult({
     if (!result.path) return <span>{statusLabels.not_found}</span>;
     return (
       <Tooltip>
-        <TooltipTrigger render={<span tabIndex={0} />}>
+        <TooltipTrigger
+          render={
+            <span
+              className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              tabIndex={0}
+            />
+          }
+        >
           {statusLabels.not_found}
         </TooltipTrigger>
         <TooltipContent>
@@ -130,7 +136,7 @@ export function ToolResult({
     );
   }
 
-  if (result.status === "failed" || result.status === "incompatible" || result.status === "project_unavailable") {
+  if (result.status === "failed" || result.status === "project_unavailable") {
     return (
       <div role={role}>
         <Alert variant="destructive">

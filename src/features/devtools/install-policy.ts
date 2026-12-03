@@ -1,10 +1,4 @@
-import {
-  DevToolsService,
-  type InstallChannel,
-  type InstallTool,
-  type ToolDetection,
-  type ToolInstallTask,
-} from "@/mygo";
+import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
 interface InstallHelpLink {
   label: string;
@@ -86,7 +80,6 @@ interface ToolPolicyDescriptor {
   isAvailable?: (results: ToolDetection[]) => boolean;
   canInstallWhenAvailable?: boolean;
   showHelpWithoutAction?: (results: ToolDetection[]) => boolean;
-  startUpdate?: () => Promise<ToolInstallTask>;
 }
 
 const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
@@ -120,7 +113,6 @@ const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
     supportsMaintenance: true,
     showHelpOnFailure: true,
     explicitAriaLabel: true,
-    startUpdate: () => DevToolsService.startWinGetUpdate(),
   },
   chocolatey: {
     showHelpOnFailure: true,
@@ -139,10 +131,6 @@ export function getCompanionTool(tool: InstallTool): InstallTool | undefined {
 
 export function getPrerequisite(tool: InstallTool) {
   return toolDescriptors[tool]?.prerequisite;
-}
-
-export function getToolUpdateStarter(tool: InstallTool) {
-  return toolDescriptors[tool]?.startUpdate;
 }
 
 export function getChannelInstallLabel(

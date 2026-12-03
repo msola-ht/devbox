@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { toast } from "@/components/ui/toast";
 import { getErrorMessage } from "@/lib/utils";
-import { DevToolsService, type InstallChannel, type InstallTool, type ToolInstallTask } from "@/mygo";
-
-import { getToolUpdateStarter } from "./install-policy";
+import {
+  DevToolsService,
+  type InstallChannel,
+  type InstallTool,
+  type ToolInstallTask,
+} from "@/mygo";
 
 // Keep a submission visible to the next card if the user navigates away during IPC.
 const submissions = new Map<string, Promise<ToolInstallTask | null>>();
@@ -29,10 +32,18 @@ export function useToolInstall(
   const [revision, setRevision] = useState(0);
   const [rechecking, setRechecking] = useState(false);
   const polling = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const lastKnownActive = useRef(false);
   const seenActiveTaskId = useRef<number | null>(null);
   const handledTaskId = useRef<number>(0);
   const nextReadMode = useRef<NextReadMode>("immediate");
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (operation) return;
@@ -53,12 +64,9 @@ export function useToolInstall(
       try {
         await submissions.get(submissionKey)?.catch(() => {});
         if (controller.signal.aborted) return;
-        const latest = project
-          ? await DevToolsService.getScopedToolInstall.with({ signal: controller.signal })(
-              tool,
-              project,
-            )
-          : await DevToolsService.getToolInstall.with({ signal: controller.signal })(tool);
+        const latest = await DevToolsService.getScopedToolInstall.with({
+          signal: controller.signal,
+        })(tool, project);
         if (controller.signal.aborted) return;
         const activeNow = isActive(latest);
         lastKnownActive.current = activeNow;
@@ -117,7 +125,9 @@ export function useToolInstall(
         });
       }
       setRechecking(true);
-      void reload().finally(() => setRechecking(false));
+      void reload().finally(() => {
+        if (mounted.current) setRechecking(false);
+      });
     }
   }, [name, task, reload]);
 
@@ -149,8 +159,10 @@ export function useToolInstall(
         } else {
           nextMode = "skip";
         }
-        setTask(latest);
-        setReadFailed(false);
+        if (mounted.current) {
+          setTask(latest);
+          setReadFailed(false);
+        }
       } catch (err) {
         toast.add({
           title: failureTitle,
@@ -160,7 +172,7 @@ export function useToolInstall(
       } finally {
         submissions.delete(submissionKey);
         nextReadMode.current = nextMode;
-        setOperation(null);
+        if (mounted.current) setOperation(null);
       }
     },
     [submissionKey],
@@ -171,41 +183,31 @@ export function useToolInstall(
       runSubmission(
         "install",
         () =>
-          project
-            ? DevToolsService.startScopedToolAction(
-                tool,
-                (channel ?? "") as InstallChannel,
-                project,
-                "install",
-              )
-            : channel
-              ? DevToolsService.startToolInstallWithChannel(tool, channel)
-              : DevToolsService.startToolInstall(tool),
+          DevToolsService.startScopedToolAction(
+            tool,
+            (channel ?? "") as InstallChannel,
+            project,
+            "install",
+          ),
         `无法启动 ${name} 安装`,
       ),
     [name, project, runSubmission, tool],
   );
 
-  const updateStarter = getToolUpdateStarter(tool);
   const startUpdate = useCallback(
-    (channel?: InstallChannel) => {
-      if (project) {
-        return runSubmission(
-          "update",
-          () =>
-            DevToolsService.startScopedToolAction(
-              tool,
-              (channel ?? "") as InstallChannel,
-              project,
-              "update",
-            ),
-          `无法启动 ${name} 更新`,
-        );
-      }
-      if (!updateStarter) return Promise.resolve();
-      return runSubmission("update", updateStarter, `无法启动 ${name} 更新`);
-    },
-    [name, project, runSubmission, tool, updateStarter],
+    (channel?: InstallChannel) =>
+      runSubmission(
+        "update",
+        () =>
+          DevToolsService.startScopedToolAction(
+            tool,
+            (channel ?? "") as InstallChannel,
+            project,
+            "update",
+          ),
+        `无法启动 ${name} 更新`,
+      ),
+    [name, project, runSubmission, tool],
   );
 
   const startUninstall = useCallback(
@@ -230,10 +232,7 @@ export function useToolInstall(
     (id: number) =>
       runSubmission(
         "canceling",
-        () =>
-          project
-            ? DevToolsService.cancelScopedToolInstall(tool, project, id)
-            : DevToolsService.cancelToolInstall(tool, id),
+        () => DevToolsService.cancelScopedToolInstall(tool, project, id),
         `无法取消 ${name} 操作`,
       ),
     [name, project, runSubmission, tool],

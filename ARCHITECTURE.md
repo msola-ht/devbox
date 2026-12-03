@@ -25,7 +25,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [internal/runtimeenv](internal/runtimeenv/index.md) | 用户主目录和默认登录 Shell 查询 |
 | [internal/shellenv](internal/shellenv/index.md) | Unix 登录 Shell 配置文件的 Devbox `PATH` 标记块检测、写入与移除 |
 | [internal/devtools](internal/devtools/index.md) | 本机开发工具检测与 macOS、Windows、Ubuntu 的安装 |
-| [internal/projectdir](internal/projectdir/index.md) | 默认工作目录、项目路径校验、受限工具目录访问与 `ProjectDialog` MyGo 绑定服务 |
+| [internal/projectdir](internal/projectdir/index.md) | 指定目录校验、受限目录根打开、子进程独立 Home 覆盖与 `ProjectDialog` MyGo 绑定服务 |
 | [internal/proxy](internal/proxy/index.md) | 代理配置、路由解析和连接检查 |
 | [internal/configfile](internal/configfile/index.md) | 配置文件定位和 JSON 写入 |
 | [internal/localcmd](internal/localcmd/index.md) | 本机命令执行、输出与子进程取消 |
@@ -206,6 +206,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 | `not_found` | 在查找范围内未找到入口，或从已知的 Python 启动别名未找到已安装解释器，包含 `message` |
 | `failed` | 入口无法使用、命令执行失败或超时、版本格式未识别，或探测因整项期限尚未开始，包含 `message` 及已知的 `path` |
 | `unsupported` | 当前平台不适用该项检测，包含 `message` |
+| `project_unavailable` | 当前选中的指定目录不可用或路径已变化，包含 `message` |
 
 未找到入口或平台不适用时，数组包含一条对应状态。检测结果保存在 Go 进程内。刷新期间显示上次结果，收到新结果后更新对应卡片。请求失败时保留上次结果并提示重试。一次请求失败只影响对应卡片。
 
@@ -215,12 +216,12 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 | 前端调用 | 行为 |
 | --- | --- |
-| `DevToolsService.getToolInstallOptions()` | 返回各工具在当前平台上的有序安装渠道列表 |
-| `DevToolsService.startToolInstall(tool)` | 启动默认首选渠道的安装。同一工具已有活动任务时返回该任务 |
-| `DevToolsService.startToolInstallWithChannel(tool, channel)` | 启动指定渠道（或空渠道时首选渠道）的安装，面向后续多渠道选择 |
-| `DevToolsService.startWinGetUpdate()` | 检查并更新当前用户的 WinGet，同一工具已有任务时返回该任务 |
-| `DevToolsService.getToolInstall(tool)` | 读取最近任务的标识、状态、是否可取消、下载进度、提示和最近 16 KiB 的合并输出。未启动过时返回 `null` |
-| `DevToolsService.cancelToolInstall(tool, id)` | 请求取消标识匹配且尚可取消的任务，返回当前任务快照 |
+| `DevToolsService.getToolInstallOptions()` | 返回各工具在当前平台全局模式下的有序安装渠道列表 |
+| `DevToolsService.getScopedToolInstallOptions()` | 返回当前平台支持在指定目录内安装的工具与渠道列表 |
+| `DevToolsService.detectScopedTool(tool, project, refresh)` | 按 `(tool, project)` 作用域检测工具并复用会话缓存；`project` 为空或未实现目录隔离时回退全局检测 |
+| `DevToolsService.startScopedToolAction(tool, channel, project, action)` | 统一启动全局（`project == ""`，含 WinGet 更新）或指定目录的 `install`、`update`、`uninstall` 任务 |
+| `DevToolsService.getScopedToolInstall(tool, project)` | 读取指定工具在该作用域下最近任务的标识、状态、是否可取消、下载进度、提示和最近 16 KiB 合并输出 |
+| `DevToolsService.cancelScopedToolInstall(tool, project, id)` | 请求取消该作用域下标识匹配且尚可取消的任务 |
 
 [Homebrew 安装](internal/devtools/homebrew_install.go) 选用首个可用的 Homebrew，通过绝对路径运行固定的 formula 安装命令。同一个解析后的前缀只运行一个 Devbox 安装任务。Go 将实际入口和 Cellar 位置存入检测模块的会话内路径表。Node.js 和 npm 由 `node@24` 提供，从 formula 的 `opt` 目录复检。子进程采用非交互模式，关闭自动更新、目标包自动升级、清理和已安装依赖方的检查。
 
@@ -258,27 +259,17 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 ### 指定目录工具隔离（当前接入：`uv`）
 
-`DevToolsService` 提供统一的按作用域检测与多动作任务接口，供后续所有支持目录隔离的工具复用：
-
-| 前端调用 | 行为 |
-| --- | --- |
-| `DevToolsService.getScopedToolInstallOptions()` | 返回当前平台支持在指定目录内安装的工具与渠道列表 |
-| `DevToolsService.detectScopedTool(tool, project, refresh)` | 在指定目录中检测工具；`project` 为空或工具未实现目录隔离时回退全局检测 |
-| `DevToolsService.startScopedToolAction(tool, channel, project, action)` | 启动指定目录（或全局）的 `install`、`update`、`uninstall` 任务 |
-| `DevToolsService.getScopedToolInstall(tool, project)` | 读取指定工具在该作用域下最近的任务状态 |
-| `DevToolsService.cancelScopedToolInstall(tool, project, id)` | 请求取消指定作用域下的活动任务 |
-
-当前 `uv` 已接入 macOS、Linux 与 Windows 三端的指定目录隔离：
+`DevToolsService` 通过上述统一的按作用域检测与多动作任务接口，支持后续所有目录隔离工具复用。当前 `uv` 已接入 macOS、Linux 与 Windows 三端的指定目录隔离：
 - **落盘位置**：`<指定目录>/.local/bin/`（Unix 为 `uv`、`uvx`，Windows 为 `uv.exe`、`uvx.exe`），顺应独立 Home 目录习惯。
 - **下载与校验**：[uv_release.go](internal/devtools/uv_release.go) 通过 [github_release.go](internal/devtools/github_release.go) 对 `https://github.com/astral-sh/uv/releases/latest` 发起 `HEAD` 请求解析 302 跳转获取最新版本号（不消耗 `api.github.com` 匿名限流配额，查询期限 15 秒），下载对应 `.sha256` 校验文件后，由 Grab 在五分钟内下载对应平台架构的 `.tar.gz` 或 `.zip` 发行包并强制核验 SHA-256，每 200 毫秒采样下载百分比。
-- **隔离探活与提交**：[user_uv_install.go](internal/devtools/user_uv_install.go) 解包后通过 `projectdir.ApplyHomeEnv(nil, homeDir)` 隔离用户主目录执行 `uv --version` 探活，进入写入阶段后关闭取消入口并原子替换目标二进制；卸载仅移除该目录下的 `uv` / `uvx` 入口。
-- **前端联动**：开发工具页并行读取全局与指定目录渠道表；在指定目录模式下，已接入目录隔离的工具卡片自动切换为作用域检测，并通过卡片右上角触发的管理弹窗统一提供安装到当前目录、更新、卸载、进度与日志查看，保持所有卡片高度一致，且不展示全局 Shell `PATH` 写入入口。
+- **隔离探活与事务提交**：[user_uv_install.go](internal/devtools/user_uv_install.go) 解包后通过 `projectdir.ApplyHomeEnv(nil, homeDir)` 隔离用户主目录执行 `uv --version` 探活，进入写入阶段后关闭取消入口并以带回滚的事务方式替换 `uv` / `uvx`；卸载仅移除该目录下的 `uv` / `uvx` 入口并刷新对应作用域检测缓存。
+- **前端联动**：开发工具页并行读取全局与指定目录渠道表；在指定目录模式下，已接入目录隔离的工具卡片自动切换为作用域检测，并通过卡片右上角触发的管理弹窗统一提供安装到当前目录、更新、二次确认卸载、进度与日志查看，保持所有卡片高度一致，且不展示全局 Shell `PATH` 写入入口。
 
 ## 代理设置
 
 设置页通过 [use-proxy-settings.ts](src/features/settings/use-proxy-settings.ts) 管理表单，使用 [proxy-settings-card.tsx](src/features/settings/proxy-settings-card.tsx) 展示代理模式。默认系统代理；手动模式选择 `127.0.0.1:7890`、`127.0.0.1:7897` 或自定义主机与端口，HTTP 和 SOCKS5 使用同一个地址。代理地址不包含认证信息。
 
-保存、恢复和连接检查通过浮动提示报告结果，连接检查同时在表单底部保留最近一次结果摘要并在草稿变化或保存后清除。保存和恢复完成后反馈写入结果，切回设置页时等待进行中的写入结束再读配置。[系统代理状态](src/features/settings/use-system-proxy.ts) 在系统模式显示时及窗口聚焦时读取，Go 复用 30 秒内的展示结果。系统代理刷新期间保留上次读取结果。系统配置和访问 `example.com` 的实际路由在同一个三列网格中展示。后端返回配置类型、路由状态、协议和去掉认证信息的地址。前端按这些字段合并重复项并生成中文标签。macOS 上有自动配置时单独列出实际路由。其他平台展示实际路由。
+保存和恢复通过浮动提示报告结果，连接检查在表单底部展示最近一次结果摘要并在草稿变化或保存后清除。保存和恢复完成后反馈写入结果，切回设置页时等待进行中的写入结束再读配置。[系统代理状态](src/features/settings/use-system-proxy.ts) 在系统模式显示时及窗口聚焦时读取，Go 复用 30 秒内的展示结果。系统代理刷新期间保留上次读取结果。系统配置和访问 `example.com` 的实际路由在同一个三列网格中展示。后端返回配置类型、路由状态、协议和去掉认证信息的地址。前端按这些字段合并重复项并生成中文标签。macOS 上有自动配置时单独列出实际路由。其他平台展示实际路由。
 
 | 前端调用 | 行为 |
 | --- | --- |

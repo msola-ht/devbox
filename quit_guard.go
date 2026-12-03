@@ -7,6 +7,7 @@ import (
 )
 
 type quitBlocker struct {
+	canCloseWindow func() bool
 	canQuit        func() bool
 	onQuitCanceled func()
 	title          string
@@ -25,11 +26,11 @@ func newQuitGuard(blockers ...quitBlocker) *quitGuard {
 
 func (g *quitGuard) beforeQuit(event *mygo.QuitEvent) {
 	g.sessionEnding.Store(event.SessionEnding)
-	g.guardClose(event.SessionEnding, event.PreventDefault, nil)
+	g.guardClose(event.SessionEnding, event.PreventDefault, nil, true)
 }
 
 func (g *quitGuard) windowClose(window *mygo.Window, event *mygo.CloseEvent) {
-	g.guardClose(g.sessionEnding.Load(), event.PreventDefault, window)
+	g.guardClose(g.sessionEnding.Load(), event.PreventDefault, window, false)
 }
 
 func (g *quitGuard) quitCanceled() {
@@ -41,16 +42,22 @@ func (g *quitGuard) quitCanceled() {
 	}
 }
 
-func (g *quitGuard) guardClose(sessionEnding bool, preventClose func(), parent *mygo.Window) {
+func (g *quitGuard) guardClose(sessionEnding bool, preventClose func(), parent *mygo.Window, isAppQuit bool) {
 	if sessionEnding {
 		return
 	}
 	for i, blocker := range g.blockers {
-		if blocker.canQuit != nil && !blocker.canQuit() {
+		check := blocker.canQuit
+		if !isAppQuit && blocker.canCloseWindow != nil {
+			check = blocker.canCloseWindow
+		}
+		if check != nil && !check() {
 			preventClose()
-			for j := i - 1; j >= 0; j-- {
-				if g.blockers[j].onQuitCanceled != nil {
-					g.blockers[j].onQuitCanceled()
+			if isAppQuit {
+				for j := i - 1; j >= 0; j-- {
+					if g.blockers[j].onQuitCanceled != nil {
+						g.blockers[j].onQuitCanceled()
+					}
 				}
 			}
 			g.showNotice(parent, blocker.title, blocker.message)

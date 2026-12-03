@@ -6,16 +6,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Service exposes workspace directory selection and system file manager hooks to MyGo.
+// Service exposes scoped directory selection, validation, and file manager hooks to MyGo.
 type Service struct{}
-
-func (Service) DefaultDirectory() (string, error) {
-	return Default()
-}
-
-func (Service) CreateDefaultDirectory() (string, error) {
-	return EnsureDefault()
-}
 
 func (Service) ValidateDirectory(path string) error {
 	root, err := Open(path)
@@ -25,15 +17,7 @@ func (Service) ValidateDirectory(path string) error {
 	return root.Close()
 }
 
-func (Service) OpenDefaultDirectory() (string, error) {
-	path, err := EnsureDefault()
-	if err != nil {
-		return "", err
-	}
-	return path, mygo.Shell.OpenPath(path)
-}
-
-// OpenDirectory validates and opens an existing workspace directory in the system file manager.
+// OpenDirectory validates and opens an existing directory in the system file manager.
 func (Service) OpenDirectory(path string) error {
 	root, err := Open(path)
 	if err != nil {

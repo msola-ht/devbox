@@ -16,7 +16,17 @@ export function TruncatedPath({ path, className, copyable = false }: TruncatedPa
 
   const code = (
     <Tooltip>
-      <TooltipTrigger render={<code className={cn("block min-w-0 truncate", className)} tabIndex={0} />}>
+      <TooltipTrigger
+        render={
+          <code
+            className={cn(
+              "block min-w-0 truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              className,
+            )}
+            tabIndex={0}
+          />
+        }
+      >
         {path}
       </TooltipTrigger>
       <TooltipContent>

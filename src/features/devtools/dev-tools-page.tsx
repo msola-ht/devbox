@@ -62,8 +62,7 @@ function ToolGroup({
             <ToolCard
               key={tool.id}
               {...tool}
-              detectProject={activeProject}
-              installProject={useScoped ? activeProject : ""}
+              scopedProject={useScoped ? activeProject : ""}
               channels={useScoped ? toolScopedChannels! : (channels.get(tool.id) ?? emptyChannels)}
               onInstallSettled={onInstallSettled}
               prerequisiteMissing={
@@ -93,6 +92,7 @@ export function DevToolsPage() {
   >(() => new Map());
   const [installOptionsFailed, setInstallOptionsFailed] = useState(false);
   const [loadingInstallOptions, setLoadingInstallOptions] = useState(false);
+  const [optionsResolved, setOptionsResolved] = useState(() => !platform);
   const [recheckRevisions, setRecheckRevisions] = useState<ReadonlyMap<InstallTool, number>>(
     () => new Map(),
   );
@@ -128,7 +128,10 @@ export function DevToolsPage() {
         if (!signal.aborted) setInstallOptionsFailed(true);
       })
       .finally(() => {
-        if (!signal.aborted) setLoadingInstallOptions(false);
+        if (!signal.aborted) {
+          setLoadingInstallOptions(false);
+          setOptionsResolved(true);
+        }
       });
   }, [optionsRequest, platform]);
 
@@ -276,16 +279,17 @@ export function DevToolsPage() {
           </AlertDescription>
         </Alert>
       )}
-      {showTogether && (
+      {(!isProjectScope || optionsResolved) && showTogether && (
         <div className="grid items-start gap-6 @min-[30rem]:grid-cols-2">
           {platformGroups.map((group) => (
             <ToolGroup key={group.id} {...group} {...groupProps} />
           ))}
         </div>
       )}
-      {otherGroups.map((group) => (
-        <ToolGroup key={group.id} {...group} {...groupProps} />
-      ))}
+      {(!isProjectScope || optionsResolved) &&
+        otherGroups.map((group) => (
+          <ToolGroup key={group.id} {...group} {...groupProps} />
+        ))}
     </div>
   );
 }

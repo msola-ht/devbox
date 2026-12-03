@@ -65,6 +65,7 @@ type installSpec struct {
 	installerType   string   // optional winget --installer-type value
 	kegOnly         bool     // homebrew keg-only formula under opt/<formula>/bin
 	minNodeMajor    int      // minimum Node.js major version for npm channel
+	supportsUpdate  bool     // supports in-place update in global scope
 	companion       InstallTool
 	verifyCompanion bool
 }
@@ -109,7 +110,7 @@ var installRecipes = map[InstallTool]installRecipe{
 		bin:    "winget.exe",
 		detect: (*Service).DetectWinGet,
 		specs: []installSpec{
-			{channel: channelAppInstaller, platforms: []string{"windows"}},
+			{channel: channelAppInstaller, platforms: []string{"windows"}, supportsUpdate: true},
 		},
 	},
 	toolChocolatey: {
@@ -334,20 +335,11 @@ func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, projec
 	}
 	dir := normalizeScope(project)
 	if dir != "" && recipe.detectScoped != nil {
-		return recipe.detectScoped(s, ctx, dir)
+		return s.scopedCacheFor(installTarget{tool: tool, project: dir}).Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
+			return recipe.detectScoped(s, ctx, dir)
+		})
 	}
 	return recipe.detect(s, ctx, refresh)
-}
-
-// StartToolInstall starts the default supported installation channel for a tool.
-func (s *Service) StartToolInstall(ctx context.Context, tool InstallTool) (ToolInstallTask, error) {
-	return s.StartToolInstallWithChannel(ctx, tool, "")
-}
-
-// StartToolInstallWithChannel starts a tool installation using a specific channel
-// when provided, or the first supported channel for this platform otherwise.
-func (s *Service) StartToolInstallWithChannel(ctx context.Context, tool InstallTool, channel InstallChannel) (ToolInstallTask, error) {
-	return s.StartScopedToolAction(ctx, tool, channel, "", installAction)
 }
 
 // StartScopedToolAction starts an install, update, or uninstall task for a tool
@@ -382,9 +374,6 @@ func (s *Service) StartScopedToolAction(
 		_ = root.Close()
 		specs = recipe.matchingScopedSpecs(detectHostPlatform())
 	} else {
-		if action != installAction {
-			return ToolInstallTask{}, errors.New("全局模式暂不支持此操作。")
-		}
 		specs = recipe.matchingSpecs(detectHostPlatform())
 	}
 
@@ -399,6 +388,9 @@ func (s *Service) StartScopedToolAction(
 	}
 	if !found {
 		return ToolInstallTask{}, errors.New("当前平台没有适用的安装渠道。")
+	}
+	if dir == "" && action != installAction && !(action == updateAction && selected.supportsUpdate) {
+		return ToolInstallTask{}, errors.New("全局模式暂不支持此操作。")
 	}
 	engine, ok := channelEngines[selected.channel]
 	if !ok {
@@ -429,38 +421,9 @@ func (s *Service) StartScopedToolAction(
 	})
 }
 
-// StartWinGetUpdate updates the current user's App Installer to a newer stable release.
-func (s *Service) StartWinGetUpdate(ctx context.Context) (ToolInstallTask, error) {
-	if runtime.GOOS != "windows" {
-		return ToolInstallTask{}, errors.New("WinGet 更新仅适用于 Windows。")
-	}
-	recipe := installRecipes[toolWinGet]
-	engine := channelEngines[channelAppInstaller]
-	return s.installation.start(ctx, installTarget{tool: toolWinGet}, updateAction, channelAppInstaller, "正在检查当前 WinGet…", engine.cancelMessage(recipe), func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
-		return engine.run(ctx, installContext{
-			service: s,
-			tool:    toolWinGet,
-			action:  updateAction,
-			recipe:  recipe,
-			spec:    installSpec{channel: channelAppInstaller},
-			job:     job,
-		})
-	})
-}
-
-// GetToolInstall reads the most recent local installation for a tool.
-func (s *Service) GetToolInstall(tool InstallTool) *ToolInstallTask {
-	return s.GetScopedToolInstall(tool, "")
-}
-
 // GetScopedToolInstall reads the most recent task for a tool in the given scope.
 func (s *Service) GetScopedToolInstall(tool InstallTool, project string) *ToolInstallTask {
 	return s.installation.get(installTarget{tool: tool, project: normalizeScope(project)})
-}
-
-// CancelToolInstall requests cancellation of the matching local installation.
-func (s *Service) CancelToolInstall(tool InstallTool, id int) *ToolInstallTask {
-	return s.CancelScopedToolInstall(tool, "", id)
 }
 
 // CancelScopedToolInstall requests cancellation of a scoped tool task.

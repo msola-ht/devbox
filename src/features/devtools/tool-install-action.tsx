@@ -129,6 +129,12 @@ function ManagedToolInstallDialog({
   } = useToolInstall(tool, name, reload, project);
   const [open, setOpen] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
+  const [confirmingUninstall, setConfirmingUninstall] = useState(false);
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen) setConfirmingUninstall(false);
+  }
 
   const taskChannel =
     task?.channel && managedChannels.includes(task.channel) ? task.channel : undefined;
@@ -229,7 +235,7 @@ function ManagedToolInstallDialog({
     policy.canInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <Tooltip>
         <DialogTrigger
           render={
@@ -358,10 +364,16 @@ function ManagedToolInstallDialog({
                 variant="destructive"
                 disabled={startDisabled || !policy.canUninstall}
                 focusableWhenDisabled
-                className="aria-disabled:opacity-50"
-                onClick={() => void startUninstall(channel)}
+                onClick={() => {
+                  if (!confirmingUninstall) {
+                    setConfirmingUninstall(true);
+                    return;
+                  }
+                  setConfirmingUninstall(false);
+                  void startUninstall(channel);
+                }}
               >
-                {policy.uninstallLabel}
+                {confirmingUninstall ? "确认卸载" : policy.uninstallLabel}
               </Button>
             )}
             {showUpdateButton && (
@@ -371,8 +383,10 @@ function ManagedToolInstallDialog({
                 variant="default"
                 disabled={startDisabled || !policy.canUpdate}
                 focusableWhenDisabled
-                className="aria-disabled:opacity-50"
-                onClick={() => void startUpdate(channel)}
+                onClick={() => {
+                  setConfirmingUninstall(false);
+                  void startUpdate(channel);
+                }}
               >
                 {policy.updateLabel}
               </Button>
@@ -383,7 +397,7 @@ function ManagedToolInstallDialog({
                   type="button"
                   size="sm"
                   variant={busy || policy.canUpdate ? "outline" : "default"}
-                  className="flex-1 aria-disabled:opacity-50 sm:flex-initial"
+                  className="flex-1 sm:flex-initial"
                   aria-label={
                     actionLabel === policy.installLabel && policy.explicitAriaLabel
                       ? policy.installLabel
@@ -408,7 +422,6 @@ function ManagedToolInstallDialog({
                                 type="button"
                                 size="icon-sm"
                                 variant="outline"
-                                className="aria-disabled:opacity-50"
                                 disabled={startDisabled}
                                 focusableWhenDisabled
                                 aria-label={channelPickerLabel}

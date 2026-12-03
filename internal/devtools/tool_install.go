@@ -102,6 +102,14 @@ func NewService(proxy ProxyRuntime) (*Service, func()) {
 	}
 }
 
+// CanCloseWindow reports whether closing a window is safe without locking app quit state.
+func CanCloseWindow(s *Service) bool {
+	i := &s.installation
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return len(i.nativeJobs) == 0
+}
+
 // PrepareQuit permits closing the app once native installers have exited.
 func PrepareQuit(s *Service) bool {
 	i := &s.installation

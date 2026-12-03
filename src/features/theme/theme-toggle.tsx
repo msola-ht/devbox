@@ -30,7 +30,6 @@ export function ThemeToggle() {
             variant="ghost"
             size="icon"
             aria-label={label}
-            aria-pressed={isDark}
             onClick={toggleTheme}
           />
         }

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const wingetReleaseAPI = "https://api.github.com/repos/microsoft/winget-cli/releases/latest"
+const wingetReleaseLatestURL = "https://github.com/microsoft/winget-cli/releases/latest"
 
 const wingetModuleSetup = `
 $ErrorActionPreference = 'Stop'
@@ -160,14 +160,12 @@ func (s *Service) latestWinGetVersion(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer client.CloseIdleConnections()
-	var release struct {
-		Tag string `json:"tag_name"`
-	}
-	if err := fetchGitHubLatestRelease(ctx, client, wingetReleaseAPI, 20*time.Second, &release); err != nil {
+	tag, err := resolveGitHubLatestTag(ctx, client, wingetReleaseLatestURL, 20*time.Second)
+	if err != nil {
 		return "", err
 	}
-	match := windowsPackageVersion.FindStringSubmatch(release.Tag)
-	if len(match) == 0 || strings.TrimPrefix(release.Tag, "v") != match[1] {
+	match := windowsPackageVersion.FindStringSubmatch(tag)
+	if len(match) == 0 || strings.TrimPrefix(tag, "v") != match[1] {
 		return "", errors.New("发布版本格式无效")
 	}
 	if _, valid := winGetVersionNumber(match[1]); !valid {

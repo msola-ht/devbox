@@ -28,6 +28,7 @@ func main() {
 	mygo.App.OnQuit(stopTools)
 
 	guard := newQuitGuard(quitBlocker{
+		canCloseWindow: func() bool { return devtools.CanCloseWindow(toolsService) },
 		canQuit:        func() bool { return devtools.PrepareQuit(toolsService) },
 		onQuitCanceled: func() { devtools.ResumeAfterCanceledQuit(toolsService) },
 		title:          "正在安装开发工具",

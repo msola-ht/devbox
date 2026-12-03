@@ -68,7 +68,7 @@ export function ScopeSwitcher() {
                   disabled={scope.busy}
                   focusableWhenDisabled
                   aria-label={triggerLabel}
-                  className="min-w-0 shrink max-w-40 aria-disabled:opacity-50 sm:max-w-52"
+                  className="min-w-0 shrink max-w-40 sm:max-w-52"
                 />
               }
             />

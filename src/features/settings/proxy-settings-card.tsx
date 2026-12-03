@@ -68,6 +68,7 @@ export function ProxySettingsCard() {
                   <ToggleGroup
                     aria-labelledby={modeLabelId}
                     variant="outline"
+                    className="flex-wrap"
                     value={[draft.mode]}
                     onValueChange={([value]) => {
                       const mode = proxyModes.find((option) => option.value === value)?.value;
@@ -89,6 +90,7 @@ export function ProxySettingsCard() {
                       <ToggleGroup
                         aria-labelledby={addressLabelId}
                         variant="outline"
+                        className="flex-wrap"
                         value={[draft.choice]}
                         onValueChange={([value]) => {
                           const choice = addressChoices.find((option) => option.value === value)?.value;

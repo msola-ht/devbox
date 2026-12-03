@@ -18,10 +18,10 @@ export function useRefreshable<T>(read: Cancellable<[boolean], T>) {
   const { start: startRequest } = useLatestRequest();
   const manualRefresh = useRef<{ signal: AbortSignal; done: Promise<boolean> } | null>(null);
 
-  const load = useCallback((refresh: boolean) => {
+  const load = useCallback((refresh: boolean, reset = false) => {
     const signal = startRequest();
     setState((current) => ({
-      ...current,
+      data: reset ? null : current.data,
       pending: refresh ? "refreshing" : "loading",
       failed: false,
     }));
@@ -50,7 +50,7 @@ export function useRefreshable<T>(read: Cancellable<[boolean], T>) {
   }, [read, startRequest]);
 
   useEffect(() => {
-    void load(false);
+    void load(false, true);
   }, [load]);
 
   const reload = useCallback(async () => {

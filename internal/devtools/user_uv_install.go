@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 
 	"devbox/internal/projectdir"
@@ -145,6 +144,7 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 		if err := removeIfExists(uvxPath); err != nil {
 			return installFailed, fmt.Sprintf("无法移除 %s（%v）。", uvxPath, err)
 		}
+		_, _ = s.DetectScopedTool(install.ctx, toolUV, homeDir, true)
 		return installSucceeded, "已从指定目录移除 uv。"
 	}
 
@@ -206,14 +206,14 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 		return installCanceled, "安装已取消。"
 	}
 
-	if err := replaceBinary(stagedUVX, uvxPath); err != nil {
-		return installFailed, fmt.Sprintf("无法写入 %s（%v）。", uvxName, err)
-	}
-	if err := replaceBinary(stagedUV, uvPath); err != nil {
-		return installFailed, fmt.Sprintf("无法写入 %s（%v）。", uvName, err)
+	if err := replaceBinaries(
+		binaryReplacement{src: stagedUVX, dst: uvxPath},
+		binaryReplacement{src: stagedUV, dst: uvPath},
+	); err != nil {
+		return installFailed, fmt.Sprintf("无法写入 uv 工具（%v）。", err)
 	}
 
-	verified, err := s.detectScopedUV(install.ctx, homeDir)
+	verified, err := s.DetectScopedTool(install.ctx, toolUV, homeDir, true)
 	if err == nil && len(verified) > 0 && verified[0].Status == statusAvailable {
 		if ic.action == updateAction {
 			return installSucceeded, fmt.Sprintf("已更新指定目录中的 uv 到 %s。", verified[0].Version)
@@ -231,28 +231,56 @@ func removeIfExists(path string) error {
 	return err
 }
 
-func replaceBinary(src, dst string) error {
-	if runtime.GOOS == "windows" {
-		// Windows os.Rename cannot overwrite an existing destination directly.
-		backup := dst + ".old"
+type binaryReplacement struct {
+	src string
+	dst string
+}
+
+// replaceBinaries replaces one or more binaries transactionally, rolling back any
+// already replaced files if a later replacement fails.
+func replaceBinaries(items ...binaryReplacement) error {
+	type committed struct {
+		dst    string
+		backup string
+		hadOld bool
+	}
+	done := make([]committed, 0, len(items))
+
+	rollback := func() {
+		for idx := len(done) - 1; idx >= 0; idx-- {
+			entry := done[idx]
+			_ = os.Remove(entry.dst)
+			if entry.hadOld {
+				_ = os.Rename(entry.backup, entry.dst)
+			}
+		}
+	}
+
+	for _, item := range items {
+		backup := item.dst + ".devbox-old"
 		_ = os.Remove(backup)
 		hadOld := false
-		if _, err := os.Lstat(dst); err == nil {
-			if err := os.Rename(dst, backup); err != nil {
+		if _, err := os.Lstat(item.dst); err == nil {
+			if err := os.Rename(item.dst, backup); err != nil {
+				rollback()
 				return err
 			}
 			hadOld = true
 		}
-		if err := os.Rename(src, dst); err != nil {
+		if err := os.Rename(item.src, item.dst); err != nil {
 			if hadOld {
-				_ = os.Rename(backup, dst)
+				_ = os.Rename(backup, item.dst)
 			}
+			rollback()
 			return err
 		}
-		if hadOld {
-			_ = os.Remove(backup)
-		}
-		return nil
+		done = append(done, committed{dst: item.dst, backup: backup, hadOld: hadOld})
 	}
-	return os.Rename(src, dst)
+
+	for _, entry := range done {
+		if entry.hadOld {
+			_ = os.Remove(entry.backup)
+		}
+	}
+	return nil
 }

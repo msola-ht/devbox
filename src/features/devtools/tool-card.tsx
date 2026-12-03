@@ -31,8 +31,7 @@ interface ToolCardProps {
   id: InstallTool;
   name: string;
   description: string;
-  detectProject?: string;
-  installProject?: string;
+  scopedProject?: string;
   detect: Cancellable<[boolean], ToolDetection[]>;
   channels: readonly InstallChannel[];
   recheckRevision: number;
@@ -47,8 +46,7 @@ export function ToolCard({
   id,
   name,
   description,
-  detectProject = "",
-  installProject = "",
+  scopedProject = "",
   detect,
   channels,
   recheckRevision,
@@ -59,12 +57,12 @@ export function ToolCard({
   onDetectingChange,
 }: ToolCardProps) {
   const effectiveDetect = useMemo<Cancellable<[boolean], ToolDetection[]>>(() => {
-    if (!detectProject) return detect;
-    const run = (refresh: boolean) => DevToolsService.detectScopedTool(id, detectProject, refresh);
+    if (!scopedProject) return detect;
+    const run = (refresh: boolean) => DevToolsService.detectScopedTool(id, scopedProject, refresh);
     run.with = (options: CallOptions) => (refresh: boolean) =>
-      DevToolsService.detectScopedTool.with(options)(id, detectProject, refresh);
+      DevToolsService.detectScopedTool.with(options)(id, scopedProject, refresh);
     return run;
-  }, [detect, detectProject, id]);
+  }, [detect, id, scopedProject]);
 
   const { data, pending, failed: requestFailed, refresh, reload } = useRefreshable(effectiveDetect);
   const results = data ?? [];
@@ -134,7 +132,7 @@ export function ToolCard({
               render={
                 <span
                   className={cn(
-                    "block min-w-0 truncate",
+                    "block min-w-0 truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     !available && summary && "text-muted-foreground",
                   )}
                   tabIndex={0}
@@ -158,9 +156,9 @@ export function ToolCard({
             )}
             {channels.length > 0 && (
               <ToolInstallAction
-                key={`${id}:${installProject}`}
+                key={`${id}:${scopedProject}`}
                 tool={id}
-                project={installProject}
+                project={scopedProject}
                 channels={channels}
                 name={name}
                 results={results}
@@ -223,7 +221,7 @@ export function ToolCard({
           </Item>
         )}
       </CardContent>
-      {!detectProject && available && summary?.path && (
+      {!scopedProject && available && summary?.path && (
         <ToolPathAction executablePath={summary.path} />
       )}
     </Card>

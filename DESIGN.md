@@ -11,11 +11,11 @@ Devbox 是面向 macOS、Windows 和 Linux 的桌面开发环境安装管理器�
 3. **装完即独立可用**：不依赖 Devbox 常驻，关掉软件或不开任何项目，已安装工具在终端中均可独立正常使用。
 4. **配置权交由用户**：涉及 Shell `PATH`、镜像源、工具代理等本机配置时，默认不静默改写，但提供**一键写入（带 Devbox 标记块、可一键撤销）**、**一键复制命令**和**清晰提示**。
 
-当前应用提供系统信息采集、运行环境展示、本地快照、应用级代理设置、开发工具检测、按平台本机安装，以及非默认 `PATH` 目录的检测与可选写入。代理设置见[全局代理设计](PROXY_DESIGN.md)。
+当前应用提供系统信息采集、运行环境展示、本地快照、应用级代理设置、全局与指定目录（独立 Home）作用范围切换、开发工具检测、按平台本机安装、三端指定目录 `uv` 隔离管理，以及非默认 `PATH` 目录的检测与可选写入。代理设置见[全局代理设计](PROXY_DESIGN.md)。
 
 ## 运行环境
 
-概览页展示默认登录 Shell 和用户主目录，运行环境与系统信息通过「刷新概览」统一刷新。工具检测使用 Devbox 进程的 `PATH`，并按工具补查已知的安装路径。
+概览页展示系统信息与运行环境（默认登录 Shell 和用户主目录），两张卡片各自独立刷新。顶栏右侧提供「全局环境 / 指定目录」切换器：未选目录时默认使用本机系统环境，选定目录后将其作为独立用户主目录（`HOME` / `USERPROFILE`）用于支持目录隔离的工具。工具检测使用 Devbox 进程的 `PATH`，并按工具补查已知的安装路径。
 
 ## 工具检测
 
@@ -55,16 +55,9 @@ Corepack 探测关闭联网，默认版本缺少缓存时提示用户安装所�
 | Windows | WinGet 卡片支持安装、修复和手动更新，Chocolatey 卡片支持检测和通过官方引导安装。通过 WinGet 安装 uv、ripgrep、jq、Git、GitHub CLI、CPython 3.14、Node.js LTS 与随附的 npm、pnpm 和 PowerShell 7。系统自带 Windows PowerShell 保持只读，可与 PowerShell 7 并存。 [微软 WinGet 维护](https://github.com/microsoft/winget-cli/blob/master/src/PowerShell/Help/Microsoft.WinGet.Client/Repair-WinGetPackageManager.md) · [Chocolatey 安装](https://chocolatey.org/install) |
 | Ubuntu | 通过 APT 安装 ripgrep、jq、Git、GitHub CLI、Python、Node.js 与 npm、Zsh，版本由发行版仓库提供。amd64 和 arm64 上从 Astral 发行包安装 uv 到 `~/.local/bin`。pnpm 12 通过已有 npm 安装到同一用户目录，需要 Node.js 18 或更新版本。 [APT](https://documentation.ubuntu.com/server/how-to/software/package-management/) · [uv 安装](https://docs.astral.sh/uv/getting-started/installation/) · [pnpm 安装](https://pnpm.io/installation) |
 
-安装任务由 Go 管理。启动时返回任务标识，离开页面后任务继续。相同 Homebrew 前缀或同一包管理渠道只执行一个 Devbox 安装任务。系统授权交由原生安装器处理。Homebrew、npm 和 uv 下载可请求取消，卡片提示已经发生的本机变更。WinGet、Chocolatey 与 APT 的原生安装期间请求退出时，窗口保留并提示等待安装结束。
+| 指定目录隔离 | macOS、Windows、Linux 三端支持将 `uv` / `uvx` 直接下载核验并安装到 `<指定目录>/.local/bin`，运行探活隔离用户主目录，支持目录内安装、更新与二次确认卸载。 |
 
-### 首批实施与验收
-
-**macOS 通过已有 Homebrew 安装 ripgrep** 是首个复用 uv 安装流程的批次。Homebrew 的包名为 `ripgrep`，安装后用所选 Homebrew 前缀下的 `bin/rg` 验证。 [Homebrew ripgrep](https://formulae.brew.sh/formula/ripgrep)
-
-1. `rg` 未找到且本机安装渠道适用时，卡片提供「通过 Homebrew 安装」。已有可用版本时显示现有检测结果。已有入口损坏时保留失败原因和重试检测入口。
-2. Go 启动前重新检测 `rg` 和 Homebrew。找到可用 `rg` 时直接返回检测结果。缺少 Homebrew 时提供官方安装说明，用户返回后可以重试。执行时沿用已有的代理适配和日志采集，使用固定的 formula 名称，禁止 `brew install` 顺带升级已安装的目标 formula。同一个 Homebrew 前缀只运行一个 Devbox 安装任务。若另一项安装已占用该前缀，卡片提示等待当前任务完成后重试。 [Homebrew 安装说明](https://docs.brew.sh/Installation) · [Homebrew 命令参考](https://docs.brew.sh/Manpage)
-3. 任务结束后验证目标路径、版本和来源，刷新该卡片。区分已可用、命令失败、命令完成但新入口未检出，以及取消。取消后复查实际安装状态。离开页面后任务继续，返回卡片可查看原任务。
-4. 以现有 uv 链路为基础，按实际复用提取 Homebrew 执行、任务状态和卡片反馈。包名、验证入口和版本读取仍由各工具定义。首批覆盖 uv 安装回归和 ripgrep 自定义 Homebrew 前缀的复检。
+安装任务由 Go 管理。启动时返回任务标识，离开页面或关闭管理弹窗后任务继续。相同 Homebrew 前缀、同一包管理渠道或同一指定目录一次只执行一个 Devbox 安装任务。系统授权交由原生安装器处理。Homebrew、npm、uv 下载和 WinGet 维护准备阶段可请求取消。WinGet、Chocolatey 与 APT 的原生安装期间请求退出时，窗口保留并提示等待安装结束。
 
 ## 职责划分
 

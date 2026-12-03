@@ -18,6 +18,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -75,7 +76,7 @@ export function InfoCard({
                   aria-label={activeRefreshLabel}
                   onClick={onRefresh}
                 >
-                  <RefreshCwIcon className={cn(busy && "animate-spin")} aria-hidden />
+                  {busy ? <Spinner aria-hidden /> : <RefreshCwIcon aria-hidden />}
                 </Button>
               }
             />

@@ -129,7 +129,7 @@ export interface ToolInstallTask {
 export type ToolSource = "" | "unknown" | "system" | "apple_developer_tools" | "homebrew" | "fnm" | "nvm" | "nvm_windows" | "uv" | "corepack";
 
 /** ToolStatus describes the outcome of detecting a tool. */
-export type ToolStatus = "available" | "not_found" | "failed" | "unsupported" | "incompatible" | "project_unavailable";
+export type ToolStatus = "available" | "not_found" | "failed" | "unsupported" | "project_unavailable";
 
 // ---- Services ----
 
@@ -173,8 +173,6 @@ export const ProxyService = {
 export const DevToolsService = {
   /** CancelScopedToolInstall requests cancellation of a scoped tool task. */
   cancelScopedToolInstall: bind<[InstallTool, string, number], ToolInstallTask | null>("DevToolsService.CancelScopedToolInstall", (tool: InstallTool, project: string, id: number) => [tool, project, id]),
-  /** CancelToolInstall requests cancellation of the matching local installation. */
-  cancelToolInstall: bind<[InstallTool, number], ToolInstallTask | null>("DevToolsService.CancelToolInstall", (tool: InstallTool, id: number) => [tool, id]),
   /** DetectChocolatey reads the version of the Chocolatey command. */
   detectChocolatey: bind<[boolean], ToolDetection[]>("DevToolsService.DetectChocolatey", (refresh: boolean) => [refresh]),
   /** DetectGH returns cached or newly detected GitHub CLI executables. */
@@ -212,8 +210,6 @@ export const DevToolsService = {
   getScopedToolInstall: bind<[InstallTool, string], ToolInstallTask | null>("DevToolsService.GetScopedToolInstall", (tool: InstallTool, project: string) => [tool, project]),
   /** GetScopedToolInstallOptions lists the installation channels supported inside a scoped directory. */
   getScopedToolInstallOptions: bind<[], ToolInstallOption[]>("DevToolsService.GetScopedToolInstallOptions", () => []),
-  /** GetToolInstall reads the most recent local installation for a tool. */
-  getToolInstall: bind<[InstallTool], ToolInstallTask | null>("DevToolsService.GetToolInstall", (tool: InstallTool) => [tool]),
   /** GetToolInstallOptions lists the installation channels supported on this machine. */
   getToolInstallOptions: bind<[], ToolInstallOption[]>("DevToolsService.GetToolInstallOptions", () => []),
   /**
@@ -221,23 +217,11 @@ export const DevToolsService = {
    * in either global scope (project == "") or a scoped directory.
    */
   startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction) => [tool, channel, project, action]),
-  /** StartToolInstall starts the default supported installation channel for a tool. */
-  startToolInstall: bind<[InstallTool], ToolInstallTask>("DevToolsService.StartToolInstall", (tool: InstallTool) => [tool]),
-  /**
-   * StartToolInstallWithChannel starts a tool installation using a specific channel
-   * when provided, or the first supported channel for this platform otherwise.
-   */
-  startToolInstallWithChannel: bind<[InstallTool, InstallChannel], ToolInstallTask>("DevToolsService.StartToolInstallWithChannel", (tool: InstallTool, channel: InstallChannel) => [tool, channel]),
-  /** StartWinGetUpdate updates the current user's App Installer to a newer stable release. */
-  startWinGetUpdate: bind<[], ToolInstallTask>("DevToolsService.StartWinGetUpdate", () => []),
 } as const;
 
-/** Service exposes workspace directory selection and system file manager hooks to MyGo. */
+/** Service exposes scoped directory selection, validation, and file manager hooks to MyGo. */
 export const ProjectDialog = {
-  createDefaultDirectory: bind<[], string>("ProjectDialog.CreateDefaultDirectory", () => []),
-  defaultDirectory: bind<[], string>("ProjectDialog.DefaultDirectory", () => []),
-  openDefaultDirectory: bind<[], string>("ProjectDialog.OpenDefaultDirectory", () => []),
-  /** OpenDirectory validates and opens an existing workspace directory in the system file manager. */
+  /** OpenDirectory validates and opens an existing directory in the system file manager. */
   openDirectory: bind<[string], void>("ProjectDialog.OpenDirectory", (path: string) => [path]),
   selectDirectory: bind<[], string>("ProjectDialog.SelectDirectory", () => []),
   validateDirectory: bind<[string], void>("ProjectDialog.ValidateDirectory", (path: string) => [path]),

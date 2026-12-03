@@ -154,17 +154,11 @@ export function useProxySettings() {
       await ProxyService.check.with({ signal })(settingsFrom(draft));
       if (!signal.aborted) {
         setCheckResult({ status: "success" });
-        toast.add({ title: "连接成功", type: "success" });
       }
     } catch (err) {
       if (!signal.aborted) {
         const message = getErrorMessage(err, "连接检查失败。");
         setCheckResult({ status: "error", message });
-        toast.add({
-          title: "连接失败",
-          description: message,
-          type: "error",
-        });
       }
     } finally {
       if (!signal.aborted) {

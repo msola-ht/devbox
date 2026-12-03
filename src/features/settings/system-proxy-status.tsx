@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldTitle } from "@/components/ui/field";
 import type { SystemProxyInfo, SystemProxyKind, SystemRoute } from "@/mygo";
@@ -57,12 +58,14 @@ export function SystemProxyStatus() {
   return (
     <div className="@container flex flex-col gap-2">
       {error && (
-        <div className="flex flex-wrap items-center gap-2" role="alert">
-          <FieldDescription>{error}</FieldDescription>
-          <Button type="button" size="sm" variant="outline" disabled={loading} onClick={reload}>
-            重试
-          </Button>
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            {error}
+            <Button type="button" size="sm" variant="outline" disabled={loading} onClick={reload}>
+              重试
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
       {rows.length > 0 ? (
         <FieldGroup

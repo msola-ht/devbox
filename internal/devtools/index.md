@@ -15,7 +15,7 @@
 - [tool_install.go](tool_install.go) 管理安装任务的生命周期、渠道占用、输出、取消与应用退出清理。
 - [install_catalog.go](install_catalog.go) 定义多渠道与指定目录安装配方、缓存平台探测并提供全局与按作用域的检测/安装接口。
 - [installer_engine.go](installer_engine.go) 定义支持作用域与多动作（安装/更新/卸载）的安装渠道引擎接口与渠道映射。
-- [github_release.go](github_release.go) 提供基于 GitHub 网页 `/releases/latest` 302 跳转的免 API 限流版本解析，以及 REST API Latest Release JSON 查询封装。
+- [github_release.go](github_release.go) 提供基于 GitHub 网页 `/releases/latest` 302 跳转的免 API 限流版本解析。
 - [package_install.go](package_install.go) 提供通用命令安装引擎，并实现 WinGet、APT 和 npm 安装渠道。
 - [windows_package_managers.go](windows_package_managers.go) 检测 WinGet 和 Chocolatey，定位系统 Windows PowerShell。
 - [winget_maintenance.go](winget_maintenance.go) 使用微软模块安装、修复和更新当前用户的 WinGet。

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"devbox/internal/localcmd"
@@ -32,6 +33,22 @@ type Service struct {
 	winget        readcache.Cache[[]ToolDetection]
 	installation  toolInstallation
 	zsh           readcache.Cache[[]ToolDetection]
+	scopedMu      sync.Mutex
+	scopedCache   map[installTarget]*readcache.Cache[[]ToolDetection]
+}
+
+func (s *Service) scopedCacheFor(target installTarget) *readcache.Cache[[]ToolDetection] {
+	s.scopedMu.Lock()
+	defer s.scopedMu.Unlock()
+	if s.scopedCache == nil {
+		s.scopedCache = make(map[installTarget]*readcache.Cache[[]ToolDetection])
+	}
+	cache := s.scopedCache[target]
+	if cache == nil {
+		cache = &readcache.Cache[[]ToolDetection]{}
+		s.scopedCache[target] = cache
+	}
+	return cache
 }
 
 func (s *Service) detectVersionedTool(ctx context.Context, tool InstallTool, bin, prefix string, paths []string, environment ...string) ([]ToolDetection, error) {
@@ -51,7 +68,6 @@ const (
 	statusNotFound           ToolStatus = "not_found"
 	statusFailed             ToolStatus = "failed"
 	statusUnsupported        ToolStatus = "unsupported"
-	statusIncompatible       ToolStatus = "incompatible"
 	statusProjectUnavailable ToolStatus = "project_unavailable"
 )
 

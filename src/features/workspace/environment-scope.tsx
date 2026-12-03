@@ -99,6 +99,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
 
   const directoryRequest = useLatestRequest();
   const mounted = useRef(true);
+  const generationRef = useRef(0);
   const busy = operation !== null;
 
   useEffect(() => {
@@ -140,6 +141,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   }, [directoryRequest.start, persistMode]);
 
   const switchToGlobal = useCallback(() => {
+    generationRef.current += 1;
     directoryRequest.abort();
     setOperation(null);
     persistMode("global");
@@ -147,20 +149,21 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
 
   const selectDirectory = useCallback(async (): Promise<boolean> => {
     if (busy || !isMyGo()) return false;
+    const gen = ++generationRef.current;
     setOperation("selecting");
     let signal: AbortSignal | null = null;
     try {
       const path = await ProjectDialog.selectDirectory();
-      if (!mounted.current || !path) return false;
+      if (!mounted.current || gen !== generationRef.current || !path) return false;
       signal = directoryRequest.start();
       setOperation("applying");
       await ProjectDialog.validateDirectory.with({ signal })(path);
-      if (signal.aborted) return false;
+      if (signal.aborted || gen !== generationRef.current) return false;
       persistDirectory(path);
       persistMode("project");
       return true;
     } catch (err) {
-      if (mounted.current && !signal?.aborted) {
+      if (mounted.current && gen === generationRef.current && !signal?.aborted) {
         toast.add({
           title: "切换指定目录失败",
           description: getErrorMessage(err, "无法选择或验证指定目录。"),
@@ -169,7 +172,9 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       }
       return false;
     } finally {
-      if (mounted.current && !signal?.aborted) setOperation(null);
+      if (mounted.current && gen === generationRef.current && !signal?.aborted) {
+        setOperation(null);
+      }
     }
   }, [busy, directoryRequest.start, persistDirectory, persistMode]);
 
