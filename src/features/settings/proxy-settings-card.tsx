@@ -16,7 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { addressChoices, proxyModes, useProxySettings } from "@/features/settings/use-proxy-settings";
+import { getProxyModeLabel, proxyModes } from "./proxy-config";
+import { addressChoices, useProxySettings } from "./use-proxy-settings";
 
 import { SystemProxyStatus } from "./system-proxy-status";
 
@@ -25,8 +26,9 @@ export function ProxySettingsCard() {
   const addressLabelId = useId();
   const customAddressId = useId();
   const state = useProxySettings();
-  const { action, dirty, settings, checkResult } = state;
-  const draft = settings.status === "ready" ? settings.draft : null;
+  const { writeAction, checking, dirty, settings, saved, draft, checkResult } = state;
+  const busy = writeAction !== null || checking;
+  const savedModeLabel = saved ? getProxyModeLabel(saved.mode) : null;
 
   return (
     <form
@@ -61,9 +63,9 @@ export function ProxySettingsCard() {
             </Alert>
           )}
           {draft && (
-            <FieldSet disabled={action !== null}>
+            <FieldSet disabled={busy}>
               <FieldGroup>
-                <Field>
+                <Field data-disabled={busy || undefined}>
                   <FieldTitle id={modeLabelId}>代理模式</FieldTitle>
                   <ToggleGroup
                     aria-labelledby={modeLabelId}
@@ -85,7 +87,7 @@ export function ProxySettingsCard() {
                 {draft.mode === "system" && <SystemProxyStatus />}
                 {draft.mode === "manual" && (
                   <>
-                    <Field>
+                    <Field data-disabled={busy || undefined}>
                       <FieldTitle id={addressLabelId}>代理地址</FieldTitle>
                       <ToggleGroup
                         aria-labelledby={addressLabelId}
@@ -105,7 +107,7 @@ export function ProxySettingsCard() {
                       </ToggleGroup>
                     </Field>
                     {draft.choice === "custom" && (
-                      <Field>
+                      <Field data-disabled={busy || undefined}>
                         <FieldLabel htmlFor={customAddressId}>自定义地址</FieldLabel>
                         <Input
                           id={customAddressId}
@@ -124,25 +126,23 @@ export function ProxySettingsCard() {
             </FieldSet>
           )}
         </CardContent>
-        {settings.status === "failed" && (
-          <CardFooter>
-            <Button type="button" variant="outline" onClick={() => void state.load()}>
+        {(settings.status === "failed" || settings.status === "invalid") && (
+          <CardFooter className="flex-wrap gap-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void state.load()}>
               重试
             </Button>
-          </CardFooter>
-        )}
-        {settings.status === "invalid" && (
-          <CardFooter>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={action === "resetting"}
-              aria-busy={action === "resetting"}
-              onClick={() => void state.reset()}
-            >
-              {action === "resetting" && <Spinner data-icon="inline-start" aria-hidden />}
-              恢复默认设置
-            </Button>
+            {settings.status === "invalid" && (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={busy}
+                aria-busy={writeAction === "resetting"}
+                onClick={() => void state.reset()}
+              >
+                {writeAction === "resetting" && <Spinner data-icon="inline-start" aria-hidden />}
+                恢复默认设置
+              </Button>
+            )}
           </CardFooter>
         )}
         {draft && (
@@ -150,13 +150,13 @@ export function ProxySettingsCard() {
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="submit"
-                disabled={action !== null || !dirty}
-                aria-busy={action === "saving"}
+                disabled={busy || !dirty}
+                aria-busy={writeAction === "saving"}
               >
-                {action === "saving" && <Spinner data-icon="inline-start" aria-hidden />}
-                {action === "saving" ? "保存中…" : "保存设置"}
+                {writeAction === "saving" && <Spinner data-icon="inline-start" aria-hidden />}
+                {writeAction === "saving" ? "保存中…" : "保存设置"}
               </Button>
-              {action === "checking" ? (
+              {checking ? (
                 <Button type="button" variant="outline" onClick={state.cancelCheck}>
                   <Spinner data-icon="inline-start" aria-hidden />
                   取消检查
@@ -165,14 +165,23 @@ export function ProxySettingsCard() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={action === "saving"}
+                  disabled={busy}
                   onClick={() => void state.check()}
                 >
                   {dirty ? "测试当前配置" : "检查连接"}
                 </Button>
               )}
-              {dirty && action === null && (
-                <span className="text-xs text-muted-foreground">修改尚未保存</span>
+              {dirty && !busy && (
+                <>
+                  <Button type="button" variant="ghost" onClick={state.discard}>
+                    放弃修改
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    {saved && draft.mode !== saved.mode && savedModeLabel
+                      ? `当前生效：${savedModeLabel}，修改尚未保存`
+                      : "修改尚未保存"}
+                  </span>
+                </>
               )}
             </div>
             {checkResult?.status === "success" && (

@@ -59,7 +59,7 @@ func inspectScopedUV(ctx context.Context, root *os.Root) ToolDetection {
 	if !state.hasFiles() {
 		return ToolDetection{
 			Status:  statusNotFound,
-			Message: "当前指定目录未安装 uv。",
+			Message: "当前工作区未安装 uv。",
 		}
 	}
 	names := scopedUVNames()

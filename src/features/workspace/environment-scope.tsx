@@ -26,11 +26,11 @@ export type DirectoryOperation = "selecting" | "applying" | "opening";
 
 export interface EnvironmentScopeValue {
   mode: ScopeMode;
-  /** 最近确认过的指定目录（即使切回全局也会保留，方便一键切回） */
+  /** 最近确认过的工作区目录，切回全局后仍保留 */
   directory: string;
-  /** 当前生效的指定目录：全局模式为空字符串，指定目录模式为 directory */
+  /** 当前生效的工作区目录，全局模式为空字符串 */
   activeProject: string;
-  /** 最近确认过的指定目录列表（最多 5 条） */
+  /** 最近确认过的工作区目录列表（最多 5 条） */
   recentDirectories: readonly string[];
   operation: DirectoryOperation | null;
   busy: boolean;
@@ -132,7 +132,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         persistMode("global");
         toast.add({
           title: "已切回全局环境",
-          description: "上次使用的指定目录已不可用。",
+          description: "上次使用的工作区目录已不可用。",
           type: "warning",
         });
       });
@@ -163,8 +163,8 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     } catch (err) {
       if (mounted.current && gen === generationRef.current && !signal?.aborted) {
         toast.add({
-          title: "切换指定目录失败",
-          description: getErrorMessage(err, "无法选择或验证指定目录。"),
+          title: "切换工作区失败",
+          description: getErrorMessage(err, "无法选择或验证工作区目录。"),
           type: "error",
         });
       }
@@ -201,8 +201,8 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       } catch (err) {
         if (!signal.aborted) {
           toast.add({
-            title: "切换指定目录失败",
-            description: getErrorMessage(err, "所选目录不可用，请重新选择。"),
+            title: "切换工作区失败",
+            description: getErrorMessage(err, "所选工作区目录不可用，请重新选择。"),
             type: "error",
           });
         }
@@ -225,7 +225,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       if (!signal.aborted) {
         toast.add({
           title: "打开目录失败",
-          description: getErrorMessage(err, "无法打开指定目录。"),
+          description: getErrorMessage(err, "无法打开工作区目录。"),
           type: "error",
         });
       }

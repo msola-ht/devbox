@@ -28,7 +28,7 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 
 	root, err := projectdir.OpenContext(ctx, ic.project)
 	if err != nil {
-		return installFailed, fmt.Sprintf("无法打开指定目录，请检查路径或重新选择目录（%v）。", err)
+		return installFailed, fmt.Sprintf("无法打开工作区目录，请检查路径或重新选择目录（%v）。", err)
 	}
 	defer root.Close()
 	opened, err := root.Stat(".")
@@ -36,9 +36,9 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 		return installFailed, err.Error()
 	}
 	if !os.SameFile(ic.projectInfo, opened) {
-		return installFailed, "指定目录已变化，请检查路径后重新选择操作。"
+		return installFailed, "工作区目录已变化，请检查路径后重新选择操作。"
 	}
-	fmt.Fprintf(&job.output, "正在检查指定目录 %s 中的 uv 和 uvx。\n", root.Name())
+	fmt.Fprintf(&job.output, "正在检查工作区目录 %s 中的 uv 和 uvx。\n", root.Name())
 	original, err := readScopedUV(ctx, root)
 	if err != nil {
 		return installFailed, err.Error()
@@ -127,12 +127,12 @@ func applyScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 	}
 	if record == nil {
 		if verified.Status == statusNotFound {
-			return installSucceeded, "已从指定目录移除 uv。"
+			return installSucceeded, "已从工作区移除 uv。"
 		}
 		return installNotDetected, fmt.Sprintf("已移除原有 uv 和 uvx，复检结果：%s", scopedUVVerificationMessage(verified))
 	}
 	if verified.Status == statusAvailable && verified.Version == record.Version {
-		return installSucceeded, fmt.Sprintf("指定目录中的 uv %s 已就绪。", verified.Version)
+		return installSucceeded, fmt.Sprintf("工作区中的 uv %s 已就绪。", verified.Version)
 	}
 	return installNotDetected, fmt.Sprintf("已写入 uv %s，复检结果：%s", record.Version, scopedUVVerificationMessage(verified))
 }
@@ -150,7 +150,7 @@ func writeScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 	}
 	if current.bin == nil {
 		if err := root.MkdirAll(scopedUVBin, 0755); err != nil {
-			return fmt.Errorf("无法准备指定目录的工具位置（%w）。", err)
+			return fmt.Errorf("无法准备工作区中的工具位置（%w）。", err)
 		}
 	}
 
@@ -222,7 +222,7 @@ func writeScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 	install := &ic.service.installation
 	message := "正在写入并复检 uv…"
 	if record == nil {
-		message = "正在移除指定目录中的 uv…"
+		message = "正在移除工作区中的 uv…"
 	}
 	if !install.closeCancellation(ctx, ic.job, message) {
 		return context.Canceled
@@ -234,7 +234,7 @@ func writeScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 	ic.service.invalidateGlobalUV()
 	if err != nil {
 		fmt.Fprintln(&ic.job.output, err)
-		return fmt.Errorf("无法完成指定目录中的 uv 操作（%w）。", err)
+		return fmt.Errorf("无法完成工作区中的 uv 操作（%w）。", err)
 	}
 	return nil
 }

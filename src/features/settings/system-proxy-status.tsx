@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldTitle } from "@/components/ui/field";
 import type { SystemProxyInfo, SystemProxyKind, SystemRoute } from "@/mygo";
 
-import { useSystemProxy } from "./use-system-proxy";
+import { useSystemProxy } from "./system-proxy";
 
 const systemProxyNames: Record<SystemProxyKind, string> = {
   http: "HTTP",

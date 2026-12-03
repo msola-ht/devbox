@@ -401,7 +401,7 @@ func (s *Service) StartScopedToolAction(
 	if project != "" {
 		projectInfo = s.scopedDirectory(target, projectRevision)
 		if projectInfo == nil {
-			return ToolInstallTask{}, errors.New("指定目录的检测结果已更新，请重新检测后再操作。")
+			return ToolInstallTask{}, errors.New("工作区检测结果已更新，请重新检测后再操作。")
 		}
 	}
 	return s.installation.start(ctx, target, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {

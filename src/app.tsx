@@ -9,7 +9,7 @@ import { SettingsPage } from "@/features/settings/settings-page";
 import { AppShell } from "@/features/shell/app-shell";
 import { ThemeToggle } from "@/features/theme/theme-toggle";
 import { EnvironmentScopeProvider } from "@/features/workspace/environment-scope";
-import { ScopeSwitcher } from "@/features/workspace/scope-switcher";
+import { MobileScopeSwitcher } from "@/features/workspace/scope-switcher";
 import { WorkspacePage } from "@/features/workspace/workspace-page";
 
 const pageComponents: Record<AppPath, ComponentType> = {
@@ -37,7 +37,7 @@ export function App() {
         breadcrumb={<PageBreadcrumb items={[...route.parents, route.title]} />}
         headerAction={
           <>
-            <ScopeSwitcher />
+            <MobileScopeSwitcher />
             <ThemeToggle />
           </>
         }
