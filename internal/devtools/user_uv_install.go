@@ -38,12 +38,6 @@ func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus,
 	if bin == "" {
 		return installFailed, "无法确定用户工具目录。"
 	}
-	lockKey := "user_bin:" + bin
-	if !install.claimInstaller(lockKey) {
-		return installFailed, "同一安装渠道已有任务进行中，请稍后重试。"
-	}
-	defer install.releaseInstaller(lockKey)
-
 	results, err := recipe.detect(s, ctx, true)
 	if err != nil {
 		return installFailed, fmt.Sprintf("安装前无法检测 %s（%v）。", recipe.name, err)
@@ -54,6 +48,16 @@ func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus,
 	if err := os.MkdirAll(bin, 0755); err != nil {
 		return installFailed, fmt.Sprintf("无法创建用户工具目录（%v）。", err)
 	}
+	bin, err = filepath.EvalSymlinks(bin)
+	if err != nil {
+		return installFailed, fmt.Sprintf("无法确认用户工具目录（%v）。", err)
+	}
+	lockKey := "user_bin:" + bin
+	if !install.claimInstaller(lockKey) {
+		return installFailed, "同一安装渠道已有任务进行中，请稍后重试。"
+	}
+	defer install.releaseInstaller(lockKey)
+
 	for _, name := range []string{"uv", "uvx"} {
 		path := filepath.Join(bin, name)
 		if _, err := os.Lstat(path); err == nil {
@@ -93,6 +97,13 @@ func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus,
 	stagedUVX, uvx := filepath.Join(stage, "uvx"), filepath.Join(bin, "uvx")
 	if err := os.Link(stagedUVX, uvx); err != nil {
 		return installFailed, fmt.Sprintf("无法安装 uvx（%v）。", err)
+	}
+	project := filepath.Dir(filepath.Dir(bin))
+	if filepath.Join(project, scopedUVBin) == bin {
+		defer func() {
+			s.invalidateScopedDetection(installTarget{tool: toolUV, project: project})
+			s.onUVEntriesChanged(project)
+		}()
 	}
 	if err := os.Link(filepath.Join(stage, "uv"), filepath.Join(bin, "uv")); err != nil {
 		if original, originalErr := os.Stat(stagedUVX); originalErr == nil {

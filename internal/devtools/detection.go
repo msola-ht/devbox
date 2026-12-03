@@ -32,13 +32,15 @@ type Service struct {
 	pwsh           readcache.Cache[[]ToolDetection]
 	python         readcache.Cache[[]ToolDetection]
 	rg             readcache.Cache[[]ToolDetection]
-	uv             readcache.Cache[[]ToolDetection]
+	uv             *readcache.Cache[[]ToolDetection]
 	winget         readcache.Cache[[]ToolDetection]
 	installation   toolInstallation
 	zsh            readcache.Cache[[]ToolDetection]
-	scopedMu       sync.Mutex
+	detectionMu    sync.Mutex
 	scopedCache    map[installTarget]*readcache.Cache[scopedToolDetection]
 	scopedRevision atomic.Int64
+
+	onUVEntriesChanged func(project string)
 }
 
 type scopedToolDetection struct {
@@ -94,8 +96,8 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 }
 
 func (s *Service) scopedCacheFor(target installTarget) *readcache.Cache[scopedToolDetection] {
-	s.scopedMu.Lock()
-	defer s.scopedMu.Unlock()
+	s.detectionMu.Lock()
+	defer s.detectionMu.Unlock()
 	if s.scopedCache == nil {
 		s.scopedCache = make(map[installTarget]*readcache.Cache[scopedToolDetection])
 	}
@@ -108,8 +110,8 @@ func (s *Service) scopedCacheFor(target installTarget) *readcache.Cache[scopedTo
 }
 
 func (s *Service) scopedDirectory(target installTarget, revision int) fs.FileInfo {
-	s.scopedMu.Lock()
-	defer s.scopedMu.Unlock()
+	s.detectionMu.Lock()
+	defer s.detectionMu.Unlock()
 	cache := s.scopedCache[target]
 	if cache == nil || revision == 0 {
 		return nil
@@ -122,8 +124,8 @@ func (s *Service) scopedDirectory(target installTarget, revision int) fs.FileInf
 }
 
 func (s *Service) invalidateScopedDetection(target installTarget) {
-	s.scopedMu.Lock()
-	defer s.scopedMu.Unlock()
+	s.detectionMu.Lock()
+	defer s.detectionMu.Unlock()
 	delete(s.scopedCache, target)
 }
 

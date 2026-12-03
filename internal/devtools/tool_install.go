@@ -79,9 +79,9 @@ type toolInstallJob struct {
 type installWork func(context.Context, *toolInstallJob) (ToolInstallStatus, string)
 
 // NewService creates the tool service and returns its synchronous shutdown hook.
-func NewService(proxy ProxyRuntime) (*Service, func()) {
+func NewService(proxy ProxyRuntime, onUVEntriesChanged func(project string)) (*Service, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	service := &Service{installation: toolInstallation{
+	service := &Service{onUVEntriesChanged: onUVEntriesChanged, installation: toolInstallation{
 		ctx: ctx, proxy: proxy,
 		latest:           make(map[installTarget]*toolInstallJob),
 		activeInstallers: make(map[string]bool),

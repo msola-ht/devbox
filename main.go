@@ -14,6 +14,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
+var uvEntriesChanged = mygo.NewEvent[string]("uvEntriesChanged")
+
 func main() {
 	if handled, err := proxy.HandleSystemRouteCommand(os.Args); handled {
 		if err != nil {
@@ -24,7 +26,11 @@ func main() {
 
 	proxyService := &proxy.Service{}
 	proxyRuntime := proxy.NewRuntime(proxyService)
-	toolsService, stopTools := devtools.NewService(proxyRuntime)
+	toolsService, stopTools := devtools.NewService(proxyRuntime, func(project string) {
+		for _, window := range mygo.Windows() {
+			_ = uvEntriesChanged.Emit(window, project)
+		}
+	})
 	mygo.App.OnQuit(stopTools)
 
 	guard := newQuitGuard(quitBlocker{

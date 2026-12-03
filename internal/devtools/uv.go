@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"devbox/internal/projectdir"
+	"devbox/internal/readcache"
 )
 
 const scopedUVExecutionBlockedMessage = "安装已通过校验，所在文件系统禁止执行。请选择允许运行程序的目录。"
@@ -19,9 +20,25 @@ func (s *Service) DetectUV(ctx context.Context, refresh bool) ([]ToolDetection, 
 			paths = append(paths, filepath.Join(dir, "uv"))
 		}
 	}
-	return s.uv.Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
+	return s.globalUVCache().Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
 		return s.detectVersionedTool(ctx, toolUV, "uv", "uv ", paths)
 	})
+}
+
+func (s *Service) globalUVCache() *readcache.Cache[[]ToolDetection] {
+	s.detectionMu.Lock()
+	defer s.detectionMu.Unlock()
+	if s.uv == nil {
+		s.uv = &readcache.Cache[[]ToolDetection]{}
+	}
+	return s.uv
+}
+
+func (s *Service) invalidateGlobalUV() {
+	s.detectionMu.Lock()
+	s.uv = nil
+	s.detectionMu.Unlock()
+	s.onUVEntriesChanged("")
 }
 
 func detectScopedUVAtRoot(ctx context.Context, root *os.Root) (ToolDetection, error) {

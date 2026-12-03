@@ -186,10 +186,9 @@ func writeScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 		root: root, bin: bin, stage: stage, stageName: stageName, stageInfo: stageInfo,
 		stageFiles: make(map[string]fs.FileInfo),
 	}
-	keepStage := false
 	defer func() {
 		defer stage.Close()
-		if !keepStage {
+		if !tx.keepStage {
 			if err := tx.cleanStage(); err != nil {
 				fmt.Fprintf(&ic.job.output, "无法清理 uv 暂存目录 %s（%v）。\n", stage.Name(), err)
 			}
@@ -230,8 +229,9 @@ func writeScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 	}
 
 	fmt.Fprintln(&ic.job.output, message)
-	keepStage, err = tx.commit(context.WithoutCancel(ctx), original, staged, record)
+	err = tx.commit(context.WithoutCancel(ctx), original, staged, record)
 	close(ic.job.commitDone)
+	ic.service.invalidateGlobalUV()
 	if err != nil {
 		fmt.Fprintln(&ic.job.output, err)
 		return fmt.Errorf("无法完成指定目录中的 uv 操作（%w）。", err)
@@ -285,6 +285,7 @@ type scopedUVTransaction struct {
 	stageName  string
 	stageInfo  fs.FileInfo
 	stageFiles map[string]fs.FileInfo
+	keepStage  bool
 }
 
 func (tx scopedUVTransaction) cleanStage() error {
@@ -372,20 +373,36 @@ func moveScopedUVFile(from *os.Root, name string, to *os.Root, dest string, expe
 	return moved, checkScopedUVFile(to, dest, moved)
 }
 
+func (tx *scopedUVTransaction) takeIntoStage(name, dest string, expected fs.FileInfo) (fs.FileInfo, error) {
+	moved, err := moveScopedUVFile(tx.bin, name, tx.stage, dest, expected)
+	if moved == nil {
+		return nil, err
+	}
+	if err == nil {
+		tx.stageFiles[dest] = moved
+		return moved, nil
+	}
+
+	// A successful rename into private staging owns the destination name.
+	// If the post-rename check failed, put back the actual moved entry.
+	if restoreErr := projectdir.RenameNoReplace(tx.stage, dest, tx.bin, name); restoreErr != nil {
+		tx.keepStage = true
+		return nil, errors.Join(err, fmt.Errorf("无法将移走的入口 %s 放回原位（%w）", filepath.Join(tx.stage.Name(), dest), restoreErr))
+	}
+	return nil, err
+}
+
 // Commit keeps old entries in staging until the files and app record are ready.
 // A nil record removes the verified entries using the same recovery path.
-func (tx scopedUVTransaction) commit(ctx context.Context, original scopedUVState, staged [2]fs.FileInfo, record *scopedUVRecord) (bool, error) {
+func (tx *scopedUVTransaction) commit(ctx context.Context, original scopedUVState, staged [2]fs.FileInfo, record *scopedUVRecord) error {
 	names := scopedUVNames()
 	var backedUp, published [2]fs.FileInfo
-	rollback := func(cause error) (bool, error) {
+	rollback := func(cause error) error {
 		var restoreErr error
 		for index := len(names) - 1; index >= 0; index-- {
 			name := names[index]
 			if published[index] != nil {
-				moved, err := moveScopedUVFile(tx.bin, name, tx.stage, name+".new", published[index])
-				if moved != nil {
-					tx.stageFiles[name+".new"] = moved
-				}
+				_, err := tx.takeIntoStage(name, name+".new", published[index])
 				restoreErr = errors.Join(restoreErr, err)
 			}
 			if backedUp[index] != nil {
@@ -393,10 +410,11 @@ func (tx scopedUVTransaction) commit(ctx context.Context, original scopedUVState
 				restoreErr = errors.Join(restoreErr, err)
 			}
 		}
-		if restoreErr != nil {
-			return true, errors.Join(cause, fmt.Errorf("自动恢复未完成。请检查保留的暂存目录 %s（目录移动后请在原工具目录的新位置查找）：%w", tx.stage.Name(), restoreErr))
+		if restoreErr != nil || tx.keepStage {
+			tx.keepStage = true
+			return errors.Join(cause, restoreErr, fmt.Errorf("自动恢复未完成。请检查保留的暂存目录 %s（目录移动后请在原工具目录的新位置查找）", tx.stage.Name()))
 		}
-		return false, cause
+		return cause
 	}
 
 	for index, name := range names {
@@ -405,10 +423,7 @@ func (tx scopedUVTransaction) commit(ctx context.Context, original scopedUVState
 		}
 		if original.files[index] != nil {
 			var err error
-			backedUp[index], err = moveScopedUVFile(tx.bin, name, tx.stage, name+".old", original.files[index])
-			if backedUp[index] != nil {
-				tx.stageFiles[name+".old"] = backedUp[index]
-			}
+			backedUp[index], err = tx.takeIntoStage(name, name+".old", original.files[index])
 			if err != nil {
 				return rollback(err)
 			}
@@ -451,5 +466,5 @@ func (tx scopedUVTransaction) commit(ctx context.Context, original scopedUVState
 			return rollback(err)
 		}
 	}
-	return false, nil
+	return nil
 }

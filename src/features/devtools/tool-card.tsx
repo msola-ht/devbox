@@ -1,5 +1,5 @@
 import { RefreshCwIcon } from "lucide-react";
-import type { CallOptions, Cancellable } from "mygo-runtime";
+import { isMyGo, type CallOptions, type Cancellable } from "mygo-runtime";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -21,7 +21,7 @@ import {
 
 import { useRefreshable } from "@/hooks/use-refreshable";
 import { cn } from "@/lib/utils";
-import { DevToolsService, type InstallChannel, type InstallTool, type ToolDetection } from "@/mygo";
+import { DevToolsService, events, type InstallChannel, type InstallTool, type ToolDetection } from "@/mygo";
 
 import { ToolInstallAction } from "./tool-install-action";
 import { ToolPathAction } from "./tool-path-action";
@@ -83,6 +83,13 @@ export function ToolCard({
 
   const lastRecheckRef = useRef(recheckRevision);
   const lastRefreshAllRef = useRef(refreshAllRevision);
+
+  useEffect(() => {
+    if (id !== "uv" || !isMyGo()) return;
+    return events.uvEntriesChanged.on((project) => {
+      if (project === scopedProject) void reload(true);
+    });
+  }, [id, reload, scopedProject]);
 
   useEffect(() => {
     if (recheckRevision !== lastRecheckRef.current) {
