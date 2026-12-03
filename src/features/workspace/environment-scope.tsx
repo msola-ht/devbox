@@ -71,9 +71,7 @@ function readStoredRecents(currentDirectory: string): string[] {
 }
 
 function mergeRecentDirectories(current: readonly string[], nextPath: string): string[] {
-  const trimmed = nextPath.trim();
-  if (!trimmed) return [...current];
-  const merged = [trimmed, ...current.filter((item) => item !== trimmed)].slice(
+  const merged = [nextPath, ...current.filter((item) => item !== nextPath)].slice(
     0,
     maxRecentDirectories,
   );
@@ -181,7 +179,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   const switchToProject = useCallback(
     async (path?: string): Promise<boolean> => {
       if (busy) return false;
-      const target = path?.trim() || directory;
+      const target = path || directory;
       if (!target) {
         return selectDirectory();
       }

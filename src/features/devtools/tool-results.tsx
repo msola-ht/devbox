@@ -23,6 +23,8 @@ const statusLabels: Record<Exclude<ToolStatus, "available">, string> = {
   unsupported: "当前平台不适用",
   failed: "检测失败",
   project_unavailable: "指定目录不可用",
+  unverified: "已有入口，来源待确认",
+  execution_blocked: "已安装，运行受限",
 };
 
 const sourceLabels: Record<Exclude<ToolSource, "">, string> = {

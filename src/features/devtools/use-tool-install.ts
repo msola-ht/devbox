@@ -6,6 +6,7 @@ import {
   DevToolsService,
   type InstallChannel,
   type InstallTool,
+  type ToolInstallAction,
   type ToolInstallTask,
 } from "@/mygo";
 
@@ -18,6 +19,13 @@ function isActive(task: ToolInstallTask | null | undefined) {
 
 type NextReadMode = "immediate" | "delayed" | "skip";
 type OperationKind = "install" | "update" | "uninstall" | "canceling";
+
+export const toolInstallActionLabels: Record<ToolInstallAction, string> = {
+  install: "安装",
+  update: "更新",
+  uninstall: "卸载",
+  replace: "替换",
+};
 
 export function useToolInstall(
   tool: InstallTool,
@@ -103,8 +111,7 @@ export function useToolInstall(
     ) {
       handledTaskId.current = task.id;
       seenActiveTaskId.current = null;
-      const actionText =
-        task.action === "update" ? "更新" : task.action === "uninstall" ? "卸载" : "安装";
+      const actionText = toolInstallActionLabels[task.action];
       if (task.status === "succeeded") {
         toast.add({
           title: `${name} ${actionText}完成`,
@@ -179,7 +186,7 @@ export function useToolInstall(
   );
 
   const startInstall = useCallback(
-    (channel?: InstallChannel) =>
+    (channel?: InstallChannel, replace = false) =>
       runSubmission(
         "install",
         () =>
@@ -187,9 +194,9 @@ export function useToolInstall(
             tool,
             (channel ?? "") as InstallChannel,
             project,
-            "install",
+            replace ? "replace" : "install",
           ),
-        `无法启动 ${name} 安装`,
+        `无法启动 ${name} ${replace ? "替换" : "安装"}`,
       ),
     [name, project, runSubmission, tool],
   );

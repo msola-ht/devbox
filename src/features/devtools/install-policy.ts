@@ -186,16 +186,20 @@ export function deriveInstallPolicy(params: {
 
   if (scoped) {
     const projectUnavailable = results.some(({ status }) => status === "project_unavailable");
+    const hasUnverifiedInstallation = results.some(({ status }) => status === "unverified");
     const canInstall =
       !projectUnavailable &&
       !available &&
-      results.some(({ status }) => status === "not_found" || status === "failed");
+      (hasUnverifiedInstallation || results.some(({ status }) => status === "not_found"));
     const canUpdate = !projectUnavailable && available;
-    const canUninstall = !projectUnavailable && available;
+    const canUninstall =
+      !projectUnavailable && (available || results.some(({ status }) => status === "execution_blocked"));
     return {
       target: name,
-      installLabel: "安装到当前目录",
-      startingInstallMessage: `正在启动 ${name} 目录安装…`,
+      installLabel: hasUnverifiedInstallation ? "用官方版本替换" : "安装到当前目录",
+      startingInstallMessage: hasUnverifiedInstallation
+        ? `正在准备替换 ${name}…`
+        : `正在启动 ${name} 目录安装…`,
       startingUpdateMessage: `正在检查 ${name} 更新…`,
       startingUninstallMessage: `正在移除 ${name}…`,
       busyLabel: "处理中",

@@ -36,7 +36,7 @@ import {
   getChannelInstallLabel,
 } from "./install-policy";
 import { ToolInstallOutput } from "./tool-install-output";
-import { useToolInstall } from "./use-tool-install";
+import { toolInstallActionLabels, useToolInstall } from "./use-tool-install";
 
 interface ToolInstallActionProps {
   tool: InstallTool;
@@ -163,6 +163,9 @@ function ManagedToolInstallDialog({
     (task?.status === "failed" || task?.status === "not_detected" || missingInstaller);
 
   const availableSummary = results.find(({ status }) => status === "available");
+  const replacesExisting = Boolean(project) && results.some(({ status }) => status === "unverified");
+  const isNewInstall = policy.canInstall && !replacesExisting;
+  const showInstallTrigger = isNewInstall && !policy.canUpdate && !policy.canUninstall;
 
   // Keep the trigger visible while the dialog is open or whenever an action/status exists.
   const hasTrigger =
@@ -198,11 +201,7 @@ function ManagedToolInstallDialog({
     operation === "canceling" || task?.status === "canceling"
       ? "正在取消"
       : canCancel
-        ? task.action === "update"
-          ? "取消更新"
-          : task.action === "uninstall"
-            ? "取消卸载"
-            : "取消安装"
+        ? `取消${toolInstallActionLabels[task.action]}`
         : busy
           ? policy.busyLabel
           : canTriggerPrimary
@@ -220,19 +219,19 @@ function ManagedToolInstallDialog({
       operation === "uninstall" ||
       (active && task?.action === "uninstall"));
   const showInstallOrCancelButton = busy || canTriggerPrimary;
-  const showChannelPicker = !busy && policy.canInstall && extraChannels.length > 0;
+  const showChannelPicker = !busy && isNewInstall && extraChannels.length > 0;
   const channelPickerLabel = `选择 ${name} 其他安装渠道`;
 
   const triggerTooltip = busy
     ? `查看 ${name} 操作进度`
     : failed || readFailed
       ? `查看 ${name} 失败详情`
-      : policy.canInstall && !policy.canUpdate && !policy.canUninstall
+      : showInstallTrigger
         ? `安装 ${name}`
         : `管理 ${name}`;
 
   const dialogTitle =
-    policy.canInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
+    isNewInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -255,7 +254,7 @@ function ManagedToolInstallDialog({
             <Spinner aria-hidden />
           ) : failed || readFailed ? (
             <AlertCircleIcon className="text-destructive" aria-hidden />
-          ) : policy.canInstall && !policy.canUpdate && !policy.canUninstall ? (
+          ) : showInstallTrigger ? (
             <DownloadIcon aria-hidden />
           ) : (
             <Settings2Icon aria-hidden />
@@ -268,9 +267,11 @@ function ManagedToolInstallDialog({
           <DialogTitle>{dialogTitle}</DialogTitle>
           <DialogDescription>
             {project
-              ? availableSummary
-                ? `当前目录已安装 ${availableSummary.version}`
-                : "在当前指定目录中安装与管理"
+              ? replacesExisting
+                ? "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 uv 和 uvx。"
+                : availableSummary
+                  ? `当前目录已安装 ${availableSummary.version}`
+                  : "在当前指定目录中安装与管理"
               : availableSummary
                 ? `本机当前版本：${availableSummary.version}`
                 : "本机全局环境"}
@@ -406,7 +407,7 @@ function ManagedToolInstallDialog({
                   disabled={actionDisabled}
                   focusableWhenDisabled
                   onClick={() =>
-                    void (canCancel && task ? cancel(task.id) : startInstall(channel))
+                    void (canCancel && task ? cancel(task.id) : startInstall(channel, replacesExisting))
                   }
                 >
                   {actionLabel}

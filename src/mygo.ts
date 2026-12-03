@@ -102,7 +102,7 @@ export interface ToolDetection {
 }
 
 /** ToolInstallAction identifies the operation performed by an installation task. */
-export type ToolInstallAction = "install" | "update" | "uninstall";
+export type ToolInstallAction = "install" | "update" | "uninstall" | "replace";
 
 /** ToolInstallOption is the installation option exposed on this machine. */
 export interface ToolInstallOption {
@@ -129,7 +129,7 @@ export interface ToolInstallTask {
 export type ToolSource = "" | "unknown" | "system" | "apple_developer_tools" | "homebrew" | "fnm" | "nvm" | "nvm_windows" | "uv" | "corepack";
 
 /** ToolStatus describes the outcome of detecting a tool. */
-export type ToolStatus = "available" | "not_found" | "failed" | "unsupported" | "project_unavailable";
+export type ToolStatus = "available" | "not_found" | "failed" | "unsupported" | "project_unavailable" | "unverified" | "execution_blocked";
 
 // ---- Services ----
 

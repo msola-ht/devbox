@@ -86,11 +86,16 @@ func fetchUVAssetSHA256(ctx context.Context, client *http.Client, checksumURL st
 	return sum, nil
 }
 
-// An empty result means the target already has the latest release.
-func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.Client, directory, currentVersion string, job *toolInstallJob) (string, error) {
+type uvRelease struct {
+	archive string
+	version string
+}
+
+// An empty archive means the target already has the latest release.
+func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.Client, directory, currentVersion string, job *toolInstallJob) (uvRelease, error) {
 	name, err := uvReleaseAssetName()
 	if err != nil {
-		return "", err
+		return uvRelease{}, err
 	}
 	downloadClient := *client
 	downloadClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -102,23 +107,23 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 	i.updateMessage(job, "正在查询 uv 最新版本…")
 	tag, err := resolveGitHubLatestTag(ctx, &downloadClient, uvReleaseLatestURL, 15*time.Second)
 	if err != nil {
-		return "", fmt.Errorf("无法查询 uv 最新版本：%w", err)
+		return uvRelease{}, fmt.Errorf("无法查询 uv 最新版本：%w", err)
 	}
 	if current, _, _ := strings.Cut(currentVersion, " "); current != "" && current == tag {
-		return "", nil
+		return uvRelease{version: tag}, nil
 	}
 
 	assetURL := uvReleaseDownload + tag + "/" + name
 	checksumURL := assetURL + ".sha256"
 	sum, err := fetchUVAssetSHA256(ctx, &downloadClient, checksumURL)
 	if err != nil {
-		return "", fmt.Errorf("无法获取 uv 校验文件：%w", err)
+		return uvRelease{}, fmt.Errorf("无法获取 uv 校验文件：%w", err)
 	}
 
 	archive := filepath.Join(directory, name)
 	req, err := grab.NewRequest(archive, assetURL)
 	if err != nil {
-		return "", err
+		return uvRelease{}, err
 	}
 	req.SetChecksum(sha256.New(), sum, true)
 	req.AfterCopy = func(*grab.Response) error {
@@ -141,9 +146,9 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 		select {
 		case <-response.Done:
 			if err := response.Err(); err != nil {
-				return "", fmt.Errorf("无法下载或校验 uv 发行包：%w", err)
+				return uvRelease{}, fmt.Errorf("无法下载或校验 uv 发行包：%w", err)
 			}
-			return archive, nil
+			return uvRelease{archive: archive, version: tag}, nil
 		case <-ticker.C:
 			if total := response.Size(); total > 0 {
 				if received := response.BytesComplete(); received < total {

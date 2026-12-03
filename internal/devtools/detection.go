@@ -69,6 +69,8 @@ const (
 	statusFailed             ToolStatus = "failed"
 	statusUnsupported        ToolStatus = "unsupported"
 	statusProjectUnavailable ToolStatus = "project_unavailable"
+	statusUnverified         ToolStatus = "unverified"
+	statusExecutionBlocked   ToolStatus = "execution_blocked"
 )
 
 // ToolDetection reports availability and details of a local tool installation.

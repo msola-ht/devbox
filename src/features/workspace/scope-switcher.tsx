@@ -23,6 +23,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCopyText } from "@/hooks/use-copy-text";
+import { formatPathForDisplay } from "@/lib/utils";
 
 import { getDirectoryDisplayName, useEnvironmentScope } from "./environment-scope";
 
@@ -32,7 +33,7 @@ export function ScopeSwitcher() {
   const scope = useEnvironmentScope();
   const { copy } = useCopyText("复制指定目录路径失败");
   const isProjectMode = scope.mode === "project" && Boolean(scope.directory);
-  const currentDirName = scope.directory ? getDirectoryDisplayName(scope.directory) : "";
+  const currentDirName = formatPathForDisplay(getDirectoryDisplayName(scope.directory));
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
 
   const canSelectDirectory = isMyGo();
@@ -81,10 +82,12 @@ export function ScopeSwitcher() {
           ) : (
             <GlobeIcon data-icon="inline-start" aria-hidden />
           )}
-          <span className="truncate">{triggerText}</span>
+          <span className="truncate whitespace-pre">{triggerText}</span>
           <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" aria-hidden />
         </DropdownMenuTrigger>
-        <TooltipContent>{triggerLabel}</TooltipContent>
+        <TooltipContent className="whitespace-break-spaces wrap-anywhere">
+          {isProjectMode ? `当前作用范围：指定目录 ${formatPathForDisplay(scope.directory)}` : triggerLabel}
+        </TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-72">
         <DropdownMenuRadioGroup value={radioValue} onValueChange={handleScopeValueChange}>
@@ -101,9 +104,9 @@ export function ScopeSwitcher() {
               <DropdownMenuRadioItem value={scope.directory} className="py-1.5">
                 <FolderIcon aria-hidden />
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{currentDirName}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {scope.directory}
+                  <span className="truncate whitespace-pre">{currentDirName}</span>
+                  <span className="truncate whitespace-pre text-xs text-muted-foreground">
+                    {formatPathForDisplay(scope.directory)}
                   </span>
                 </div>
               </DropdownMenuRadioItem>
@@ -118,8 +121,8 @@ export function ScopeSwitcher() {
                   <DropdownMenuRadioItem key={item} value={item} className="py-1.5">
                     <FolderIcon aria-hidden />
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate">{getDirectoryDisplayName(item)}</span>
-                      <span className="truncate text-xs text-muted-foreground">{item}</span>
+                      <span className="truncate whitespace-pre">{formatPathForDisplay(getDirectoryDisplayName(item))}</span>
+                      <span className="truncate whitespace-pre text-xs text-muted-foreground">{formatPathForDisplay(item)}</span>
                     </div>
                   </DropdownMenuRadioItem>
                 ))}

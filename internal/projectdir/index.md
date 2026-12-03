@@ -1,6 +1,8 @@
 # 指定目录与主目录覆盖
 
-- [directory.go](directory.go) 校验规范绝对路径并打开受限目录根。
+- [directory.go](directory.go) 打开规范绝对路径的受限目录根，并核对路径仍指向已打开的目录。
+- [filesystem.go](filesystem.go) 定义基于已打开目录的禁止覆盖重命名和文件系统执行限制查询。
+- [filesystem_darwin.go](filesystem_darwin.go)、[filesystem_linux.go](filesystem_linux.go)、[filesystem_windows.go](filesystem_windows.go)、[filesystem_other.go](filesystem_other.go) 实现对应平台的文件系统调用。
 - [home_env.go](home_env.go) 按平台为子进程构造极简用户主目录环境变量覆盖（Unix 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`）。
 - [service.go](service.go) 将目录选择、校验和文件管理器打开操作暴露给 MyGo 绑定。
 

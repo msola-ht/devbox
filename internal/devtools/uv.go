@@ -2,15 +2,10 @@ package devtools
 
 import (
 	"context"
-	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
-	"devbox/internal/localcmd"
 	"devbox/internal/projectdir"
 )
 
@@ -33,47 +28,46 @@ func (s *Service) detectScopedUV(ctx context.Context, homeDir string) ([]ToolDet
 		return []ToolDetection{{
 			Status:  statusProjectUnavailable,
 			Message: err.Error(),
-		}}, nil
+		}}, ctx.Err()
 	}
-	_ = root.Close()
-
-	uvName, _ := uvBinaryNames()
-	uvPath := filepath.Join(homeDir, ".local", "bin", uvName)
-	info, err := os.Stat(uvPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return []ToolDetection{{
-				Status:  statusNotFound,
-				Message: "当前指定目录未安装 uv。",
-			}}, nil
-		}
-		return []ToolDetection{pathFailure(uvPath, err)}, nil
-	}
-	if info.IsDir() {
-		return []ToolDetection{{
-			Status:  statusFailed,
-			Path:    uvPath,
-			Message: "目标入口是目录，无法作为可执行文件运行。",
-		}}, nil
-	}
-
-	env, err := projectdir.ApplyHomeEnv(nil, homeDir)
-	if err != nil {
-		return []ToolDetection{{
-			Status:  statusProjectUnavailable,
-			Message: err.Error(),
-		}}, nil
-	}
-	return []ToolDetection{detectVersionWithEnv(ctx, uvPath, "uv ", env)}, nil
-}
-
-func detectVersionWithEnv(ctx context.Context, path, prefix string, env []string) ToolDetection {
+	defer root.Close()
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	output, err := localcmd.Output(probeCtx, path, []string{"--version"}, env)
-	version, found := strings.CutPrefix(firstOutputLine(output), prefix)
-	if !found {
-		version = ""
+	state, err := readScopedUV(probeCtx, root)
+	if canceled := ctx.Err(); canceled != nil {
+		return nil, canceled
 	}
-	return versionDetection(path, strings.TrimSpace(version), err)
+	if err != nil {
+		return []ToolDetection{{Status: statusFailed, Message: err.Error()}}, nil
+	}
+	if err := projectdir.CheckLocation(root); err != nil {
+		return []ToolDetection{{Status: statusProjectUnavailable, Message: err.Error()}}, nil
+	}
+	if !state.hasFiles() {
+		return []ToolDetection{{
+			Status:  statusNotFound,
+			Message: "当前指定目录未安装 uv。",
+		}}, nil
+	}
+	names := scopedUVNames()
+	path := filepath.Join(homeDir, scopedUVBin, names[0])
+	if state.version == "" {
+		if state.files[0] == nil {
+			path = filepath.Join(homeDir, scopedUVBin, names[1])
+		}
+		return []ToolDetection{{
+			Status:  statusUnverified,
+			Path:    path,
+			Message: "已有 uv 或 uvx 入口，来源待确认。可在管理中用官方版本替换。",
+		}}, nil
+	}
+	if state.executionBlocked {
+		return []ToolDetection{{
+			Status:  statusExecutionBlocked,
+			Path:    path,
+			Version: state.version,
+			Message: "安装已通过校验，所在文件系统禁止执行。请选择允许运行程序的目录。",
+		}}, ctx.Err()
+	}
+	return []ToolDetection{{Status: statusAvailable, Path: path, Version: state.version}}, ctx.Err()
 }

@@ -122,16 +122,14 @@ export function DevToolsPage() {
         };
         setChannels(groupOptions(globalOptions));
         setScopedChannels(groupOptions(scopedOptions));
+        setOptionsResolved(true);
         setInstallOptionsFailed(false);
       })
       .catch(() => {
         if (!signal.aborted) setInstallOptionsFailed(true);
       })
       .finally(() => {
-        if (!signal.aborted) {
-          setLoadingInstallOptions(false);
-          setOptionsResolved(true);
-        }
+        if (!signal.aborted) setLoadingInstallOptions(false);
       });
   }, [optionsRequest, platform]);
 

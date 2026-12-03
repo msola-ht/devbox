@@ -55,7 +55,7 @@ Corepack 探测关闭联网，默认版本缺少缓存时提示用户安装所�
 | Windows | WinGet 卡片支持安装、修复和手动更新，Chocolatey 卡片支持检测和通过官方引导安装。通过 WinGet 安装 uv、ripgrep、jq、Git、GitHub CLI、CPython 3.14、Node.js LTS 与随附的 npm、pnpm 和 PowerShell 7。系统自带 Windows PowerShell 保持只读，可与 PowerShell 7 并存。 [微软 WinGet 维护](https://github.com/microsoft/winget-cli/blob/master/src/PowerShell/Help/Microsoft.WinGet.Client/Repair-WinGetPackageManager.md) · [Chocolatey 安装](https://chocolatey.org/install) |
 | Ubuntu | 通过 APT 安装 ripgrep、jq、Git、GitHub CLI、Python、Node.js 与 npm、Zsh，版本由发行版仓库提供。amd64 和 arm64 上从 Astral 发行包安装 uv 到 `~/.local/bin`。pnpm 12 通过已有 npm 安装到同一用户目录，需要 Node.js 18 或更新版本。 [APT](https://documentation.ubuntu.com/server/how-to/software/package-management/) · [uv 安装](https://docs.astral.sh/uv/getting-started/installation/) · [pnpm 安装](https://pnpm.io/installation) |
 
-| 指定目录隔离 | macOS、Windows、Linux 三端支持将 `uv` / `uvx` 直接下载核验并安装到 `<指定目录>/.local/bin`，运行探活隔离用户主目录，支持目录内安装、更新与二次确认卸载。 |
+| 指定目录隔离 | macOS、Windows、Linux 三端支持将官方 `uv` / `uvx` 下载核验并安装到 `<指定目录>/.local/bin`。自动检测核验安装记录和文件摘要。管理弹窗支持明确替换来源待确认的入口，并提供已校验安装的更新和二次确认卸载。 |
 
 安装任务由 Go 管理。启动时返回任务标识，离开页面或关闭管理弹窗后任务继续。相同 Homebrew 前缀、同一包管理渠道或同一指定目录一次只执行一个 Devbox 安装任务。系统授权交由原生安装器处理。Homebrew、npm、uv 下载和 WinGet 维护准备阶段可请求取消。WinGet、Chocolatey 与 APT 的原生安装期间请求退出时，窗口保留并提示等待安装结束。
 

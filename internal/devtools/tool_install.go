@@ -20,6 +20,7 @@ const (
 	installAction   ToolInstallAction = "install"
 	updateAction    ToolInstallAction = "update"
 	uninstallAction ToolInstallAction = "uninstall"
+	replaceAction   ToolInstallAction = "replace"
 )
 
 const (
