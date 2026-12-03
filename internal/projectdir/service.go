@@ -44,7 +44,7 @@ func (Service) OpenDirectory(path string) error {
 }
 
 func (Service) SelectDirectory() (string, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择项目工作目录", Directory: true, CreateDirectories: true})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择指定目录", Directory: true, CreateDirectories: true})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}

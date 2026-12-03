@@ -30,24 +30,19 @@ const globalRadioValue = "__global__";
 
 export function ScopeSwitcher() {
   const scope = useEnvironmentScope();
-  const { copy } = useCopyText("复制项目目录路径失败");
+  const { copy } = useCopyText("复制指定目录路径失败");
   const isProjectMode = scope.mode === "project" && Boolean(scope.directory);
   const currentDirName = scope.directory ? getDirectoryDisplayName(scope.directory) : "";
-  const isDefaultDir = Boolean(scope.defaultPath && scope.directory === scope.defaultPath);
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
 
   const canSelectDirectory = isMyGo();
   const showDirectoryActions = isProjectMode && Boolean(scope.directory);
   const hasFooterActions = canSelectDirectory || showDirectoryActions;
 
-  const triggerText = isProjectMode
-    ? isDefaultDir
-      ? "默认目录"
-      : currentDirName
-    : "全局环境";
+  const triggerText = isProjectMode ? currentDirName : "全局环境";
   const triggerLabel = isProjectMode
     ? `当前作用范围：指定目录 ${scope.directory}`
-    : "当前作用范围：全局环境（本机）";
+    : "当前作用范围：全局环境（本机系统环境）";
 
   const radioValue = isProjectMode ? scope.directory : globalRadioValue;
 
@@ -56,7 +51,7 @@ export function ScopeSwitcher() {
       scope.switchToGlobal();
       return;
     }
-    void scope.switchToProject(value, { notifyOnError: true });
+    void scope.switchToProject(value);
   }
 
   return (
@@ -99,18 +94,14 @@ export function ScopeSwitcher() {
               <GlobeIcon aria-hidden />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">全局环境</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  使用本机默认安装与检测
-                </span>
+                <span className="truncate text-xs text-muted-foreground">本机系统环境</span>
               </div>
             </DropdownMenuRadioItem>
             {scope.directory && (
               <DropdownMenuRadioItem value={scope.directory} className="py-1.5">
                 <FolderIcon aria-hidden />
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">
-                    {isDefaultDir ? `默认目录（${currentDirName}）` : currentDirName}
-                  </span>
+                  <span className="truncate">{currentDirName}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {scope.directory}
                   </span>
@@ -123,21 +114,15 @@ export function ScopeSwitcher() {
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuLabel>最近目录</DropdownMenuLabel>
-                {otherRecents.map((item) => {
-                  const itemName = getDirectoryDisplayName(item);
-                  const isItemDefault = Boolean(scope.defaultPath && item === scope.defaultPath);
-                  return (
-                    <DropdownMenuRadioItem key={item} value={item} className="py-1.5">
-                      <FolderIcon aria-hidden />
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate">
-                          {isItemDefault ? `默认目录（${itemName}）` : itemName}
-                        </span>
-                        <span className="truncate text-xs text-muted-foreground">{item}</span>
-                      </div>
-                    </DropdownMenuRadioItem>
-                  );
-                })}
+                {otherRecents.map((item) => (
+                  <DropdownMenuRadioItem key={item} value={item} className="py-1.5">
+                    <FolderIcon aria-hidden />
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{getDirectoryDisplayName(item)}</span>
+                      <span className="truncate text-xs text-muted-foreground">{item}</span>
+                    </div>
+                  </DropdownMenuRadioItem>
+                ))}
               </DropdownMenuGroup>
             </>
           )}
@@ -147,11 +132,7 @@ export function ScopeSwitcher() {
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               {canSelectDirectory && (
-                <DropdownMenuItem
-                  onClick={() =>
-                    void scope.selectDirectory({ activateProject: true, notifyOnError: true })
-                  }
-                >
+                <DropdownMenuItem onClick={() => void scope.selectDirectory()}>
                   <FolderPlusIcon aria-hidden />
                   <span>选择指定目录…</span>
                 </DropdownMenuItem>
@@ -163,9 +144,7 @@ export function ScopeSwitcher() {
                 </DropdownMenuItem>
               )}
               {canSelectDirectory && showDirectoryActions && (
-                <DropdownMenuItem
-                  onClick={() => void scope.openDirectory({ notifyOnError: true })}
-                >
+                <DropdownMenuItem onClick={() => void scope.openDirectory()}>
                   <FolderOpenIcon aria-hidden />
                   <span>在文件管理器中打开</span>
                 </DropdownMenuItem>

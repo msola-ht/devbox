@@ -246,15 +246,15 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 遇到未闭合或重复标记块时拒绝自动写入并报错；非 POSIX Shell（如 `fish`、`csh`、`tcsh`）返回 `supported: false`。共用同一目录的工具卡片通过模块级目录订阅实时同步状态。
 
-## 工作目录与作用范围
+## 指定目录与作用范围
 
-应用顶层通过 [environment-scope.tsx](src/features/workspace/environment-scope.tsx) 提供 `EnvironmentScopeProvider`，统一管理全局与指定目录作用范围（`mode: "global" | "project"`）、当前确认的工作目录和最近使用过的目录列表（最多 5 条）。顶栏右侧通过 [scope-switcher.tsx](src/features/workspace/scope-switcher.tsx) 提供「全局环境 / 指定目录」下拉切换、最近目录快速切换、选择新目录、复制路径与打开目录。
+应用顶层通过 [environment-scope.tsx](src/features/workspace/environment-scope.tsx) 提供 `EnvironmentScopeProvider`，统一管理全局与指定目录作用范围（`mode: "global" | "project"`）、当前确认的指定目录和最近使用过的目录列表（最多 5 条）。默认处于 `global`（本机系统环境），不自动创建目录；用户通过顶栏右侧的 [scope-switcher.tsx](src/features/workspace/scope-switcher.tsx) 选择并校验目录后切入指定目录模式，支持一键切回全局、切换最近目录、复制路径与打开目录。启动恢复 `project` 模式时自动校验目录有效性，失效则回退到 `global` 并提示。
 
-概览页的[工作目录条](src/features/workspace/project-directory-bar.tsx) 通过 [use-project-directory.ts](src/features/workspace/use-project-directory.ts) 共享同一份作用范围状态：调用 `ProjectDialog.selectDirectory()` 选择目录后直接通过 `ProjectDialog.validateDirectory()` 校验并生效保存；失败时保留当前目录并提示错误。
+**多系统独立用户目录（Home）覆盖**：[home_env.go](internal/projectdir/home_env.go) 提供 `projectdir.ApplyHomeEnv(baseEnv, homeDir)`，用于将指定目录作为子进程的独立用户主目录：
+- `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
+- `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
 
-打开应用且没有保存工作目录时，`ProjectDialog.createDefaultDirectory()` 创建或复用用户主目录下的 `.heforge-devbox` 并保存当前目录与默认目录路径，默认仍保持 `global` 作用范围。概览提供复制路径和通过文件夹图标调用 `ProjectDialog.openDirectory()` 打开当前生效的工作目录；当前使用自选目录时提供恢复默认目录的图标，点击后直接恢复并保存。
-
-演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，并由 [install-policy.ts](src/features/devtools/install-policy.ts) 声明每个工具在指定目录模式下的行为（`isolated` 支持装入 `<目录>/.devbox/tools`，`global_only` 沿用全局）。当前前端已完成顶栏切换、页面作用域提示与工具卡片标识预留；后续接入各工具的目录级检测、安装、更新、卸载与终端激活时，沿同一作用范围上下文扩展后端接口与卡片操作。
+演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在指定目录模式下于顶部摘要行单行展示本机就绪数、目录路径及复制/打开快捷操作，并由 [install-policy.ts](src/features/devtools/install-policy.ts) 声明每个工具的目录隔离策略（`isolated` 支持目录隔离，`global_only` 沿用全局）。后续接入具体工具（如 `uv`、Codex 等）的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
 
 ### 保留的项目 uv 服务
 

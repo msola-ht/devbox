@@ -1,4 +1,4 @@
-import { FolderIcon, RefreshCwIcon } from "lucide-react";
+import { FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
 import { isMyGo, runtime } from "mygo-runtime";
 import { useCallback, useEffect, useState } from "react";
 
@@ -183,39 +183,47 @@ export function DevToolsPage() {
     onDetectingChange,
   };
 
+  const isProjectScope = scope.mode === "project" && Boolean(scope.activeProject);
+
   return (
     <div className="@container flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
           <p className="shrink-0">
             {detectingAny && readyTools === 0
-              ? `正在检测 ${totalTools} 项工具…`
-              : `已就绪 ${readyTools} / ${totalTools} 项工具`}
+              ? `正在检测${isProjectScope ? "本机 " : " "}${totalTools} 项工具…`
+              : `${isProjectScope ? "本机已就绪" : "已就绪"} ${readyTools} / ${totalTools} 项工具`}
           </p>
-          {scope.mode === "project" && scope.activeProject && (
+          {isProjectScope && (
             <>
               <Separator
                 orientation="vertical"
                 className="hidden h-3.5 data-[orientation=vertical]:self-center sm:block"
               />
               <div className="flex min-w-0 items-center gap-1.5">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <span
-                        className="inline-flex shrink-0 items-center gap-1 text-foreground"
-                        tabIndex={0}
-                      />
-                    }
-                  >
-                    <FolderIcon className="size-3.5 text-muted-foreground" aria-hidden />
-                    <span>指定目录</span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    支持隔离的工具将按目录管理（目录安装接入中，当前显示全局检测结果），其余工具沿用全局
-                  </TooltipContent>
-                </Tooltip>
+                <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                 <TruncatedPath path={scope.activeProject} copyable />
+                {isMyGo() && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="shrink-0"
+                          disabled={scope.busy}
+                          focusableWhenDisabled
+                          aria-label="在文件管理器中打开当前目录"
+                          onClick={() => void scope.openDirectory()}
+                        />
+                      }
+                    >
+                      <FolderOpenIcon aria-hidden />
+                    </TooltipTrigger>
+                    <TooltipContent>在文件管理器中打开</TooltipContent>
+                  </Tooltip>
+                )}
               </div>
             </>
           )}
