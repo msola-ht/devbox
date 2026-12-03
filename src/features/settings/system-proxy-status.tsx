@@ -1,6 +1,17 @@
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
+
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldGroup, FieldTitle } from "@/components/ui/field";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SystemProxyInfo, SystemProxyKind, SystemRoute } from "@/mygo";
 
 import { useSystemProxy } from "./system-proxy";
@@ -54,35 +65,89 @@ function systemDisplayEntries(info: SystemProxyInfo) {
 export function SystemProxyStatus() {
   const { info, error, loading, reload } = useSystemProxy();
   const rows = info ? systemDisplayEntries(info) : [];
+  const refreshLabel = loading ? "正在刷新系统代理状态" : "刷新系统代理状态";
 
   return (
     <div className="@container flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">当前系统代理</span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={loading}
+                focusableWhenDisabled
+                aria-label={refreshLabel}
+                onClick={reload}
+              >
+                {loading ? <Spinner aria-hidden /> : <RefreshCwIcon aria-hidden />}
+              </Button>
+            }
+          />
+          <TooltipContent>{refreshLabel}</TooltipContent>
+        </Tooltip>
+      </div>
       {error && (
         <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            {error}
-            <Button type="button" size="sm" variant="outline" disabled={loading} onClick={reload}>
+          <AlertCircleIcon aria-hidden />
+          <AlertDescription>
+            {info ? `${error} 当前显示上次读取结果。` : error}
+          </AlertDescription>
+          <AlertAction>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loading}
+              focusableWhenDisabled
+              onClick={reload}
+            >
+              {loading && <Spinner data-icon="inline-start" aria-hidden />}
               重试
             </Button>
-          </AlertDescription>
+          </AlertAction>
         </Alert>
       )}
-      {rows.length > 0 ? (
-        <FieldGroup
-          className="grid grid-cols-1 @sm:grid-cols-2 @lg:grid-cols-3"
-          aria-live="polite"
+      {!info && loading ? (
+        <div
+          className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @lg:grid-cols-3"
+          role="status"
+          aria-label="正在读取系统代理状态"
+        >
+          <div className="flex flex-col gap-1.5">
+            <Skeleton className="h-4 w-12" />
+            <Skeleton className="h-5 w-32" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Skeleton className="h-4 w-12" />
+            <Skeleton className="h-5 w-32" />
+          </div>
+        </div>
+      ) : rows.length > 0 ? (
+        <ItemGroup
+          className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @lg:grid-cols-3"
+          aria-label="系统代理状态"
           aria-busy={loading}
         >
           {rows.map(({ name, address }) => (
-            <Field key={name} className="min-w-0">
-              <FieldTitle>{name}</FieldTitle>
-              <FieldDescription className="wrap-anywhere">{address}</FieldDescription>
-            </Field>
+            <Item key={name} className="min-w-0 p-0" role="listitem">
+              <ItemContent className="min-w-0">
+                <ItemDescription>{name}</ItemDescription>
+                <ItemTitle className="line-clamp-none">
+                  <code className="wrap-anywhere font-normal">{address}</code>
+                </ItemTitle>
+              </ItemContent>
+            </Item>
           ))}
-        </FieldGroup>
+        </ItemGroup>
       ) : (
         !error && (
-          <FieldDescription role="status">{info ? "未设置" : "读取中…"}</FieldDescription>
+          <p className="text-sm text-muted-foreground" role="status">
+            当前未启用系统代理设置
+          </p>
         )
       )}
     </div>

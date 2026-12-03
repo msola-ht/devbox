@@ -118,6 +118,19 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     setMode(nextMode);
   }, []);
 
+  const removeInvalidDirectory = useCallback((invalidPath: string) => {
+    setRecentDirectories((current) => {
+      const next = current.filter((item) => item !== invalidPath);
+      setStoredValue(recentStorageKey, JSON.stringify(next));
+      return next;
+    });
+    setDirectory((current) => {
+      if (current !== invalidPath) return current;
+      setStoredValue(directoryStorageKey, "");
+      return "";
+    });
+  }, []);
+
   // Verify restored project directory on startup so deleted folders fall back cleanly.
   useEffect(() => {
     if (!isMyGo()) return;
@@ -129,14 +142,15 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       .with({ signal })(stored)
       .catch(() => {
         if (signal.aborted) return;
+        removeInvalidDirectory(stored);
         persistMode("global");
         toast.add({
           title: "已切回全局环境",
-          description: "上次使用的工作区目录已不可用。",
+          description: "上次使用的工作区目录已不可用，已从最近目录移除。",
           type: "warning",
         });
       });
-  }, [directoryRequest.start, persistMode]);
+  }, [directoryRequest.start, persistMode, removeInvalidDirectory]);
 
   const switchToGlobal = useCallback(() => {
     generationRef.current += 1;
@@ -200,9 +214,13 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         return true;
       } catch (err) {
         if (!signal.aborted) {
+          removeInvalidDirectory(target);
+          if (mode === "project" && target === directory) {
+            persistMode("global");
+          }
           toast.add({
             title: "切换工作区失败",
-            description: getErrorMessage(err, "所选工作区目录不可用，请重新选择。"),
+            description: getErrorMessage(err, "所选工作区目录不可用，已从最近目录移除。"),
             type: "error",
           });
         }
@@ -211,7 +229,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         if (!signal.aborted) setOperation(null);
       }
     },
-    [busy, directory, directoryRequest.start, persistDirectory, persistMode, selectDirectory],
+    [busy, directory, directoryRequest.start, mode, persistDirectory, persistMode, removeInvalidDirectory, selectDirectory],
   );
 
   const openDirectory = useCallback(async (): Promise<boolean> => {

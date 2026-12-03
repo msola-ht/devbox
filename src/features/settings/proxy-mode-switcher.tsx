@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 import { proxyModes, useProxyConfig } from "./proxy-config";
@@ -32,16 +33,20 @@ function SystemProxyAddress() {
 
   let label: string;
   if (info?.https.status === "proxy") {
-    label = `HTTPS 示例：${info.https.address}`;
+    label = `HTTPS：${info.https.address}`;
   } else if (info?.http.status === "proxy") {
-    label = `HTTP 示例：${info.http.address}`;
+    label = `HTTP：${info.http.address}`;
   } else if (configured) {
-    const route = hasRouteError ? "示例路由解析失败" : "示例直连";
+    const route = hasRouteError ? "无法判断路由" : "当前直连";
     label = `${route} · 系统已配置：${configured.address}`;
   } else if (hasRouteError) {
-    label = "示例路由解析失败";
+    label = "无法判断当前连接方式";
   } else if (info) {
-    label = hasAutoConfig ? "已开启自动配置，示例直连" : "示例请求直连";
+    label = hasAutoConfig
+      ? "已开启自动配置，当前直连"
+      : info.settingsAvailable && info.settings.length === 0
+        ? "未启用系统代理，当前直连"
+        : "当前直连";
   } else {
     label = error ? "地址不可用" : "读取中…";
   }
@@ -95,6 +100,7 @@ export function ProxyModeSwitcher() {
   function changeMode(value: string) {
     const option = proxyModes.find((item) => item.value === value);
     if (saved && !writeAction && option && option.value !== saved.mode) {
+      if (isMobile) setOpenMobile(false);
       void write(
         { ...saved, mode: option.value },
         {
@@ -105,49 +111,51 @@ export function ProxyModeSwitcher() {
     }
   }
 
+  const hideTooltip = menuOpen || isMobile || (!collapsed && saved?.mode !== "manual");
+
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <DropdownMenuTrigger
-        aria-busy={busy}
-        aria-label={currentMode ? `切换代理模式，当前为${label}` : label}
-        render={
-          <SidebarMenuButton
-            size="lg"
-            tooltip={{ children: tooltip, hidden: menuOpen || !collapsed }}
-          />
-        }
-      >
-        <span
-          className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-lg border border-sidebar-border",
-            isError
-              ? "bg-destructive/10 text-destructive"
-              : "bg-sidebar text-sidebar-foreground",
-          )}
+      <Tooltip>
+        <DropdownMenuTrigger
+          aria-busy={busy}
+          aria-label={currentMode ? `切换代理模式，当前为${label}` : label}
+          render={<TooltipTrigger render={<SidebarMenuButton size="lg" />} />}
         >
-          {busy ? (
-            <Spinner aria-hidden />
-          ) : isError ? (
-            <AlertCircleIcon aria-hidden />
-          ) : saved?.mode === "direct" ? (
-            <UnplugIcon aria-hidden />
-          ) : (
-            <NetworkIcon aria-hidden />
-          )}
-        </span>
-        <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-          <span className="truncate font-medium">{label}</span>
-          <span className="truncate text-xs text-muted-foreground">{subtitle}</span>
-        </div>
-        <ChevronsUpDownIcon
-          className="ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden"
-          aria-hidden
-        />
-      </DropdownMenuTrigger>
+          <span
+            className={cn(
+              "flex size-8 shrink-0 items-center justify-center rounded-lg border border-sidebar-border",
+              isError
+                ? "bg-destructive/10 text-destructive"
+                : "bg-sidebar text-sidebar-foreground",
+            )}
+          >
+            {busy ? (
+              <Spinner aria-hidden />
+            ) : isError ? (
+              <AlertCircleIcon aria-hidden />
+            ) : saved?.mode === "direct" ? (
+              <UnplugIcon aria-hidden />
+            ) : (
+              <NetworkIcon aria-hidden />
+            )}
+          </span>
+          <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+            <span className="truncate font-medium">{label}</span>
+            <span className="truncate text-xs text-muted-foreground">{subtitle}</span>
+          </div>
+          <ChevronsUpDownIcon
+            className="ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden"
+            aria-hidden
+          />
+        </DropdownMenuTrigger>
+        <TooltipContent side="right" hidden={hideTooltip} className="wrap-anywhere">
+          {tooltip}
+        </TooltipContent>
+      </Tooltip>
       <DropdownMenuContent
         side={collapsed ? "right" : "top"}
         align={collapsed ? "end" : "start"}
-        className="w-56 max-w-(--available-width)"
+        className="w-64 max-w-(--available-width)"
       >
         {config.status === "ready" ? (
           <DropdownMenuRadioGroup value={config.saved.mode} onValueChange={changeMode} disabled={writeAction !== null}>

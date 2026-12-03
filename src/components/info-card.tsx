@@ -1,6 +1,6 @@
-import { RefreshCwIcon } from "lucide-react";
+import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,6 +10,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import {
   Item,
   ItemContent,
@@ -87,19 +94,29 @@ export function InfoCard({
       <CardContent className="@container flex flex-col gap-4">
         {failed && (
           <Alert variant="destructive">
-            <AlertDescription className="flex flex-wrap items-center gap-2">
+            <AlertCircleIcon aria-hidden />
+            <AlertDescription>
               {hasData ? failedWithDataMessage : failedEmptyMessage}
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onRefresh}>
+            </AlertDescription>
+            <AlertAction>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={onRefresh}
+              >
+                {busy && <Spinner data-icon="inline-start" aria-hidden />}
                 重试
               </Button>
-            </AlertDescription>
+            </AlertAction>
           </Alert>
         )}
-        {(hasData || loading) && (
+        {hasData || loading ? (
           <ItemGroup
             className={cn("grid", gridClassName)}
             aria-label={loading ? `正在读取${title}` : title}
-            aria-live="polite"
             aria-busy={busy}
           >
             {items.map(({ label, value, mono }) => (
@@ -109,19 +126,36 @@ export function InfoCard({
                   {loading ? (
                     <Skeleton className="h-5 w-24" />
                   ) : mono && value ? (
-                    <ItemTitle title={value}>
+                    <ItemTitle className="line-clamp-none">
                       <code className="wrap-anywhere font-normal">{value}</code>
                     </ItemTitle>
+                  ) : value ? (
+                    <ItemTitle className="line-clamp-none wrap-anywhere">
+                      {value}
+                    </ItemTitle>
                   ) : (
-                    <ItemTitle title={value || undefined}>
-                      {value || "暂不可用"}
+                    <ItemTitle className="line-clamp-none font-normal text-muted-foreground">
+                      暂不可用
                     </ItemTitle>
                   )}
                 </ItemContent>
               </Item>
             ))}
           </ItemGroup>
-        )}
+        ) : !failed ? (
+          <Empty className="border py-6">
+            <EmptyHeader>
+              <EmptyTitle>暂无{title}</EmptyTitle>
+              <EmptyDescription>点击下方按钮重新读取当前环境数据。</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button type="button" size="sm" variant="outline" onClick={onRefresh}>
+                <RefreshCwIcon data-icon="inline-start" aria-hidden />
+                {refreshLabel}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : null}
       </CardContent>
     </Card>
   );

@@ -1,8 +1,8 @@
-import { RefreshCwIcon } from "lucide-react";
+import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
 import { isMyGo, type CallOptions, type Cancellable } from "mygo-runtime";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,7 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Item, ItemContent, ItemTitle } from "@/components/ui/item";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
@@ -117,12 +117,14 @@ export function ToolCard({
   }, [id, detecting, onDetectingChange]);
 
   const statusTone = available
-    ? "bg-emerald-500"
+    ? "bg-status-success"
     : requestFailed || allFailed || summary?.status === "project_unavailable"
       ? "bg-destructive"
-      : summary?.status === "not_found"
-        ? "bg-muted-foreground/40"
-        : null;
+      : summary?.status === "unverified" || summary?.status === "execution_blocked"
+        ? "bg-status-warning"
+        : summary?.status === "not_found"
+          ? "bg-muted-foreground/40"
+          : null;
 
   return (
     <Card>
@@ -198,34 +200,37 @@ export function ToolCard({
       </CardHeader>
       <CardContent
         className="flex flex-col gap-2"
-        aria-live="polite"
         aria-busy={detecting}
       >
         {requestFailed && (
           <Alert variant="destructive">
-            <AlertDescription className="flex flex-wrap items-center gap-2">
+            <AlertCircleIcon aria-hidden />
+            <AlertDescription>
               {summary
                 ? "刷新失败，当前显示上次检测结果。"
                 : "暂时无法读取检测结果。"}
+            </AlertDescription>
+            <AlertAction>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 disabled={detecting}
+                focusableWhenDisabled
                 onClick={() => void refresh()}
               >
+                {detecting && <Spinner data-icon="inline-start" aria-hidden />}
                 重试
               </Button>
-            </AlertDescription>
+            </AlertAction>
           </Alert>
         )}
         {summary && <ToolResult result={summary} compact />}
         {detecting && !summary && (
-          <Item className="p-0">
-            <ItemContent>
-              <ItemTitle>检测中…</ItemTitle>
-            </ItemContent>
-          </Item>
+          <div role="status" className="flex items-center">
+            <Skeleton className="h-4 w-3/4" />
+            <span className="sr-only">正在检测 {name}…</span>
+          </div>
         )}
       </CardContent>
       {!scopedProject && available && summary?.path && (

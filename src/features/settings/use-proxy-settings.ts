@@ -34,8 +34,41 @@ function draftFrom(settings: Settings, keepCustom = false): ProxyDraft {
 }
 
 function settingsFrom(draft: ProxyDraft): Settings {
-  const address = draft.choice === "custom" ? draft.customAddress : draft.choice;
+  const address = draft.choice === "custom" ? draft.customAddress.trim() : draft.choice;
   return { mode: draft.mode, manual: { address } };
+}
+
+export function validateCustomAddress(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return "请输入代理地址。";
+  if (trimmed.includes("://")) return "只需填写主机和端口，无需协议前缀（如 127.0.0.1:7890）。";
+  if (trimmed.includes("@")) return "暂不支持包含认证信息的代理地址。";
+  if (/\s/.test(trimmed)) return "代理地址不能包含空格。";
+
+  let host = "";
+  let portText = "";
+  if (trimmed.startsWith("[")) {
+    const end = trimmed.indexOf("]:");
+    if (end <= 1) return "IPv6 地址格式应为 [主机]:端口（如 [::1]:7890）。";
+    host = trimmed.slice(1, end);
+    portText = trimmed.slice(end + 2);
+  } else {
+    const colon = trimmed.lastIndexOf(":");
+    if (colon <= 0 || trimmed.indexOf(":") !== colon) {
+      return "请按 主机:端口 格式填写（如 127.0.0.1:7890）。";
+    }
+    host = trimmed.slice(0, colon);
+    portText = trimmed.slice(colon + 1);
+  }
+
+  if (!host || !/^\d+$/.test(portText)) {
+    return "请按 主机:端口 格式填写（如 127.0.0.1:7890）。";
+  }
+  const port = Number(portText);
+  if (port < 1 || port > 65535) {
+    return "端口范围应为 1–65535。";
+  }
+  return null;
 }
 
 function isDraftDirty(draft: ProxyDraft, saved: Settings): boolean {
@@ -59,6 +92,7 @@ function rebaseDraft(draft: ProxyDraft, previous: Settings, saved: Settings): Pr
 export function useProxySettings() {
   const { config, writeAction, load, write } = useProxyConfig();
   const [edit, setEdit] = useState<{ saved: Settings; draft: ProxyDraft } | null>(null);
+  const [customTouched, setCustomTouched] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<{ saved: Settings; result: CheckResult } | null>(null);
   const checkingFor = useRef<Settings | null>(null);
@@ -73,6 +107,12 @@ export function useProxySettings() {
   }
 
   const dirty = saved && draft ? isDraftDirty(draft, saved) : false;
+  const isCustomManual = draft !== null && draft.mode === "manual" && draft.choice === "custom";
+  const rawCustomAddressError =
+    draft !== null && draft.mode === "manual" && draft.choice === "custom"
+      ? validateCustomAddress(draft.customAddress)
+      : null;
+  const customAddressError = customTouched ? rawCustomAddressError : null;
 
   const cancelCheck = useCallback(() => {
     if (!checkingFor.current) return;
@@ -89,17 +129,31 @@ export function useProxySettings() {
   function change(changes: Partial<ProxyDraft>) {
     if (!saved || !draft) return;
     setChecked(null);
+    if (changes.mode !== undefined || changes.choice !== undefined) {
+      setCustomTouched(false);
+    }
     setEdit({ saved, draft: { ...draft, ...changes } });
+  }
+
+  function touchCustomAddress() {
+    if (isCustomManual) setCustomTouched(true);
   }
 
   function discard() {
     if (!saved || busyRef.current || writeAction) return;
     setEdit(null);
     setChecked(null);
+    setCustomTouched(false);
   }
 
   async function writeSettings(next: ProxyDraft | null) {
     if (busyRef.current || writeAction) return;
+    if (next && next.mode === "manual" && next.choice === "custom") {
+      if (validateCustomAddress(next.customAddress)) {
+        setCustomTouched(true);
+        return;
+      }
+    }
     busyRef.current = true;
     try {
       const result = await write(next ? settingsFrom(next) : null);
@@ -107,6 +161,7 @@ export function useProxySettings() {
         const keepCustom = next?.mode === "manual" && next.choice === "custom";
         setEdit({ saved: result, draft: draftFrom(result, keepCustom) });
         setChecked(null);
+        setCustomTouched(false);
       }
     } finally {
       busyRef.current = false;
@@ -115,6 +170,10 @@ export function useProxySettings() {
 
   async function check() {
     if (!saved || !draft || busyRef.current || writeAction) return;
+    if (isCustomManual && rawCustomAddressError) {
+      setCustomTouched(true);
+      return;
+    }
     const target = settingsFrom(draft);
     const signal = start();
     checkingFor.current = saved;
@@ -147,9 +206,11 @@ export function useProxySettings() {
     writeAction,
     checking,
     dirty,
+    customAddressError,
     checkResult: checked?.saved === saved ? checked.result : null,
     load,
     change,
+    touchCustomAddress,
     discard,
     check,
     cancelCheck,

@@ -3,12 +3,13 @@ import {
   ChevronDownIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  InfoIcon,
   Settings2Icon,
 } from "lucide-react";
 import { useState } from "react";
 
 import { TruncatedPath } from "@/components/truncated-path";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,12 +23,15 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
 import {
@@ -145,10 +149,8 @@ function ManagedToolInstallDialog({
     selectedChannel && managedChannels.includes(selectedChannel) ? selectedChannel : undefined;
   const channel =
     (active ? taskChannel : undefined) ?? userChannel ?? taskChannel ?? managedChannels[0]!;
-  const extraChannels = [
-    ...managedChannels.filter((item) => item !== channel),
-    ...guideChannels,
-  ];
+  const extraManagedChannels = managedChannels.filter((item) => item !== channel);
+  const extraChannelsCount = extraManagedChannels.length + guideChannels.length;
   const busy = active || operation !== null;
 
   const policy = deriveInstallPolicy({
@@ -174,13 +176,14 @@ function ManagedToolInstallDialog({
   const isNewInstall = policy.canInstall && !replacesExisting;
   const showInstallTrigger = isNewInstall && !policy.canUpdate && !policy.canUninstall;
 
-  // Keep the trigger visible while the dialog is open or whenever an action/status exists.
+  // Keep the trigger visible while the dialog is open or whenever an action/status/log exists.
   const hasTrigger =
     open ||
     policy.canStart ||
     busy ||
     failed ||
     readFailed ||
+    Boolean(task?.output) ||
     Boolean(project && task) ||
     policy.showHelpWithoutAction ||
     Boolean(policy.prerequisiteHint);
@@ -229,19 +232,40 @@ function ManagedToolInstallDialog({
       operation === "uninstall" ||
       (active && task?.action === "uninstall"));
   const showInstallOrCancelButton = busy || canTriggerPrimary;
-  const showChannelPicker = !busy && isNewInstall && extraChannels.length > 0;
+  const showFooter = showUninstallButton || showUpdateButton || showInstallOrCancelButton;
+  const showChannelPicker = !busy && isNewInstall && extraChannelsCount > 0;
   const channelPickerLabel = `选择 ${name} 其他安装渠道`;
+  const prerequisiteOnly =
+    Boolean(policy.prerequisiteHint) &&
+    !busy &&
+    !failed &&
+    !readFailed &&
+    !showFooter &&
+    !task?.output;
 
   const triggerTooltip = busy
     ? `查看 ${name} 操作进度`
-    : failed || readFailed
-      ? `查看 ${name} 失败详情`
-      : showInstallTrigger
-        ? `安装 ${name}`
-        : `管理 ${name}`;
+    : failed
+      ? `${name} 操作失败，点击查看详情`
+      : readFailed
+        ? `无法读取 ${name} 任务状态，点击重试`
+        : prerequisiteOnly
+          ? `${name}：${policy.prerequisiteHint}`
+          : showInstallTrigger
+            ? `安装 ${name}`
+            : `管理 ${name}`;
 
   const dialogTitle =
     isNewInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
+
+  const uninstallBusy =
+    operation === "uninstall" || (active && task?.action === "uninstall");
+  const updateBusy =
+    operation === "update" || (active && task?.action === "update");
+  const primaryBusy =
+    operation === "canceling" ||
+    task?.status === "canceling" ||
+    (busy && !canCancel);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -264,6 +288,8 @@ function ManagedToolInstallDialog({
             <Spinner aria-hidden />
           ) : failed || readFailed ? (
             <AlertCircleIcon className="text-destructive" aria-hidden />
+          ) : prerequisiteOnly ? (
+            <InfoIcon className="text-muted-foreground" aria-hidden />
           ) : showInstallTrigger ? (
             <DownloadIcon aria-hidden />
           ) : (
@@ -272,7 +298,14 @@ function ManagedToolInstallDialog({
         </DialogTrigger>
         <TooltipContent>{triggerTooltip}</TooltipContent>
       </Tooltip>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className={cn(
+          "max-h-[calc(100dvh-2rem)] grid-cols-1 sm:max-w-lg",
+          showFooter
+            ? "grid-rows-[auto_minmax(0,1fr)_auto]"
+            : "grid-rows-[auto_minmax(0,1fr)]",
+        )}
+      >
         <DialogHeader className="pr-8">
           <DialogTitle>{dialogTitle}</DialogTitle>
           <DialogDescription>
@@ -288,7 +321,7 @@ function ManagedToolInstallDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
           {project && (
             <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               <span className="shrink-0">目标目录</span>
@@ -315,44 +348,68 @@ function ManagedToolInstallDialog({
             </div>
           )}
           {policy.prerequisiteHint && !busy && !task && !readFailed && (
-            <p className="text-xs text-muted-foreground">{policy.prerequisiteHint}</p>
+            <Alert>
+              <InfoIcon aria-hidden />
+              <AlertDescription>{policy.prerequisiteHint}</AlertDescription>
+            </Alert>
           )}
           {failed && (
             <Alert variant="destructive">
+              <AlertCircleIcon aria-hidden />
               <AlertDescription className="select-text wrap-anywhere">{taskMessage}</AlertDescription>
             </Alert>
           )}
           {canRetryDetection && !busy && (
-            <Alert variant="destructive">
-              <AlertDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
+            <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
+              <AlertCircleIcon aria-hidden />
+              <AlertDescription className="wrap-anywhere">
                 {requestFailed ? "无法读取当前检测结果。" : scopedDetectionIssue?.message}
+              </AlertDescription>
+              <AlertAction>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   disabled={!ready || rechecking}
+                  focusableWhenDisabled
                   onClick={() => void refresh()}
                 >
+                  {(!ready || rechecking) && <Spinner data-icon="inline-start" aria-hidden />}
                   重新检测
                 </Button>
-              </AlertDescription>
+              </AlertAction>
             </Alert>
           )}
           {readFailed && (
-            <Alert variant="destructive">
-              <AlertDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
+            <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
+              <AlertCircleIcon aria-hidden />
+              <AlertDescription className="wrap-anywhere">
                 {active
                   ? "无法读取安装任务状态，正在重试。"
                   : "无法读取安装任务状态，请重试。"}
+              </AlertDescription>
+              <AlertAction>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   disabled={operation !== null}
+                  focusableWhenDisabled
                   onClick={reread}
                 >
+                  {operation !== null && <Spinner data-icon="inline-start" aria-hidden />}
                   立即重试
                 </Button>
+              </AlertAction>
+            </Alert>
+          )}
+          {confirmingUninstall && showUninstallButton && !busy && (
+            <Alert variant="destructive">
+              <AlertCircleIcon aria-hidden />
+              <AlertDescription>
+                {project
+                  ? `将从当前工作区目录移除 ${name}，不会影响本机全局安装。`
+                  : `确认卸载 ${name} 吗？`}
               </AlertDescription>
             </Alert>
           )}
@@ -377,13 +434,24 @@ function ManagedToolInstallDialog({
                   render={<a href={policy.help.href} target="_blank" rel="noreferrer" />}
                 >
                   {policy.help.label}
+                  <ExternalLinkIcon data-icon="inline-end" aria-hidden />
                 </Button>
               </div>
             )}
         </div>
 
-        {(showUninstallButton || showUpdateButton || showInstallOrCancelButton) && (
+        {showFooter && (
           <DialogFooter>
+            {confirmingUninstall && showUninstallButton && !busy && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setConfirmingUninstall(false)}
+              >
+                取消
+              </Button>
+            )}
             {showUninstallButton && (
               <Button
                 type="button"
@@ -400,6 +468,7 @@ function ManagedToolInstallDialog({
                   void startUninstall(channel);
                 }}
               >
+                {uninstallBusy && <Spinner data-icon="inline-start" aria-hidden />}
                 {confirmingUninstall ? "确认卸载" : policy.uninstallLabel}
               </Button>
             )}
@@ -415,6 +484,7 @@ function ManagedToolInstallDialog({
                   void startUpdate(channel);
                 }}
               >
+                {updateBusy && <Spinner data-icon="inline-start" aria-hidden />}
                 {policy.updateLabel}
               </Button>
             )}
@@ -432,10 +502,12 @@ function ManagedToolInstallDialog({
                   }
                   disabled={actionDisabled}
                   focusableWhenDisabled
-                  onClick={() =>
-                    void (canCancel && task ? cancel(task.id) : startInstall(channel, replacesExisting))
-                  }
+                  onClick={() => {
+                    setConfirmingUninstall(false);
+                    void (canCancel && task ? cancel(task.id) : startInstall(channel, replacesExisting));
+                  }}
                 >
+                  {primaryBusy && <Spinner data-icon="inline-start" aria-hidden />}
                   {actionLabel}
                 </Button>
                 {showChannelPicker && (
@@ -462,33 +534,44 @@ function ManagedToolInstallDialog({
                       <TooltipContent>{channelPickerLabel}</TooltipContent>
                     </Tooltip>
                     <DropdownMenuContent align="end" className="w-auto min-w-44">
-                      {extraChannels.map((item) => {
-                        const info = getChannelDescriptor(item);
-                        if (info.kind === "guide") {
-                          return (
+                      {extraManagedChannels.length > 0 && (
+                        <DropdownMenuGroup>
+                          {extraManagedChannels.map((item) => (
                             <DropdownMenuItem
                               key={item}
-                              render={
-                                <a href={info.help.href} target="_blank" rel="noreferrer" />
-                              }
+                              onClick={() => {
+                                setConfirmingUninstall(false);
+                                setSelectedChannel(item);
+                                void startInstall(item);
+                              }}
                             >
-                              <ExternalLinkIcon aria-hidden />
-                              {info.help.label}
+                              {getChannelInstallLabel(tool, item, name)}
                             </DropdownMenuItem>
-                          );
-                        }
-                        return (
-                          <DropdownMenuItem
-                            key={item}
-                            onClick={() => {
-                              setSelectedChannel(item);
-                              void startInstall(item);
-                            }}
-                          >
-                            {getChannelInstallLabel(tool, item, name)}
-                          </DropdownMenuItem>
-                        );
-                      })}
+                          ))}
+                        </DropdownMenuGroup>
+                      )}
+                      {extraManagedChannels.length > 0 && guideChannels.length > 0 && (
+                        <DropdownMenuSeparator />
+                      )}
+                      {guideChannels.length > 0 && (
+                        <DropdownMenuGroup>
+                          {guideChannels.map((item) => {
+                            const info = getChannelDescriptor(item);
+                            if (info.kind !== "guide") return null;
+                            return (
+                              <DropdownMenuItem
+                                key={item}
+                                render={
+                                  <a href={info.help.href} target="_blank" rel="noreferrer" />
+                                }
+                              >
+                                <ExternalLinkIcon aria-hidden />
+                                {info.help.label}
+                              </DropdownMenuItem>
+                            );
+                          })}
+                        </DropdownMenuGroup>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}

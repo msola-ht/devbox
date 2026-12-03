@@ -1,6 +1,7 @@
 import { CheckIcon, CopyIcon, TerminalIcon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { CardFooter } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCopyText } from "@/hooks/use-copy-text";
@@ -13,8 +14,16 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
 
   if (!status) return null;
 
+  const actionLabel = saving
+    ? status.managed
+      ? "正在移除…"
+      : "正在写入…"
+    : status.managed
+      ? "移除配置"
+      : "写入配置";
+
   return (
-    <div className="flex min-w-0 flex-col gap-2 border-t px-4 pt-3">
+    <CardFooter className="min-w-0 flex-col items-stretch gap-2">
       <p className="text-xs text-muted-foreground wrap-anywhere">
         {status.managed
           ? status.inProcessPath
@@ -33,21 +42,21 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
                 disabled={saving}
                 focusableWhenDisabled
                 onClick={() => void toggleProfilePath()}
-              >
-                {saving ? (
-                  <Spinner data-icon="inline-start" aria-hidden />
-                ) : status.managed ? (
-                  <Trash2Icon data-icon="inline-start" aria-hidden />
-                ) : (
-                  <TerminalIcon data-icon="inline-start" aria-hidden />
-                )}
-                {status.managed ? `从 ${status.profilePath} 移除` : `写入 ${status.profilePath}`}
-              </Button>
+              />
             }
-          />
+          >
+            {saving ? (
+              <Spinner data-icon="inline-start" aria-hidden />
+            ) : status.managed ? (
+              <Trash2Icon data-icon="inline-start" aria-hidden />
+            ) : (
+              <TerminalIcon data-icon="inline-start" aria-hidden />
+            )}
+            {actionLabel}
+          </TooltipTrigger>
           <TooltipContent className="max-w-sm wrap-anywhere">
             {status.managed ? (
-              <span>移除 Devbox 标记块中的 PATH 条目</span>
+              <span>从 {status.profilePath} 移除 Devbox 标记块中的 PATH 条目</span>
             ) : (
               <div className="flex flex-col gap-1">
                 <span>将以 Devbox 标记块追加到 {status.profilePath}：</span>
@@ -70,6 +79,6 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
           {copied ? "已复制" : "复制命令"}
         </Button>
       </div>
-    </div>
+    </CardFooter>
   );
 }

@@ -16,12 +16,12 @@
 - [item.tsx](item.tsx)：条目与条目分组。
 - [label.tsx](label.tsx)：表单标签。
 - [navigation-menu.tsx](navigation-menu.tsx)：导航菜单。
-- [progress.tsx](progress.tsx) 展示任务的完成进度。
+- [progress.tsx](progress.tsx)：展示任务的完成进度。
 - [separator.tsx](separator.tsx)：分隔线。
 - [sheet.tsx](sheet.tsx)：侧边浮层。
 - [sidebar.tsx](sidebar.tsx)：侧栏、状态上下文与移动端适配。
 - [skeleton.tsx](skeleton.tsx)：加载占位。
-- [spinner.tsx](spinner.tsx) 指示进行中的操作。
+- [spinner.tsx](spinner.tsx)：指示进行中的操作。
 - [table.tsx](table.tsx)：表格结构。
 - [toast.tsx](toast.tsx)：浮动提示。
 - [toggle.tsx](toggle.tsx)：切换按钮。

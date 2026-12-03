@@ -1,0 +1,110 @@
+# 前端 UI 组件规范化与用户体验审查交接文档
+
+> 审查日期：2026-12-03
+> 审查范围：`src/` 全量前端页面、业务组件、通用组件与 `src/components/ui/`
+> 审查基准：`AGENTS.md` UI 规范、`components.json`（`base-nova` / Base UI / Tailwind v4 / lucide）及桌面端交互体验
+> 当前状态：**已完成修复与独立复审**（高/中优先级及顺手低优先级项均已落地，复审发现的 4 项边界/布局问题与 2 项细节已一并修复，并通过 `bun run build:web` 验证；`avatar.tsx`、`navigation-menu.tsx`、`table.tsx` 三个未用基础组件按规则保留待确认）
+
+## 总体结论
+
+现有前端基础较为规范：未出现 `space-y-*`、手动 `dark:` 覆盖、Base UI `asChild` 混用等常见违规，大部分按钮图标也正确使用了 `data-icon`。当前待改进项主要集中在：
+
+1. 异常与边界状态下的用户体验（加载占位、弹窗高度溢出、二次确认、错误反馈）
+2. 部分 shadcn/ui 组件组合不够标准（`AlertAction`、`CardFooter`、`Field` 无效态、`DropdownMenuGroup`、`Spinner`）
+3. 文案通俗化、无障碍中文一致性及少量未使用的 UI 组件清理
+
+---
+
+## 一、高优先级（优先修复）
+
+### 1. 开发工具页：工作区模式下加载/失败时主体空白且顶部计数误导
+- **涉及文件**：`src/features/devtools/dev-tools-page.tsx`（L96, L126, L185-190, L209-213, L281-291）
+- **现状问题**：
+  - 工作区模式（`isProjectScope === true`）下，安装选项加载中或请求失败时（`optionsResolved === false`），下方工具卡片均不渲染，主体完全空白。
+  - 此时 `ToolCard` 未挂载，`detectingAny` 为 `false`，顶部仍显示“已就绪 0 / N 项工具”，误导用户以为检测已完成且全未安装。
+- **修改建议**：
+  - 加载中时顶部提示“正在读取工作区工具信息…”，主体用 `Skeleton` 渲染卡片占位。
+  - 读取失败且 `!optionsResolved` 时，使用已安装的 `Empty` 组件说明无法加载并提供重试入口（或降级展示工具检测卡片、仅禁用安装入口）。
+
+### 2. 开发工具安装弹窗：内容较多时缺少最大高度与内部滚动
+- **涉及文件**：`src/features/devtools/tool-install-action.tsx`（L275-291, L385-498）
+- **现状问题**：
+  - 未像 `src/features/devtools/tool-results.tsx:64` 那样限制弹窗高度与滚动。安装失败自动展开日志并叠加错误 `Alert`、进度条、帮助链接时，在较矮窗口下头部标题或底部 `DialogFooter` 会被裁切出视口。
+- **修改建议**：
+  - 给 `DialogContent` 增加 `max-h-[calc(100dvh-2rem)]` 及 grid 行布局，让中间内容容器 `min-h-0 overflow-y-auto`，固定头部和底部操作按钮。
+
+### 3. 设置页：自定义代理地址缺少前置校验与 `Field` 无效态语义
+- **涉及文件**：
+  - `src/features/settings/proxy-settings-card.tsx`（L109-122, L151-158）
+  - `src/features/settings/use-proxy-settings.ts`（L28-45, L101-114）
+- **现状问题**：
+  - 切换到“自定义”时地址为空，但“保存设置”和“测试当前配置”可直接点击；失败仅靠 Toast 提示，输入框无错误态反馈。
+  - `<Field>` 与 `<Input>` 未绑定 `data-invalid`、`aria-invalid`、`aria-describedby` 与 `<FieldError>`。
+- **修改建议**：
+  - 增加非空及基本 `host:port` 格式校验，在失焦或提交/测试时提示，按 shadcn 规范补齐 `Field` 无效态与 `<FieldError>`。
+
+---
+
+## 二、中优先级（规范化与体验打磨）
+
+### A. shadcn/ui 组件规范
+
+| # | 涉及文件与行号 | 问题 | 建议 |
+| --- | --- | --- | --- |
+| 1 | `src/components/info-card.tsx`（L88-98）<br>`src/features/settings/system-proxy-status.tsx`（L58-89） | 错误 `Alert` 未用内置 `AlertAction` 和错误图标；系统代理只读信息误用表单 `FieldGroup`/`Field`，且缺加载骨架和手动刷新入口。 | 错误重试按钮统一放入 `AlertAction` 并配图标；系统代理只读展示改用 `ItemGroup`/`Item`，补 `Skeleton` 与轻量手动刷新按钮。 |
+| 2 | `src/features/devtools/tool-path-action.tsx`（L17, L29-46） | 在 `Card` 内手写 `border-t px-4 pt-3` 而未用 `CardFooter`；按钮文案拼接长 `profilePath` 易撑破窄卡片，且保存态未切文案。 | 改用 `CardFooter`；按钮文案简化为“写入配置 / 移除配置”（上方和 Tooltip 已有完整路径），保存中显示“正在写入… / 正在移除…”。 |
+| 3 | `src/features/devtools/tool-card.tsx`（L119-136） | 状态圆点硬编码 `bg-emerald-500`；`unverified` 与 `execution_blocked` 两种异常态没有状态指示点。 | 在 `src/style.css` 定义语义状态色 token（成功/警告），为异常态补充警示圆点。 |
+| 4 | `src/features/devtools/tool-install-action.tsx`（L464-492） | `DropdownMenuItem` 未包裹在 `DropdownMenuGroup` 中；点击其他渠道会立刻发起安装，且托管渠道与外部说明之间无分割线。 | 补上 `DropdownMenuGroup` 与 `DropdownMenuSeparator`；明确文案为“立即通过 XX 安装”或改为仅切换渠道、由主按钮确认安装。 |
+| 5 | `src/features/devtools/tool-card.tsx`（L210-229）<br>`src/features/devtools/tool-install-action.tsx`（L388-440）<br>`src/features/devtools/dev-tools-page.tsx`（L268-277） | 卡片初次检测用 `Item` 显示“检测中…”而非 `Skeleton`；多处异步执行中/重试按钮缺少 `<Spinner data-icon="inline-start" />`。 | 初次检测占位改用 `Skeleton`；异步操作按钮统一组合 `Spinner` + `disabled` + `focusableWhenDisabled`。 |
+
+### B. 用户体验与可访问性
+
+| # | 涉及文件与行号 | 问题 | 建议 |
+| --- | --- | --- | --- |
+| 6 | `src/features/settings/proxy-mode-switcher.tsx`（L33-48, L95-118） | 文案包含“示例路由解析失败”“示例请求直连”等内部探测术语；移动端切换代理后不关闭侧栏抽屉；`DropdownMenuTrigger` + `Tooltip` 嵌套写法与 `scope-switcher.tsx` 不一致。 | 改为面向用户的表述（如“未检测到生效代理（直连）”“系统代理规则解析失败”）；移动端切换后关闭抽屉；统一采用 `scope-switcher.tsx` 的 Trigger 组合方式。 |
+| 7 | `src/features/devtools/tool-install-action.tsx`（L387-405） | 卸载二次确认仅原地把按钮文字改为“确认卸载”，样式不变且无取消按钮和影响范围说明，易误双击。 | 进入确认态时展示简短范围提示（如“仅移除当前工作区目录，不影响全局安装”）并提供“取消”按钮。 |
+| 8 | `src/features/devtools/tool-install-output.tsx`（L26-93） | 日志区最大仅 `max-h-36`（约 7–8 行）；上滚后缺“回到底部”按钮；失败后收起再展开不会滚底；无下载进度的长安装默认折叠。 | 高度调至 `max-h-56` 并加 `font-mono`；上滚脱离底部时提供“回到底部”按钮；失败重展开时自动滚底。 |
+| 9 | `src/components/info-card.tsx`（L105-122）<br>`src/features/devtools/tool-results.tsx`（L156-171）<br>`src/components/truncated-path.tsx`（L18-39） | `InfoCard` 的 `ItemTitle` 默认单行截断与换行 `<code>` 冲突，空值“暂不可用”无弱化色且用原生 `title`；详情弹窗 `ItemDescription` 默认两行截断长报错；`TruncatedPath` 短路径也会 0 延迟弹 Tooltip 且全量加 `tabIndex={0}`。 | 详情弹窗 `ItemDescription` 加 `line-clamp-none`；`InfoCard` 空值用 `text-muted-foreground font-normal`；`TruncatedPath` 仅在实际溢出截断时启用 Tooltip 与 `tabIndex={0}`。 |
+| 10 | `src/components/ui/toast.tsx`（L36） | 根节点设置了 `select-none`，报错时用户无法选中复制错误信息。 | 移除根节点 `select-none`。 |
+| 11 | `src/features/devtools/tool-install-action.tsx`（L178-271） | 前置依赖提示（如 `npm` 依赖 `node`）藏在无操作按钮的“管理”弹窗里；后台安装失败时卡片主体提示偏弱；安装成功关闭弹窗后无法回看日志。 | 前置依赖直接在卡片或 Tooltip 提示；失败态加强卡片/Tooltip 提示；同会话内保留查看最近一次安装日志的入口。 |
+| 12 | `src/features/shell/app-shell.tsx`（L38）<br>`src/components/ui/sidebar.tsx`（L192-193, L268, L280, L283）<br>`src/components/ui/sheet.tsx`（L75）<br>`src/components/ui/spinner.tsx`（L6）<br>`src/components/ui/breadcrumb.tsx`（L10, L111） | 页头 `SidebarTrigger` 缺少中文 Tooltip 与 `⌘B` 快捷键提示；上述基础组件的可访问名称仍为英文（`Toggle Sidebar`、`Close`、`Loading`、`breadcrumb`）。 | 为 `SidebarTrigger` 添加中文 Tooltip，并将基础组件无障碍文案统一中文化。 |
+| 13 | `src/features/workspace/environment-scope.tsx`（L122-139）<br>`src/features/workspace/scope-switcher.tsx`（L165-195） | 启动校验失败的工作区目录仍置顶残留，且最近目录中的失效路径无法移除。 | 失效路径移出置顶，并为最近目录提供移除入口。 |
+| 14 | `src/features/settings/proxy-settings-card.tsx`（L174-185）<br>`src/features/shell/app-shell.tsx`（L36-47）<br>`src/features/navigation/page-breadcrumb.tsx`（L13-28） | 代理设置测试/保存期间隐藏“放弃修改”和未保存提示导致操作栏跳动；窄屏下页头面包屑未做单行防换行保护。 | 保持“放弃修改”显示并 `disabled={busy}`；面包屑容器加 `min-w-0`、`flex-nowrap` 与 `truncate`。 |
+
+---
+
+## 三、低优先级与清理项
+
+- **未使用的 UI 组件（引用数为 0）**：
+  - `src/components/ui/avatar.tsx`
+  - `src/components/ui/empty.tsx`（建议在高优先级 #1 及 `InfoCard` 空态中启用）
+  - `src/components/ui/navigation-menu.tsx`
+  - `src/components/ui/table.tsx`
+- **页头图标尺寸统一**：`src/features/theme/theme-toggle.tsx:31`（`size="icon"`）与左侧 `SidebarTrigger`（`size="icon-sm"`）统一尺寸。
+- **代理卡片小细节**：`src/features/settings/proxy-settings-card.tsx`（L70-107, L187-201）的两个 `ToggleGroup` 显式传 `disabled={busy}`，测试成功提示改用 `<Alert role="status">`。
+- **其他细节**：
+  - `src/features/devtools/tool-install-action.tsx:372-380` 外部帮助链接补 `ExternalLinkIcon`；
+  - `src/features/devtools/tool-results.tsx:54-80` 补 `DialogDescription`、条目分隔线及“当前使用”标识；
+  - `src/components/ui/` 中 6 个文件顶部多余的 `"use client"`（`components.json` 中 `rsc: false`）可按需清理；
+  - `src/components/ui/index.md` L19、L24 补齐中文冒号格式；
+  - `src/features/runtime-env/environment-card.tsx` 路径字段可按需增加一键复制。
+
+---
+
+## 四、需与后端智能体确认的边界项
+
+本次审查绝大多数为**纯前端改动**，以下 2 项若涉及调整，建议与后端智能体核对契约：
+
+1. **系统信息零值约定**：`src/features/system/formatters.ts` 目前将 `0` 格式化为 `"0 B"`。需确认后端 `SystemService` 在内存或磁盘采集失败时返回 `0` 还是省略字段，以决定前端是否将 `<= 0` 回退为“暂不可用”。
+2. **系统代理状态文案与字段语义**：`src/features/settings/proxy-mode-switcher.tsx` 目前依赖 `ProxyService` 返回的探测结果字段来拼接文案。若仅改前端展示文案无需后端改动；若需要更细粒度的状态原因（例如区分“未开启”与“规则解析失败”），需先与后端对齐字段契约后再 `bun run generate`。
+
+---
+
+## 五、修改后的验证方式
+
+按 `AGENTS.md` 要求，改动后使用静态检查与构建验证（不主动启动浏览器）：
+
+```bash
+bun run typecheck   # 或 tsc --noEmit（以 package.json 实际脚本为准）
+bun run build
+```

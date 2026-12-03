@@ -1,4 +1,4 @@
-import { CheckCircle2Icon } from "lucide-react";
+import { AlertCircleIcon, CheckCircle2Icon } from "lucide-react";
 import { useId } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FieldSet,
@@ -25,8 +26,10 @@ export function ProxySettingsCard() {
   const modeLabelId = useId();
   const addressLabelId = useId();
   const customAddressId = useId();
+  const customAddressDescId = useId();
+  const customAddressErrorId = useId();
   const state = useProxySettings();
-  const { writeAction, checking, dirty, settings, saved, draft, checkResult } = state;
+  const { writeAction, checking, dirty, customAddressError, settings, saved, draft, checkResult } = state;
   const busy = writeAction !== null || checking;
   const savedModeLabel = saved ? getProxyModeLabel(saved.mode) : null;
 
@@ -53,11 +56,13 @@ export function ProxySettingsCard() {
           )}
           {settings.status === "failed" && (
             <Alert variant="destructive">
+              <AlertCircleIcon aria-hidden />
               <AlertDescription>{settings.error}</AlertDescription>
             </Alert>
           )}
           {settings.status === "invalid" && (
             <Alert variant="destructive">
+              <AlertCircleIcon aria-hidden />
               <AlertTitle>代理设置文件无效或版本不兼容</AlertTitle>
               <AlertDescription>恢复默认设置将替换当前代理设置文件。</AlertDescription>
             </Alert>
@@ -71,6 +76,7 @@ export function ProxySettingsCard() {
                     aria-labelledby={modeLabelId}
                     variant="outline"
                     className="flex-wrap"
+                    disabled={busy}
                     value={[draft.mode]}
                     onValueChange={([value]) => {
                       const mode = proxyModes.find((option) => option.value === value)?.value;
@@ -93,6 +99,7 @@ export function ProxySettingsCard() {
                         aria-labelledby={addressLabelId}
                         variant="outline"
                         className="flex-wrap"
+                        disabled={busy}
                         value={[draft.choice]}
                         onValueChange={([value]) => {
                           const choice = addressChoices.find((option) => option.value === value)?.value;
@@ -107,17 +114,30 @@ export function ProxySettingsCard() {
                       </ToggleGroup>
                     </Field>
                     {draft.choice === "custom" && (
-                      <Field data-disabled={busy || undefined}>
+                      <Field
+                        data-invalid={Boolean(customAddressError) || undefined}
+                        data-disabled={busy || undefined}
+                      >
                         <FieldLabel htmlFor={customAddressId}>自定义地址</FieldLabel>
                         <Input
                           id={customAddressId}
                           value={draft.customAddress}
                           placeholder="127.0.0.1:7890"
+                          aria-invalid={Boolean(customAddressError) || undefined}
+                          aria-describedby={
+                            customAddressError
+                              ? `${customAddressDescId} ${customAddressErrorId}`
+                              : customAddressDescId
+                          }
+                          onBlur={state.touchCustomAddress}
                           onChange={(event) => state.change({ customAddress: event.target.value })}
                         />
-                        <FieldDescription>
+                        <FieldDescription id={customAddressDescId}>
                           填写主机和端口（如 127.0.0.1:7890），自动识别 HTTP 与 SOCKS5，暂不支持认证信息。
                         </FieldDescription>
+                        {customAddressError && (
+                          <FieldError id={customAddressErrorId}>{customAddressError}</FieldError>
+                        )}
                       </Field>
                     )}
                   </>
@@ -171,9 +191,14 @@ export function ProxySettingsCard() {
                   {dirty ? "测试当前配置" : "检查连接"}
                 </Button>
               )}
-              {dirty && !busy && (
+              {dirty && (
                 <>
-                  <Button type="button" variant="ghost" onClick={state.discard}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={state.discard}
+                  >
                     放弃修改
                   </Button>
                   <span className="text-xs text-muted-foreground">
@@ -185,16 +210,16 @@ export function ProxySettingsCard() {
               )}
             </div>
             {checkResult?.status === "success" && (
-              <div
-                role="status"
-                className="flex items-center gap-1.5 text-sm text-muted-foreground"
-              >
-                <CheckCircle2Icon className="size-4 shrink-0 text-primary" aria-hidden />
-                <span>{dirty ? "当前草稿连接测试通过，保存后生效。" : "连接检查通过。"}</span>
-              </div>
+              <Alert role="status">
+                <CheckCircle2Icon aria-hidden />
+                <AlertDescription>
+                  {dirty ? "当前草稿连接测试通过，保存后生效。" : "连接检查通过。"}
+                </AlertDescription>
+              </Alert>
             )}
             {checkResult?.status === "error" && (
               <Alert variant="destructive">
+                <AlertCircleIcon aria-hidden />
                 <AlertTitle>连接检查失败</AlertTitle>
                 <AlertDescription className="wrap-anywhere">{checkResult.message}</AlertDescription>
               </Alert>
