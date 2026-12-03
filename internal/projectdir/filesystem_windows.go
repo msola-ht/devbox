@@ -6,6 +6,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const fileCheckFlags = 0
+
 // Native FILE_RENAME_INFORMATION layout. A zero ReplaceIfExists keeps the
 // destination entry intact. The destination name follows the header.
 type fileRenameInformation struct {

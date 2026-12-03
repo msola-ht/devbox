@@ -58,11 +58,12 @@ function ToolGroup({
           const prerequisite = getPrerequisite(tool.id);
           const toolScopedChannels = scopedChannels.get(tool.id);
           const useScoped = Boolean(activeProject && toolScopedChannels && toolScopedChannels.length > 0);
+          const scopedProject = useScoped ? activeProject : "";
           return (
             <ToolCard
-              key={tool.id}
+              key={`${tool.id}\0${scopedProject}`}
               {...tool}
-              scopedProject={useScoped ? activeProject : ""}
+              scopedProject={scopedProject}
               channels={useScoped ? toolScopedChannels! : (channels.get(tool.id) ?? emptyChannels)}
               onInstallSettled={onInstallSettled}
               prerequisiteMissing={

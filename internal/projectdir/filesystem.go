@@ -5,6 +5,12 @@ import (
 	"path/filepath"
 )
 
+// OpenFileForCheck opens an entry for identity and content checks. On Unix an
+// entry replaced by a FIFO must not block open while waiting for a writer.
+func OpenFileForCheck(root *os.Root, name string) (*os.File, error) {
+	return root.OpenFile(name, os.O_RDONLY|fileCheckFlags, 0)
+}
+
 // RenameNoReplace moves a direct child between opened directories. An occupied
 // destination is an error.
 func RenameNoReplace(from *os.Root, oldName string, to *os.Root, newName string) error {

@@ -2,12 +2,14 @@ package devtools
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
-	"time"
 
 	"devbox/internal/projectdir"
 )
+
+const scopedUVExecutionBlockedMessage = "安装已通过校验，所在文件系统禁止执行。请选择允许运行程序的目录。"
 
 // DetectUV returns cached or newly detected uv executables.
 func (s *Service) DetectUV(ctx context.Context, refresh bool) ([]ToolDetection, error) {
@@ -22,52 +24,46 @@ func (s *Service) DetectUV(ctx context.Context, refresh bool) ([]ToolDetection, 
 	})
 }
 
-func (s *Service) detectScopedUV(ctx context.Context, homeDir string) ([]ToolDetection, error) {
-	root, err := projectdir.Open(homeDir)
-	if err != nil {
-		return []ToolDetection{{
-			Status:  statusProjectUnavailable,
-			Message: err.Error(),
-		}}, ctx.Err()
-	}
-	defer root.Close()
-	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func detectScopedUVAtRoot(ctx context.Context, root *os.Root) (ToolDetection, error) {
+	probeCtx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
 	defer cancel()
-	state, err := readScopedUV(probeCtx, root)
-	if canceled := ctx.Err(); canceled != nil {
-		return nil, canceled
+	result := inspectScopedUV(probeCtx, root)
+	return result, probeCtx.Err()
+}
+
+func inspectScopedUV(ctx context.Context, root *os.Root) ToolDetection {
+	state, err := readScopedUV(ctx, root)
+	if locationErr := projectdir.CheckLocationContext(ctx, root); locationErr != nil {
+		return ToolDetection{Status: statusProjectUnavailable, Message: locationErr.Error()}
 	}
 	if err != nil {
-		return []ToolDetection{{Status: statusFailed, Message: err.Error()}}, nil
-	}
-	if err := projectdir.CheckLocation(root); err != nil {
-		return []ToolDetection{{Status: statusProjectUnavailable, Message: err.Error()}}, nil
+		return ToolDetection{Status: statusFailed, Message: err.Error()}
 	}
 	if !state.hasFiles() {
-		return []ToolDetection{{
+		return ToolDetection{
 			Status:  statusNotFound,
 			Message: "当前指定目录未安装 uv。",
-		}}, nil
+		}
 	}
 	names := scopedUVNames()
-	path := filepath.Join(homeDir, scopedUVBin, names[0])
+	path := filepath.Join(root.Name(), scopedUVBin, names[0])
 	if state.version == "" {
 		if state.files[0] == nil {
-			path = filepath.Join(homeDir, scopedUVBin, names[1])
+			path = filepath.Join(root.Name(), scopedUVBin, names[1])
 		}
-		return []ToolDetection{{
+		return ToolDetection{
 			Status:  statusUnverified,
 			Path:    path,
 			Message: "已有 uv 或 uvx 入口，来源待确认。可在管理中用官方版本替换。",
-		}}, nil
+		}
 	}
 	if state.executionBlocked {
-		return []ToolDetection{{
+		return ToolDetection{
 			Status:  statusExecutionBlocked,
 			Path:    path,
 			Version: state.version,
-			Message: "安装已通过校验，所在文件系统禁止执行。请选择允许运行程序的目录。",
-		}}, ctx.Err()
+			Message: scopedUVExecutionBlockedMessage,
+		}
 	}
-	return []ToolDetection{{Status: statusAvailable, Path: path, Version: state.version}}, ctx.Err()
+	return ToolDetection{Status: statusAvailable, Path: path, Version: state.version}
 }

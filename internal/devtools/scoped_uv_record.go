@@ -74,9 +74,12 @@ func sameScopedUVFile(a, b fs.FileInfo) bool {
 		a.Mode() == b.Mode() && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
-func scopedUVFiles(root *os.Root) (scopedUVState, error) {
+func scopedUVFiles(ctx context.Context, root *os.Root) (scopedUVState, error) {
 	var state scopedUVState
 	for _, dir := range []string{".local", scopedUVBin} {
+		if err := ctx.Err(); err != nil {
+			return state, err
+		}
 		info, err := root.Lstat(dir)
 		if errors.Is(err, fs.ErrNotExist) {
 			return state, nil
@@ -93,6 +96,9 @@ func scopedUVFiles(root *os.Root) (scopedUVState, error) {
 	}
 	names := scopedUVNames()
 	for index, name := range names {
+		if err := ctx.Err(); err != nil {
+			return state, err
+		}
 		info, err := root.Lstat(filepath.Join(scopedUVBin, name))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -109,47 +115,67 @@ func scopedUVFiles(root *os.Root) (scopedUVState, error) {
 }
 
 func readScopedUV(ctx context.Context, root *os.Root) (scopedUVState, error) {
-	state, err := scopedUVFiles(root)
+	state, err := scopedUVFiles(ctx, root)
 	if err != nil {
 		return state, err
 	}
+	if err := verifyScopedUVRecord(ctx, root, &state); err != nil {
+		return state, err
+	}
+	current, err := scopedUVFiles(ctx, root)
+	if err == nil && (!state.sameFiles(current) || !sameScopedUVDir(state.bin, current.bin)) {
+		err = errors.New("校验期间 uv 入口已变化，请重新检测。")
+	}
+	return state, err
+}
+
+func verifyScopedUVRecord(ctx context.Context, root *os.Root, state *scopedUVState) error {
 	if state.files[0] == nil || state.files[1] == nil {
-		return state, nil
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	data, found, err := configfile.Read(scopedUVRecordName(root))
 	if err != nil {
-		return state, err
+		return err
 	}
 	var record scopedUVRecord
 	if !found || json.Unmarshal(data, &record) != nil || record.Version == "" ||
 		record.OS != runtime.GOOS || record.Arch != runtime.GOARCH {
-		return state, nil
+		return nil
 	}
 	names := scopedUVNames()
 	for index, info := range state.files {
 		if info.Size() <= 0 || info.Size() > maxUVBinarySize ||
 			(runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
-			return state, nil
+			return nil
 		}
 		digest, blocked, err := scopedUVDigest(ctx, root, filepath.Join(scopedUVBin, names[index]), info)
 		if err != nil {
-			return state, err
+			return err
 		}
 		if digest != record.Digests[index] {
-			return state, nil
+			return nil
 		}
 		state.executionBlocked = state.executionBlocked || blocked
 	}
 	state.version = record.Version
-	return state, nil
+	return nil
 }
 
 func scopedUVDigest(ctx context.Context, root *os.Root, path string, expected fs.FileInfo) (string, bool, error) {
-	file, err := root.Open(path)
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	file, err := projectdir.OpenFileForCheck(root, path)
 	if err != nil {
 		return "", false, err
 	}
 	defer file.Close()
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
 	info, err := file.Stat()
 	if err != nil {
 		return "", false, err
@@ -158,20 +184,8 @@ func scopedUVDigest(ctx context.Context, root *os.Root, path string, expected fs
 		return "", false, fmt.Errorf("校验期间 %s 已变化", path)
 	}
 	hash := sha256.New()
-	reader := io.LimitReader(file, maxUVBinarySize+1)
-	buffer := make([]byte, 64<<10)
-	for {
-		if err := ctx.Err(); err != nil {
-			return "", false, err
-		}
-		n, err := reader.Read(buffer)
-		_, _ = hash.Write(buffer[:n])
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", false, err
-		}
+	if _, err := copyUVFile(ctx, hash, io.LimitReader(file, maxUVBinarySize+1)); err != nil {
+		return "", false, err
 	}
 	current, err := root.Lstat(path)
 	if err != nil {

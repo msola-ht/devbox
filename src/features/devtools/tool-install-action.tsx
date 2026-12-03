@@ -47,6 +47,7 @@ interface ToolInstallActionProps {
   ready: boolean;
   requestFailed: boolean;
   reload: () => Promise<void>;
+  refresh: () => Promise<boolean>;
   prerequisiteMissing: boolean;
 }
 
@@ -109,7 +110,9 @@ function ManagedToolInstallDialog({
   name,
   results,
   ready,
+  requestFailed,
   reload,
+  refresh,
   prerequisiteMissing,
 }: ToolInstallActionProps & {
   managedChannels: readonly InstallChannel[];
@@ -126,7 +129,7 @@ function ManagedToolInstallDialog({
     startUpdate,
     startUninstall,
     cancel,
-  } = useToolInstall(tool, name, reload, project);
+  } = useToolInstall(tool, name, reload, project, results[0]?.projectRevision ?? 0);
   const [open, setOpen] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
   const [confirmingUninstall, setConfirmingUninstall] = useState(false);
@@ -163,6 +166,10 @@ function ManagedToolInstallDialog({
     (task?.status === "failed" || task?.status === "not_detected" || missingInstaller);
 
   const availableSummary = results.find(({ status }) => status === "available");
+  const scopedDetectionIssue = project
+    ? results.find(({ status }) => status === "failed" || status === "project_unavailable")
+    : undefined;
+  const canRetryDetection = Boolean(project && (requestFailed || scopedDetectionIssue));
   const replacesExisting = Boolean(project) && results.some(({ status }) => status === "unverified");
   const isNewInstall = policy.canInstall && !replacesExisting;
   const showInstallTrigger = isNewInstall && !policy.canUpdate && !policy.canUninstall;
@@ -174,6 +181,7 @@ function ManagedToolInstallDialog({
     busy ||
     failed ||
     readFailed ||
+    Boolean(project && task) ||
     policy.showHelpWithoutAction ||
     Boolean(policy.prerequisiteHint);
 
@@ -207,7 +215,9 @@ function ManagedToolInstallDialog({
           : canTriggerPrimary
             ? policy.installLabel
             : "操作已结束";
-  const startDisabled = busy || !ready || rechecking || task === undefined || readFailed;
+  const startDisabled =
+    busy || !ready || rechecking || task === undefined || readFailed ||
+    Boolean(project && (requestFailed || !results[0]?.projectRevision));
   const actionDisabled = !canCancel && (!canTriggerPrimary || startDisabled);
 
   const showUpdateButton =
@@ -309,7 +319,23 @@ function ManagedToolInstallDialog({
           )}
           {failed && (
             <Alert variant="destructive">
-              <AlertDescription className="wrap-anywhere">{taskMessage}</AlertDescription>
+              <AlertDescription className="select-text wrap-anywhere">{taskMessage}</AlertDescription>
+            </Alert>
+          )}
+          {canRetryDetection && !busy && (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
+                {requestFailed ? "无法读取当前检测结果。" : scopedDetectionIssue?.message}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!ready || rechecking}
+                  onClick={() => void refresh()}
+                >
+                  重新检测
+                </Button>
+              </AlertDescription>
             </Alert>
           )}
           {readFailed && (

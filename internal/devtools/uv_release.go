@@ -161,6 +161,9 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 }
 
 func extractUVRelease(ctx context.Context, archive, bin string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if strings.HasSuffix(archive, ".zip") {
 		return extractUVZip(ctx, archive, bin)
 	}
@@ -207,7 +210,7 @@ func extractUVTarGz(ctx context.Context, archive, bin string) error {
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.Copy(output, io.LimitReader(reader, maxUVBinarySize+1))
+		_, copyErr := copyUVFile(ctx, output, io.LimitReader(reader, maxUVBinarySize+1))
 		if err := errors.Join(copyErr, output.Close()); err != nil {
 			return err
 		}
@@ -251,7 +254,7 @@ func extractUVZip(ctx context.Context, archive, bin string) error {
 			_ = src.Close()
 			return err
 		}
-		written, copyErr := io.Copy(dst, io.LimitReader(src, maxUVBinarySize+1))
+		written, copyErr := copyUVFile(ctx, dst, io.LimitReader(src, maxUVBinarySize+1))
 		closeErr := errors.Join(dst.Close(), src.Close())
 		if copyErr != nil || closeErr != nil {
 			return errors.Join(copyErr, closeErr)
@@ -265,4 +268,24 @@ func extractUVZip(ctx context.Context, archive, bin string) error {
 		}
 	}
 	return errors.New("uv 发行包缺少 uv 或 uvx")
+}
+
+func copyUVFile(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {
+	return io.CopyBuffer(dst, uvFileReader{ctx: ctx, Reader: src}, make([]byte, 64<<10))
+}
+
+type uvFileReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r uvFileReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.Reader.Read(p)
+	if canceled := r.ctx.Err(); canceled != nil {
+		return 0, canceled
+	}
+	return n, err
 }

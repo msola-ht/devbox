@@ -3,9 +3,7 @@ package devtools
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 )
@@ -72,6 +70,7 @@ type toolInstallJob struct {
 	task          ToolInstallTask
 	cancel        context.CancelFunc
 	done          chan struct{}
+	commitDone    chan struct{}
 	output        installOutput
 	cancelClosed  bool
 	cancelMessage string
@@ -89,16 +88,27 @@ func NewService(proxy ProxyRuntime) (*Service, func()) {
 		nativeJobs:       make(map[*toolInstallJob]struct{}),
 	}}
 	return service, func() {
+		i := &service.installation
+		i.mu.Lock()
+		i.quitting = true
 		cancel()
-		service.installation.mu.Lock()
-		jobs := slices.Collect(maps.Values(service.installation.latest))
-		native := maps.Clone(service.installation.nativeJobs)
-		service.installation.mu.Unlock()
-		for _, job := range jobs {
-			// A forced end-session can bypass the normal window close guard.
-			if _, isNative := native[job]; !isNative {
-				<-job.done
+		var pending []<-chan struct{}
+		for target, job := range i.latest {
+			// Scoped preparation can be blocked in a filesystem call. Once canceled,
+			// it cannot cross the commit boundary, so quit may leave temporary files.
+			// A forced end-session can also bypass the native installer guard.
+			if _, native := i.nativeJobs[job]; native {
+				continue
 			}
+			if target.project == "" {
+				pending = append(pending, job.done)
+			} else if job.cancelClosed {
+				pending = append(pending, job.commitDone)
+			}
+		}
+		i.mu.Unlock()
+		for _, done := range pending {
+			<-done
 		}
 	}
 }
@@ -161,6 +171,9 @@ func (install *toolInstallation) start(ctx context.Context, target installTarget
 	taskCtx, cancel := context.WithCancel(install.ctx)
 	task := ToolInstallTask{ID: id, Action: action, Channel: channel, Status: installRunning, Message: initialMessage}
 	job := &toolInstallJob{task: task, cancel: cancel, done: make(chan struct{}), cancelMessage: cancelMessage}
+	if target.project != "" {
+		job.commitDone = make(chan struct{})
+	}
 	install.latest[target] = job
 	go install.run(taskCtx, job, work)
 	return job.snapshot(), nil
@@ -187,6 +200,9 @@ func (install *toolInstallation) cancel(target installTarget, id int) *ToolInsta
 	if job.task.ID == id && job.cancelable() {
 		job.task.Status = installCanceling
 		job.task.Message = "正在取消操作…"
+		if target.project != "" {
+			job.task.Message = "正在取消操作，等待当前文件操作结束…"
+		}
 		job.task.DownloadPercent = nil
 		job.cancel()
 	}
@@ -240,7 +256,7 @@ func (i *toolInstallation) releaseInstaller(key string) {
 func (i *toolInstallation) closeCancellation(ctx context.Context, job *toolInstallJob, message string) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || i.quitting {
 		return false
 	}
 	job.cancelClosed = true

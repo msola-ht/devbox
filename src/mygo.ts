@@ -99,6 +99,7 @@ export interface ToolDetection {
   version: string;
   source: ToolSource;
   message: string;
+  projectRevision?: number;
 }
 
 /** ToolInstallAction identifies the operation performed by an installation task. */
@@ -216,7 +217,7 @@ export const DevToolsService = {
    * StartScopedToolAction starts an install, update, or uninstall task for a tool
    * in either global scope (project == "") or a scoped directory.
    */
-  startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction) => [tool, channel, project, action]),
+  startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction, number], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction, projectRevision: number) => [tool, channel, project, action, projectRevision]),
 } as const;
 
 /** Service exposes scoped directory selection, validation, and file manager hooks to MyGo. */

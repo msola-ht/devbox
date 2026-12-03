@@ -4,6 +4,7 @@ package readcache
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -11,8 +12,21 @@ import (
 type Cache[T any] struct {
 	init   sync.Once
 	slot   chan struct{}
+	latest atomic.Pointer[entry[T]]
+}
+
+type entry[T any] struct {
 	value  T
 	readAt time.Time
+}
+
+// Peek returns the last published value without waiting for a read in progress.
+func (c *Cache[T]) Peek() (T, bool) {
+	if latest := c.latest.Load(); latest != nil {
+		return latest.value, true
+	}
+	var zero T
+	return zero, false
 }
 
 // Read reuses the cached value unless refresh is requested or maxAge has passed.
@@ -30,14 +44,16 @@ func (c *Cache[T]) Read(ctx context.Context, refresh bool, maxAge time.Duration,
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
-	if !refresh && !c.readAt.IsZero() && (maxAge == 0 || time.Since(c.readAt) < maxAge) {
-		return c.value, nil
+	if latest := c.latest.Load(); !refresh && latest != nil && (maxAge == 0 || time.Since(latest.readAt) < maxAge) {
+		return latest.value, nil
 	}
 	value, err := load(ctx)
 	if err != nil {
 		return zero, err
 	}
-	c.value = value
-	c.readAt = time.Now()
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	c.latest.Store(&entry[T]{value: value, readAt: time.Now()})
 	return value, nil
 }

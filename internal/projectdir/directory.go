@@ -1,6 +1,7 @@
 package projectdir
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,14 @@ import (
 
 // Open opens a confirmed, canonical workspace directory.
 func Open(project string) (*os.Root, error) {
+	return OpenContext(context.Background(), project)
+}
+
+// OpenContext checks for cancellation between filesystem operations.
+func OpenContext(ctx context.Context, project string) (*os.Root, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if !filepath.IsAbs(project) {
 		return nil, errors.New("请选择指定目录。")
 	}
@@ -15,22 +24,32 @@ func Open(project string) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := CheckLocation(root); err != nil {
+	if err := CheckLocationContext(ctx, root); err != nil {
 		_ = root.Close()
 		return nil, err
 	}
 	return root, nil
 }
 
-// CheckLocation verifies that the selected path still names the opened directory.
-func CheckLocation(root *os.Root) error {
+// CheckLocationContext verifies that the selected path still names the opened
+// directory, checking for cancellation between filesystem operations.
+func CheckLocationContext(ctx context.Context, root *os.Root) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	path := root.Name()
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	current, err := os.Lstat(path)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	opened, err := root.Stat(".")
@@ -40,5 +59,5 @@ func CheckLocation(root *os.Root) error {
 	if resolved != path || !os.SameFile(current, opened) {
 		return errors.New("目录路径已变化，请重新选择目录。")
 	}
-	return nil
+	return ctx.Err()
 }

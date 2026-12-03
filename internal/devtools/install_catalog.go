@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-
-	"devbox/internal/projectdir"
 )
 
 // InstallTool is the fixed identifier of a tool Devbox can install.
@@ -74,7 +72,7 @@ type installRecipe struct {
 	name         string
 	bin          string
 	detect       func(*Service, context.Context, bool) ([]ToolDetection, error)
-	detectScoped func(*Service, context.Context, string) ([]ToolDetection, error)
+	detectScoped func(context.Context, *os.Root) ToolDetection
 	specs        []installSpec
 	scopedSpecs  []installSpec
 }
@@ -125,7 +123,7 @@ var installRecipes = map[InstallTool]installRecipe{
 		name:         "uv",
 		bin:          "uv",
 		detect:       (*Service).DetectUV,
-		detectScoped: (*Service).detectScopedUV,
+		detectScoped: inspectScopedUV,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "uv"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "astral-sh.uv"},
@@ -326,9 +324,7 @@ func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, projec
 		return nil, errors.New("未知的工具类型。")
 	}
 	if project != "" && recipe.detectScoped != nil {
-		return s.scopedCacheFor(installTarget{tool: tool, project: project}).Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
-			return recipe.detectScoped(s, ctx, project)
-		})
+		return s.detectInDirectory(ctx, installTarget{tool: tool, project: project}, refresh, recipe.detectScoped)
 	}
 	return recipe.detect(s, ctx, refresh)
 }
@@ -341,6 +337,7 @@ func (s *Service) StartScopedToolAction(
 	channel InstallChannel,
 	project string,
 	action ToolInstallAction,
+	projectRevision int,
 ) (ToolInstallTask, error) {
 	recipe, ok := installRecipes[tool]
 	if !ok {
@@ -356,17 +353,7 @@ func (s *Service) StartScopedToolAction(
 	}
 
 	var specs []installSpec
-	var projectInfo fs.FileInfo
 	if project != "" {
-		root, err := projectdir.Open(project)
-		if err != nil {
-			return ToolInstallTask{}, err
-		}
-		projectInfo, err = root.Stat(".")
-		_ = root.Close()
-		if err != nil {
-			return ToolInstallTask{}, err
-		}
 		specs = recipe.matchingScopedSpecs(detectHostPlatform())
 	} else {
 		specs = recipe.matchingSpecs(detectHostPlatform())
@@ -394,6 +381,9 @@ func (s *Service) StartScopedToolAction(
 
 	initialMessage := fmt.Sprintf("正在检查 %s 安装位置…", recipe.name)
 	cancelMessage := engine.cancelMessage(recipe)
+	if project != "" {
+		cancelMessage = fmt.Sprintf("已取消 %s 安装。", recipe.name)
+	}
 	switch action {
 	case updateAction:
 		initialMessage = fmt.Sprintf("正在检查 %s 更新…", recipe.name)
@@ -406,7 +396,18 @@ func (s *Service) StartScopedToolAction(
 		cancelMessage = fmt.Sprintf("已取消 %s 替换。", recipe.name)
 	}
 
-	return s.installation.start(ctx, installTarget{tool: tool, project: project}, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+	target := installTarget{tool: tool, project: project}
+	var projectInfo fs.FileInfo
+	if project != "" {
+		projectInfo = s.scopedDirectory(target, projectRevision)
+		if projectInfo == nil {
+			return ToolInstallTask{}, errors.New("指定目录的检测结果已更新，请重新检测后再操作。")
+		}
+	}
+	return s.installation.start(ctx, target, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+		if project != "" {
+			defer s.invalidateScopedDetection(target)
+		}
 		return engine.run(ctx, installContext{
 			service:     s,
 			tool:        tool,

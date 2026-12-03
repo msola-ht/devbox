@@ -2,6 +2,8 @@ package projectdir
 
 import "golang.org/x/sys/unix"
 
+const fileCheckFlags = unix.O_NONBLOCK
+
 func renameNoReplace(from uintptr, oldName string, to uintptr, newName string) error {
 	return unix.Renameat2(int(from), oldName, int(to), newName, unix.RENAME_NOREPLACE)
 }

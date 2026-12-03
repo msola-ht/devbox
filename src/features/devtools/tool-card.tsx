@@ -77,9 +77,9 @@ export function ToolCard({
   const shortVersion = version.replace(/\s+\([^()]*\)$/, "");
   const available = summary?.status === "available";
   const reloadAfterInstall = useCallback(async () => {
-    onInstallSettled(id);
-    await reload();
-  }, [id, onInstallSettled, reload]);
+    if (!scopedProject) onInstallSettled(id);
+    await reload(Boolean(scopedProject));
+  }, [id, onInstallSettled, reload, scopedProject]);
 
   const lastRecheckRef = useRef(recheckRevision);
   const lastRefreshAllRef = useRef(refreshAllRevision);
@@ -156,7 +156,6 @@ export function ToolCard({
             )}
             {channels.length > 0 && (
               <ToolInstallAction
-                key={`${id}:${scopedProject}`}
                 tool={id}
                 project={scopedProject}
                 channels={channels}
@@ -166,6 +165,7 @@ export function ToolCard({
                 ready={!detecting}
                 requestFailed={requestFailed}
                 reload={reloadAfterInstall}
+                refresh={refresh}
               />
             )}
             <Tooltip>

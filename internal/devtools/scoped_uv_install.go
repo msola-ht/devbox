@@ -17,18 +17,8 @@ import (
 )
 
 func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
-	s, job := ic.service, ic.job
-	install := &s.installation
-	root, err := projectdir.Open(ic.project)
-	if err != nil {
-		return installFailed, err.Error()
-	}
-	defer root.Close()
-	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(ic.projectInfo, opened) {
-		return installFailed, "指定目录已变化，请重新选择目录。"
-	}
-
+	job := ic.job
+	install := &ic.service.installation
 	bin := filepath.Join(ic.project, scopedUVBin)
 	lockKey := "user_bin:" + bin
 	if !install.claimInstaller(lockKey) {
@@ -36,6 +26,19 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 	}
 	defer install.releaseInstaller(lockKey)
 
+	root, err := projectdir.OpenContext(ctx, ic.project)
+	if err != nil {
+		return installFailed, fmt.Sprintf("无法打开指定目录，请检查路径或重新选择目录（%v）。", err)
+	}
+	defer root.Close()
+	opened, err := root.Stat(".")
+	if err != nil {
+		return installFailed, err.Error()
+	}
+	if !os.SameFile(ic.projectInfo, opened) {
+		return installFailed, "指定目录已变化，请检查路径后重新选择操作。"
+	}
+	fmt.Fprintf(&job.output, "正在检查指定目录 %s 中的 uv 和 uvx。\n", root.Name())
 	original, err := readScopedUV(ctx, root)
 	if err != nil {
 		return installFailed, err.Error()
@@ -43,6 +46,12 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 	switch ic.action {
 	case installAction:
 		if original.version != "" {
+			if err := projectdir.CheckLocationContext(ctx, root); err != nil {
+				return installFailed, err.Error()
+			}
+			if original.executionBlocked {
+				return installNotDetected, scopedUVExecutionBlockedMessage
+			}
 			return installSucceeded, fmt.Sprintf("当前目录已安装 uv %s。", original.version)
 		}
 		if original.hasFiles() {
@@ -62,6 +71,9 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 		return applyScopedUV(ctx, ic, root, original, "", nil)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return installCanceled, err.Error()
+	}
 	temp, err := os.MkdirTemp("", "devbox-uv-")
 	if err != nil {
 		return installFailed, fmt.Sprintf("无法准备 uv 下载目录（%v）。", err)
@@ -84,8 +96,11 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 		if !original.matches(current) || !sameScopedUVDir(original.bin, current.bin) {
 			return installFailed, "检查更新期间 uv 安装位置已变化，请刷新后重试。"
 		}
-		if err := projectdir.CheckLocation(root); err != nil {
+		if err := projectdir.CheckLocationContext(ctx, root); err != nil {
 			return installFailed, err.Error()
+		}
+		if current.executionBlocked {
+			return installNotDetected, scopedUVExecutionBlockedMessage
 		}
 		return installSucceeded, "当前目录中的 uv 已是最新版本。"
 	}
@@ -100,64 +115,96 @@ func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, str
 }
 
 func applyScopedUV(ctx context.Context, ic installContext, root *os.Root, original scopedUVState, extracted string, record *scopedUVRecord) (ToolInstallStatus, string) {
-	current, err := scopedUVFiles(root)
-	if err != nil {
+	if err := writeScopedUV(ctx, ic, root, original, extracted, record); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return installCanceled, "操作已取消。"
+		}
 		return installFailed, err.Error()
+	}
+	verified, verifyErr := detectScopedUVAtRoot(ctx, root)
+	if verifyErr != nil {
+		return installNotDetected, fmt.Sprintf("uv 文件操作已完成，复检失败（%v）。", verifyErr)
+	}
+	if record == nil {
+		if verified.Status == statusNotFound {
+			return installSucceeded, "已从指定目录移除 uv。"
+		}
+		return installNotDetected, fmt.Sprintf("已移除原有 uv 和 uvx，复检结果：%s", scopedUVVerificationMessage(verified))
+	}
+	if verified.Status == statusAvailable && verified.Version == record.Version {
+		return installSucceeded, fmt.Sprintf("指定目录中的 uv %s 已就绪。", verified.Version)
+	}
+	return installNotDetected, fmt.Sprintf("已写入 uv %s，复检结果：%s", record.Version, scopedUVVerificationMessage(verified))
+}
+
+func writeScopedUV(ctx context.Context, ic installContext, root *os.Root, original scopedUVState, extracted string, record *scopedUVRecord) error {
+	current, err := scopedUVFiles(ctx, root)
+	if err != nil {
+		return err
 	}
 	if !original.sameFiles(current) || !sameScopedUVDir(original.bin, current.bin) {
-		return installFailed, "uv 安装位置已变化，请刷新后重试。"
+		return errors.New("uv 安装位置已变化，请刷新后重试。")
 	}
-	if err := projectdir.CheckLocation(root); err != nil {
-		return installFailed, err.Error()
+	if err := projectdir.CheckLocationContext(ctx, root); err != nil {
+		return err
 	}
 	if current.bin == nil {
 		if err := root.MkdirAll(scopedUVBin, 0755); err != nil {
-			return installFailed, fmt.Sprintf("无法准备指定目录的工具位置（%v）。", err)
+			return fmt.Errorf("无法准备指定目录的工具位置（%w）。", err)
 		}
 	}
 
 	bin, err := root.OpenRoot(filepath.FromSlash(scopedUVBin))
 	if err != nil {
-		return installFailed, err.Error()
+		return err
 	}
 	defer bin.Close()
 	binInfo, err := bin.Stat(".")
 	if err != nil {
-		return installFailed, err.Error()
+		return err
 	}
 	if current.bin != nil && !sameScopedUVDir(binInfo, current.bin) {
-		return installFailed, "uv 工具目录已变化，请刷新后重试。"
+		return errors.New("uv 工具目录已变化，请刷新后重试。")
 	}
-	if err := projectdir.CheckLocation(bin); err != nil {
-		return installFailed, err.Error()
+	if err := projectdir.CheckLocationContext(ctx, bin); err != nil {
+		return err
 	}
 	stageName := ".devbox-uv-" + rand.Text()
 	if err := bin.Mkdir(stageName, 0700); err != nil {
-		return installFailed, fmt.Sprintf("无法准备 uv 暂存目录（%v）。", err)
+		return fmt.Errorf("无法准备 uv 暂存目录（%w）。", err)
 	}
 	stage, err := bin.OpenRoot(stageName)
 	if err != nil {
-		return installFailed, err.Error()
+		return fmt.Errorf("无法打开 uv 暂存目录 %s（%w）。", filepath.Join(bin.Name(), stageName), err)
 	}
 	stageInfo, err := stage.Stat(".")
 	if err != nil {
 		_ = stage.Close()
-		return installFailed, err.Error()
+		return fmt.Errorf("无法检查 uv 暂存目录 %s（%w）。", stage.Name(), err)
 	}
-	tx := scopedUVTransaction{root: root, bin: bin, stage: stage, stageName: stageName, stageInfo: stageInfo}
+	tx := scopedUVTransaction{
+		root: root, bin: bin, stage: stage, stageName: stageName, stageInfo: stageInfo,
+		stageFiles: make(map[string]fs.FileInfo),
+	}
 	keepStage := false
 	defer func() {
-		_ = stage.Close()
-		if !keepStage && tx.checkStage() == nil {
-			_ = bin.RemoveAll(stageName)
+		defer stage.Close()
+		if !keepStage {
+			if err := tx.cleanStage(); err != nil {
+				fmt.Fprintf(&ic.job.output, "无法清理 uv 暂存目录 %s（%v）。\n", stage.Name(), err)
+			}
 		}
 	}()
 	var staged [2]fs.FileInfo
 	if record != nil {
+		fmt.Fprintln(&ic.job.output, "正在暂存已核验发行包中的 uv 和 uvx。")
 		for index, name := range scopedUVNames() {
 			digest, info, err := stageScopedUV(ctx, stage, name, filepath.Join(extracted, name))
+			if info != nil {
+				tx.stageFiles[name] = info
+			}
 			if err != nil {
-				return installFailed, fmt.Sprintf("无法暂存 %s（%v）。", name, err)
+				return fmt.Errorf("无法暂存 %s（%w）。", name, err)
 			}
 			record.Digests[index] = digest
 			staged[index] = info
@@ -165,13 +212,13 @@ func applyScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 	}
 	current, err = readScopedUV(ctx, root)
 	if err != nil {
-		return installFailed, err.Error()
+		return err
 	}
 	if !original.matches(current) || !sameScopedUVDir(binInfo, current.bin) {
-		return installFailed, "暂存期间 uv 安装位置已变化，请刷新后重试。"
+		return errors.New("暂存期间 uv 安装位置已变化，请刷新后重试。")
 	}
-	if err := tx.checkLocation(); err != nil {
-		return installFailed, err.Error()
+	if err := tx.checkLocation(ctx); err != nil {
+		return err
 	}
 	install := &ic.service.installation
 	message := "正在写入并复检 uv…"
@@ -179,24 +226,24 @@ func applyScopedUV(ctx context.Context, ic installContext, root *os.Root, origin
 		message = "正在移除指定目录中的 uv…"
 	}
 	if !install.closeCancellation(ctx, ic.job, message) {
-		return installCanceled, "操作已取消。"
+		return context.Canceled
 	}
 
-	keepStage, err = tx.commit(original, staged, record)
-	verified, verifyErr := ic.service.DetectScopedTool(install.ctx, toolUV, ic.project, true)
+	fmt.Fprintln(&ic.job.output, message)
+	keepStage, err = tx.commit(context.WithoutCancel(ctx), original, staged, record)
+	close(ic.job.commitDone)
 	if err != nil {
-		return installFailed, fmt.Sprintf("无法完成指定目录中的 uv 操作（%v）。", err)
+		fmt.Fprintln(&ic.job.output, err)
+		return fmt.Errorf("无法完成指定目录中的 uv 操作（%w）。", err)
 	}
-	if record == nil {
-		return installSucceeded, "已从指定目录移除 uv。"
+	return nil
+}
+
+func scopedUVVerificationMessage(result ToolDetection) string {
+	if result.Status == statusAvailable {
+		return fmt.Sprintf("当前目录检测到 uv %s。", result.Version)
 	}
-	if verifyErr == nil && len(verified) > 0 && verified[0].Status == statusExecutionBlocked {
-		return installNotDetected, verified[0].Message
-	}
-	if verifyErr != nil || len(verified) == 0 || verified[0].Status != statusAvailable {
-		return installNotDetected, "uv 已写入指定目录，暂未通过安装校验。"
-	}
-	return installSucceeded, fmt.Sprintf("指定目录中的 uv %s 已就绪。", verified[0].Version)
+	return result.Message
 }
 
 func stageScopedUV(ctx context.Context, stage *os.Root, name, source string) (string, fs.FileInfo, error) {
@@ -208,32 +255,61 @@ func stageScopedUV(ctx context.Context, stage *os.Root, name, source string) (st
 		return "", nil, err
 	}
 	defer input.Close()
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
 	output, err := stage.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
 	if err != nil {
 		return "", nil, err
 	}
 	digest := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(output, digest), input)
+	_, copyErr := copyUVFile(ctx, io.MultiWriter(output, digest), input)
 	info, statErr := output.Stat()
 	if err := errors.Join(copyErr, statErr, output.Close()); err != nil {
-		return "", nil, err
+		return "", info, err
 	}
 	closed, err := stage.Lstat(name)
 	if err != nil {
-		return "", nil, err
+		return "", info, err
 	}
 	if !closed.Mode().IsRegular() || !os.SameFile(info, closed) || info.Size() != closed.Size() {
-		return "", nil, fmt.Errorf("暂存期间 %s 已变化", name)
+		return "", info, fmt.Errorf("暂存期间 %s 已变化", name)
 	}
 	return fmt.Sprintf("%x", digest.Sum(nil)), closed, nil
 }
 
 type scopedUVTransaction struct {
-	root      *os.Root
-	bin       *os.Root
-	stage     *os.Root
-	stageName string
-	stageInfo fs.FileInfo
+	root       *os.Root
+	bin        *os.Root
+	stage      *os.Root
+	stageName  string
+	stageInfo  fs.FileInfo
+	stageFiles map[string]fs.FileInfo
+}
+
+func (tx scopedUVTransaction) cleanStage() error {
+	for name, expected := range tx.stageFiles {
+		current, err := tx.stage.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !current.Mode().IsRegular() || !os.SameFile(current, expected) {
+			return fmt.Errorf("暂存文件 %s 已变化", name)
+		}
+		if err := tx.stage.Remove(name); err != nil {
+			return err
+		}
+	}
+	if err := tx.checkStage(); err != nil {
+		return err
+	}
+	if err := tx.stage.Close(); err != nil {
+		return err
+	}
+	return tx.bin.Remove(tx.stageName)
 }
 
 func (tx scopedUVTransaction) checkStage() error {
@@ -247,11 +323,11 @@ func (tx scopedUVTransaction) checkStage() error {
 	return nil
 }
 
-func (tx scopedUVTransaction) checkLocation() error {
-	if err := projectdir.CheckLocation(tx.root); err != nil {
+func (tx scopedUVTransaction) checkLocation(ctx context.Context) error {
+	if err := projectdir.CheckLocationContext(ctx, tx.root); err != nil {
 		return err
 	}
-	if err := projectdir.CheckLocation(tx.bin); err != nil {
+	if err := projectdir.CheckLocationContext(ctx, tx.bin); err != nil {
 		return err
 	}
 	return tx.checkStage()
@@ -274,7 +350,7 @@ func moveScopedUVFile(from *os.Root, name string, to *os.Root, dest string, expe
 	if err := checkScopedUVFile(from, name, expected); err != nil {
 		return nil, err
 	}
-	file, err := from.Open(name)
+	file, err := projectdir.OpenFileForCheck(from, name)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +374,7 @@ func moveScopedUVFile(from *os.Root, name string, to *os.Root, dest string, expe
 
 // Commit keeps old entries in staging until the files and app record are ready.
 // A nil record removes the verified entries using the same recovery path.
-func (tx scopedUVTransaction) commit(original scopedUVState, staged [2]fs.FileInfo, record *scopedUVRecord) (bool, error) {
+func (tx scopedUVTransaction) commit(ctx context.Context, original scopedUVState, staged [2]fs.FileInfo, record *scopedUVRecord) (bool, error) {
 	names := scopedUVNames()
 	var backedUp, published [2]fs.FileInfo
 	rollback := func(cause error) (bool, error) {
@@ -306,7 +382,10 @@ func (tx scopedUVTransaction) commit(original scopedUVState, staged [2]fs.FileIn
 		for index := len(names) - 1; index >= 0; index-- {
 			name := names[index]
 			if published[index] != nil {
-				_, err := moveScopedUVFile(tx.bin, name, tx.stage, name+".new", published[index])
+				moved, err := moveScopedUVFile(tx.bin, name, tx.stage, name+".new", published[index])
+				if moved != nil {
+					tx.stageFiles[name+".new"] = moved
+				}
 				restoreErr = errors.Join(restoreErr, err)
 			}
 			if backedUp[index] != nil {
@@ -315,18 +394,21 @@ func (tx scopedUVTransaction) commit(original scopedUVState, staged [2]fs.FileIn
 			}
 		}
 		if restoreErr != nil {
-			return true, errors.Join(cause, fmt.Errorf("恢复旧文件失败，请检查原工具目录中的 %s：%w", tx.stageName, restoreErr))
+			return true, errors.Join(cause, fmt.Errorf("自动恢复未完成。请检查保留的暂存目录 %s（目录移动后请在原工具目录的新位置查找）：%w", tx.stage.Name(), restoreErr))
 		}
 		return false, cause
 	}
 
 	for index, name := range names {
-		if err := tx.checkLocation(); err != nil {
+		if err := tx.checkLocation(ctx); err != nil {
 			return rollback(err)
 		}
 		if original.files[index] != nil {
 			var err error
 			backedUp[index], err = moveScopedUVFile(tx.bin, name, tx.stage, name+".old", original.files[index])
+			if backedUp[index] != nil {
+				tx.stageFiles[name+".old"] = backedUp[index]
+			}
 			if err != nil {
 				return rollback(err)
 			}
@@ -340,11 +422,32 @@ func (tx scopedUVTransaction) commit(original scopedUVState, staged [2]fs.FileIn
 			return rollback(fmt.Errorf("无法无覆盖地发布 %s（%w）", name, err))
 		}
 	}
-	if err := tx.checkLocation(); err != nil {
+	if err := tx.checkLocation(ctx); err != nil {
 		return rollback(err)
 	}
+	for index, name := range names {
+		if record != nil {
+			if err := checkScopedUVFile(tx.bin, name, published[index]); err != nil {
+				return rollback(err)
+			}
+		} else if _, err := tx.bin.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+			if err == nil {
+				err = fmt.Errorf("卸载期间 %s 出现了新的入口", name)
+			}
+			return rollback(err)
+		}
+	}
+	recordName := scopedUVRecordName(tx.root)
 	if record != nil {
-		if err := configfile.Write(scopedUVRecordName(tx.root), *record); err != nil {
+		if err := configfile.Write(recordName, *record); err != nil {
+			return rollback(err)
+		}
+	} else {
+		path, err := configfile.Path(recordName)
+		if err != nil {
+			return rollback(err)
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return rollback(err)
 		}
 	}

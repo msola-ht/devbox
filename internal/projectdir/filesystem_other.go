@@ -4,6 +4,8 @@ package projectdir
 
 import "errors"
 
+const fileCheckFlags = 0
+
 func renameNoReplace(uintptr, string, uintptr, string) error {
 	return errors.ErrUnsupported
 }
