@@ -37,6 +37,7 @@ export function useProjectDirectory() {
     try {
       const path = await ProjectDialog.createDefaultDirectory.with({ signal })();
       if (signal.aborted) return;
+      setStoredValue(storageKey, path);
       setDirectory(path);
       setDefaultPath(path);
       setDefaultPathError("");
@@ -125,6 +126,7 @@ export function useProjectDirectory() {
       } else {
         const path = await ProjectDialog.openDefaultDirectory.with({ signal })();
         if (signal.aborted) return;
+        setStoredValue(storageKey, path);
         setDirectory(path);
         setDefaultPath(path);
         setInitialError("");

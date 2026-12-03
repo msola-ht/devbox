@@ -31,6 +31,10 @@ type SettingsState =
 
 type Action = "saving" | "resetting" | "checking";
 
+export type CheckResult =
+  | { status: "success" }
+  | { status: "error"; message: string };
+
 // Writes belong to the application, so a returning settings page reads after them.
 let pendingWrite: Promise<Settings> | null = null;
 
@@ -60,6 +64,7 @@ function isDraftDirty(draft: ProxyDraft, saved: Settings): boolean {
 export function useProxySettings() {
   const [settings, setSettings] = useState<SettingsState>({ status: "loading" });
   const [action, setAction] = useState<Action | null>(null);
+  const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
   const cancellable = useLatestRequest();
   const mounted = useRef(true);
   const busyRef = useRef(false);
@@ -77,6 +82,7 @@ export function useProxySettings() {
     if (busyRef.current) return;
     const signal = cancellable.start();
     busyRef.current = true;
+    setCheckResult(null);
     setSettings({ status: "loading" });
     try {
       if (pendingWrite) await pendingWrite.catch(() => undefined);
@@ -106,6 +112,7 @@ export function useProxySettings() {
   }, [load]);
 
   function change(changes: Partial<ProxyDraft>) {
+    setCheckResult(null);
     setSettings((current) =>
       current.status === "ready"
         ? { ...current, draft: { ...current.draft, ...changes } }
@@ -124,6 +131,7 @@ export function useProxySettings() {
       if (mounted.current) {
         const keepCustom = next?.mode === "manual" && next.choice === "custom";
         setSettings({ status: "ready", draft: draftFrom(result, keepCustom), saved: result });
+        setCheckResult(null);
       }
       toast.add({ title: next ? "设置已保存" : "已恢复默认设置", type: "success" });
     } catch (err) {
@@ -141,14 +149,20 @@ export function useProxySettings() {
     const signal = cancellable.start();
     busyRef.current = true;
     setAction("checking");
+    setCheckResult(null);
     try {
       await ProxyService.check.with({ signal })(settingsFrom(draft));
-      if (!signal.aborted) toast.add({ title: "连接成功", type: "success" });
+      if (!signal.aborted) {
+        setCheckResult({ status: "success" });
+        toast.add({ title: "连接成功", type: "success" });
+      }
     } catch (err) {
       if (!signal.aborted) {
+        const message = getErrorMessage(err, "连接检查失败。");
+        setCheckResult({ status: "error", message });
         toast.add({
           title: "连接失败",
-          description: getErrorMessage(err, "连接检查失败。"),
+          description: message,
           type: "error",
         });
       }
@@ -171,6 +185,7 @@ export function useProxySettings() {
     settings,
     action,
     dirty,
+    checkResult,
     load,
     change,
     check,

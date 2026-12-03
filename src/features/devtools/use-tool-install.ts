@@ -4,12 +4,10 @@ import { toast } from "@/components/ui/toast";
 import { getErrorMessage } from "@/lib/utils";
 import { DevToolsService, type InstallChannel, type InstallTool, type ToolInstallTask } from "@/mygo";
 
+import { getToolUpdateStarter } from "./install-policy";
+
 // Keep a submission visible to the next card if the user navigates away during IPC.
 const submissions = new Map<InstallTool, Promise<ToolInstallTask | null>>();
-
-const updateStarters: Partial<Record<InstallTool, () => Promise<ToolInstallTask>>> = {
-  winget: () => DevToolsService.startWinGetUpdate(),
-};
 
 function isActive(task: ToolInstallTask | null | undefined) {
   return task?.status === "running" || task?.status === "canceling";
@@ -85,10 +83,30 @@ export function useToolInstall(tool: InstallTool, name: string, reload: () => Pr
     ) {
       handledTaskId.current = task.id;
       seenActiveTaskId.current = null;
+      const actionText = task.action === "update" ? "更新" : "安装";
+      if (task.status === "succeeded") {
+        toast.add({
+          title: `${name} ${actionText}完成`,
+          description: task.message,
+          type: "success",
+        });
+      } else if (task.status === "canceled") {
+        toast.add({
+          title: `已取消 ${name} ${actionText}`,
+          description: task.message,
+          type: "info",
+        });
+      } else {
+        toast.add({
+          title: `${name} ${actionText}未完成`,
+          description: task.message,
+          type: "error",
+        });
+      }
       setRechecking(true);
       void reload().finally(() => setRechecking(false));
     }
-  }, [task, reload]);
+  }, [name, task, reload]);
 
   const reread = useCallback(() => {
     polling.current?.abort();
@@ -148,7 +166,7 @@ export function useToolInstall(tool: InstallTool, name: string, reload: () => Pr
     [name, runSubmission, tool],
   );
 
-  const updateStarter = updateStarters[tool];
+  const updateStarter = getToolUpdateStarter(tool);
   const startUpdate = useCallback(() => {
     if (!updateStarter) return Promise.resolve();
     return runSubmission("update", updateStarter, `无法启动 ${name} 更新`);

@@ -1,3 +1,4 @@
+import { TruncatedPath } from "@/components/truncated-path";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -112,18 +113,7 @@ export function ToolResult({
     title = result.message;
   }
   const role = compact ? undefined : "listitem";
-  const path = result.path && (
-    <Tooltip>
-      <TooltipTrigger render={<code className="block min-w-0 truncate" tabIndex={0} />}>
-        {result.path}
-      </TooltipTrigger>
-      <TooltipContent>
-        <code className="min-w-0 wrap-anywhere" aria-hidden="true">
-          {result.path}
-        </code>
-      </TooltipContent>
-    </Tooltip>
-  );
+  const path = result.path && <TruncatedPath path={result.path} copyable={!compact} />;
 
   if (compact && result.status === "available") {
     return (

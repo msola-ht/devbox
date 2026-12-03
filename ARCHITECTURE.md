@@ -236,7 +236,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 ### Shell PATH 可选配置
 
-在 macOS 和 Linux 上，对于常见不在默认交互 Shell `PATH` 中的安装目录（Homebrew keg-only 的 `*/opt/*/bin` 和用户目录 `*/.local/bin`），[tool-path-action.tsx](src/features/devtools/tool-path-action.tsx) 通过 `ShellEnvService` 提供状态检测、一键写入/移除和复制 `export PATH` 命令。
+在 macOS 和 Linux 上，对于常见不在默认交互 Shell `PATH` 中的安装目录（Homebrew keg-only 的 `*/opt/*/bin` 和用户目录 `*/.local/bin`），[tool-path-action.tsx](src/features/devtools/tool-path-action.tsx) 组合 [use-shell-path.ts](src/features/devtools/use-shell-path.ts) 通过 `ShellEnvService` 提供状态检测、一键写入/移除和复制 `export PATH` 命令。
 
 | 前端调用 | 行为 |
 | --- | --- |
@@ -250,7 +250,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 概览页的[工作目录条](src/features/workspace/project-directory-bar.tsx) 通过 [use-project-directory.ts](src/features/workspace/use-project-directory.ts) 管理目录状态：调用 `ProjectDialog.selectDirectory()` 选择目录后直接通过 `ProjectDialog.validateDirectory()` 校验并生效保存；失败时保留当前目录并提示错误。离开概览会取消进行中的校验或初始化。
 
-打开概览且没有保存工作目录时，`ProjectDialog.createDefaultDirectory()` 创建或复用用户主目录下的 `.heforge-devbox`，同时同步默认目录路径避免重复查询。概览通过文件夹图标调用 `ProjectDialog.openDirectory()` 打开当前生效的工作目录；当前使用自选目录时提供恢复默认目录的图标，点击后直接恢复并保存。
+打开概览且没有保存工作目录时，`ProjectDialog.createDefaultDirectory()` 创建或复用用户主目录下的 `.heforge-devbox` 并保存当前目录与默认目录路径，避免切页后重复初始化。概览提供复制路径和通过文件夹图标调用 `ProjectDialog.openDirectory()` 打开当前生效的工作目录；当前使用自选目录时提供恢复默认目录的图标，点击后直接恢复并保存。
 
 ### 保留的项目 uv 服务
 
@@ -268,7 +268,7 @@ Go 每 200 毫秒采样已下载字节，并通过任务状态返回下载百分
 
 设置页通过 [use-proxy-settings.ts](src/features/settings/use-proxy-settings.ts) 管理表单，使用 [proxy-settings-card.tsx](src/features/settings/proxy-settings-card.tsx) 展示代理模式。默认系统代理；手动模式选择 `127.0.0.1:7890`、`127.0.0.1:7897` 或自定义主机与端口，HTTP 和 SOCKS5 使用同一个地址。代理地址不包含认证信息。
 
-保存、恢复和连接检查通过浮动提示报告结果。保存和恢复完成后反馈写入结果，切回设置页时等待进行中的写入结束再读配置。[系统代理状态](src/features/settings/use-system-proxy.ts) 在系统模式显示时及窗口聚焦时读取，Go 复用 30 秒内的展示结果。系统代理刷新期间保留上次读取结果。系统配置和访问 `example.com` 的实际路由在同一个三列网格中展示。后端返回配置类型、路由状态、协议和去掉认证信息的地址。前端按这些字段合并重复项并生成中文标签。macOS 上有自动配置时单独列出实际路由。其他平台展示实际路由。
+保存、恢复和连接检查通过浮动提示报告结果，连接检查同时在表单底部保留最近一次结果摘要并在草稿变化或保存后清除。保存和恢复完成后反馈写入结果，切回设置页时等待进行中的写入结束再读配置。[系统代理状态](src/features/settings/use-system-proxy.ts) 在系统模式显示时及窗口聚焦时读取，Go 复用 30 秒内的展示结果。系统代理刷新期间保留上次读取结果。系统配置和访问 `example.com` 的实际路由在同一个三列网格中展示。后端返回配置类型、路由状态、协议和去掉认证信息的地址。前端按这些字段合并重复项并生成中文标签。macOS 上有自动配置时单独列出实际路由。其他平台展示实际路由。
 
 | 前端调用 | 行为 |
 | --- | --- |

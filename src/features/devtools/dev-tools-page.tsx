@@ -1,12 +1,14 @@
+import { RefreshCwIcon } from "lucide-react";
 import { isMyGo, runtime } from "mygo-runtime";
 import { useCallback, useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { DevToolsService, type InstallChannel, type InstallTool } from "@/mygo";
 
-import { companionTools, requiredToolForInstall } from "./install-policy";
+import { getCompanionTool, getPrerequisite } from "./install-policy";
 import { ToolCard } from "./tool-card";
 import { getDevelopmentToolGroups, type ToolGroupDefinition } from "./tool-catalog";
 
@@ -19,9 +21,11 @@ const emptyChannels: readonly InstallChannel[] = [];
 interface ToolGroupProps extends ToolGroupDefinition {
   channels: ReadonlyMap<InstallTool, readonly InstallChannel[]>;
   recheckRevisions: ReadonlyMap<InstallTool, number>;
+  refreshAllRevision: number;
   availableTools: ReadonlySet<InstallTool>;
   onInstallSettled: (tool: InstallTool) => void;
   onAvailabilityChange: (tool: InstallTool, available: boolean) => void;
+  onDetectingChange: (tool: InstallTool, detecting: boolean) => void;
 }
 
 function ToolGroup({
@@ -30,9 +34,11 @@ function ToolGroup({
   tools,
   channels,
   recheckRevisions,
+  refreshAllRevision,
   availableTools,
   onInstallSettled,
   onAvailabilityChange,
+  onDetectingChange,
 }: ToolGroupProps) {
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
@@ -41,16 +47,20 @@ function ToolGroup({
       </h2>
       <div className={toolRow}>
         {tools.map((tool) => {
-          const prerequisite = requiredToolForInstall[tool.id];
+          const prerequisite = getPrerequisite(tool.id);
           return (
             <ToolCard
               key={tool.id}
               {...tool}
               channels={channels.get(tool.id) ?? emptyChannels}
               onInstallSettled={onInstallSettled}
-              hideInstallButton={prerequisite !== undefined && !availableTools.has(prerequisite)}
+              prerequisiteMissing={
+                prerequisite !== undefined && !availableTools.has(prerequisite.tool)
+              }
               onAvailabilityChange={onAvailabilityChange}
+              onDetectingChange={onDetectingChange}
               recheckRevision={recheckRevisions.get(tool.id) ?? 0}
+              refreshAllRevision={refreshAllRevision}
             />
           );
         })}
@@ -70,7 +80,9 @@ export function DevToolsPage() {
   const [recheckRevisions, setRecheckRevisions] = useState<ReadonlyMap<InstallTool, number>>(
     () => new Map(),
   );
+  const [refreshAllRevision, setRefreshAllRevision] = useState(0);
   const [availableTools, setAvailableTools] = useState<ReadonlySet<InstallTool>>(() => new Set());
+  const [detectingTools, setDetectingTools] = useState<ReadonlySet<InstallTool>>(() => new Set());
   const optionsRequest = useLatestRequest();
 
   const loadInstallOptions = useCallback(() => {
@@ -103,7 +115,7 @@ export function DevToolsPage() {
   }, [loadInstallOptions]);
 
   const onInstallSettled = useCallback((tool: InstallTool) => {
-    const companion = companionTools[tool];
+    const companion = getCompanionTool(tool);
     if (!companion) return;
     setRecheckRevisions((current) => {
       const next = new Map(current);
@@ -112,11 +124,26 @@ export function DevToolsPage() {
     });
   }, []);
 
+  const refreshAll = useCallback(() => {
+    setRefreshAllRevision((value) => value + 1);
+    if (installOptionsFailed) loadInstallOptions();
+  }, [installOptionsFailed, loadInstallOptions]);
+
   const onAvailabilityChange = useCallback((tool: InstallTool, available: boolean) => {
     setAvailableTools((current) => {
       if (current.has(tool) === available) return current;
       const next = new Set(current);
       if (available) next.add(tool);
+      else next.delete(tool);
+      return next;
+    });
+  }, []);
+
+  const onDetectingChange = useCallback((tool: InstallTool, detecting: boolean) => {
+    setDetectingTools((current) => {
+      if (current.has(tool) === detecting) return current;
+      const next = new Set(current);
+      if (detecting) next.add(tool);
       else next.delete(tool);
       return next;
     });
@@ -130,16 +157,47 @@ export function DevToolsPage() {
     ? groups.filter((group) => !platformGroups.includes(group))
     : groups;
 
+  const totalTools = groups.reduce((sum, group) => sum + group.tools.length, 0);
+  const readyTools = groups.reduce(
+    (sum, group) => sum + group.tools.filter((tool) => availableTools.has(tool.id)).length,
+    0,
+  );
+  const detectingAny = detectingTools.size > 0;
+
   const groupProps = {
     channels,
     recheckRevisions,
+    refreshAllRevision,
     availableTools,
     onInstallSettled,
     onAvailabilityChange,
+    onDetectingChange,
   };
 
   return (
     <div className="@container flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          {detectingAny && readyTools === 0
+            ? `正在检测 ${totalTools} 项工具…`
+            : `已就绪 ${readyTools} / ${totalTools} 项工具`}
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={detectingAny}
+          focusableWhenDisabled
+          onClick={refreshAll}
+        >
+          {detectingAny ? (
+            <Spinner data-icon="inline-start" aria-hidden />
+          ) : (
+            <RefreshCwIcon data-icon="inline-start" aria-hidden />
+          )}
+          {detectingAny ? "检测中…" : "全部刷新"}
+        </Button>
+      </div>
       {installOptionsFailed && (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-2">

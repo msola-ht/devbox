@@ -1,6 +1,6 @@
 import { RefreshCwIcon } from "lucide-react";
 import type { Cancellable } from "mygo-runtime";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/tooltip";
 
 import { useRefreshable } from "@/hooks/use-refreshable";
+import { cn } from "@/lib/utils";
 import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
 import { ToolInstallAction } from "./tool-install-action";
@@ -33,9 +34,11 @@ interface ToolCardProps {
   detect: Cancellable<[boolean], ToolDetection[]>;
   channels: readonly InstallChannel[];
   recheckRevision: number;
+  refreshAllRevision: number;
   onInstallSettled: (tool: InstallTool) => void;
-  hideInstallButton: boolean;
+  prerequisiteMissing: boolean;
   onAvailabilityChange?: (tool: InstallTool, available: boolean) => void;
+  onDetectingChange?: (tool: InstallTool, detecting: boolean) => void;
 }
 
 export function ToolCard({
@@ -45,9 +48,11 @@ export function ToolCard({
   detect,
   channels,
   recheckRevision,
+  refreshAllRevision,
   onInstallSettled,
-  hideInstallButton,
+  prerequisiteMissing,
   onAvailabilityChange,
+  onDetectingChange,
 }: ToolCardProps) {
   const { data, pending, failed: requestFailed, refresh, reload } = useRefreshable(detect);
   const results = data ?? [];
@@ -66,20 +71,64 @@ export function ToolCard({
     await reload();
   }, [id, onInstallSettled, reload]);
 
+  const lastRecheckRef = useRef(recheckRevision);
+  const lastRefreshAllRef = useRef(refreshAllRevision);
+
   useEffect(() => {
-    if (recheckRevision > 0) void reload();
+    if (recheckRevision !== lastRecheckRef.current) {
+      lastRecheckRef.current = recheckRevision;
+      void reload();
+    }
   }, [recheckRevision, reload]);
+
+  useEffect(() => {
+    if (refreshAllRevision !== lastRefreshAllRef.current) {
+      lastRefreshAllRef.current = refreshAllRevision;
+      void refresh();
+    }
+  }, [refreshAllRevision, refresh]);
 
   useEffect(() => {
     onAvailabilityChange?.(id, available);
   }, [id, available, onAvailabilityChange]);
 
+  useEffect(() => {
+    onDetectingChange?.(id, detecting);
+    return () => {
+      onDetectingChange?.(id, false);
+    };
+  }, [id, detecting, onDetectingChange]);
+
+  const statusTone = available
+    ? "bg-emerald-500"
+    : requestFailed || allFailed
+      ? "bg-destructive"
+      : summary?.status === "not_found"
+        ? "bg-muted-foreground/40"
+        : null;
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="min-w-0" aria-live="polite">
+        <CardTitle className="flex min-w-0 items-center gap-2" aria-live="polite">
+          {statusTone && (
+            <span
+              className={cn("size-2 shrink-0 rounded-full", statusTone)}
+              aria-hidden
+            />
+          )}
           <Tooltip>
-            <TooltipTrigger render={<span className="block truncate" tabIndex={0} />}>
+            <TooltipTrigger
+              render={
+                <span
+                  className={cn(
+                    "block min-w-0 truncate",
+                    !available && summary && "text-muted-foreground",
+                  )}
+                  tabIndex={0}
+                />
+              }
+            >
               {shortVersion ? `${name} ${shortVersion}` : name}
             </TooltipTrigger>
             <TooltipContent className="wrap-anywhere">
@@ -155,7 +204,7 @@ export function ToolCard({
           channels={channels}
           name={name}
           results={results}
-          hideInstallButton={hideInstallButton}
+          prerequisiteMissing={prerequisiteMissing}
           ready={!detecting}
           requestFailed={requestFailed}
           reload={reloadAfterInstall}

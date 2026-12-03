@@ -1,4 +1,4 @@
-import { FolderOpenIcon, RotateCcwIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, FolderOpenIcon, RotateCcwIcon } from "lucide-react";
 import { useId } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -7,12 +7,14 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useCopyText } from "@/hooks/use-copy-text";
 
 import { useProjectDirectory } from "./use-project-directory";
 
 export function ProjectDirectoryBar() {
   const id = useId();
   const state = useProjectDirectory();
+  const { copied, copy } = useCopyText("复制工作目录路径失败");
   const {
     directory,
     defaultPath,
@@ -34,6 +36,7 @@ export function ProjectDirectoryBar() {
             id={id}
             name="projectDirectory"
             value={directory}
+            title={directory || undefined}
             placeholder={initializing ? "正在准备默认工作目录…" : "尚未选择"}
             readOnly
             className="min-w-40 flex-1"
@@ -52,6 +55,24 @@ export function ProjectDirectoryBar() {
                   ? "切换中…"
                   : "选择目录"}
             </Button>
+            {directory && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label={copied ? "已复制工作目录路径" : "复制工作目录路径"}
+                      onClick={() => void copy(directory)}
+                    >
+                      {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+                    </Button>
+                  }
+                />
+                <TooltipContent>{copied ? "已复制路径" : "复制路径"}</TooltipContent>
+              </Tooltip>
+            )}
             <Tooltip>
               <TooltipTrigger
                 render={

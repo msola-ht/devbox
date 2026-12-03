@@ -1,3 +1,4 @@
+import { CheckCircle2Icon } from "lucide-react";
 import { useId } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -24,7 +25,7 @@ export function ProxySettingsCard() {
   const addressLabelId = useId();
   const customAddressId = useId();
   const state = useProxySettings();
-  const { action, dirty, settings } = state;
+  const { action, dirty, settings, checkResult } = state;
   const draft = settings.status === "ready" ? settings.draft : null;
 
   return (
@@ -38,7 +39,7 @@ export function ProxySettingsCard() {
         <CardHeader>
           <CardTitle>网络代理</CardTitle>
           <CardDescription>
-            适用于应用内下载、Homebrew、npm、APT 与 Chocolatey（HTTP，仅当次生效）；WinGet 遵循 Windows 系统代理
+            适用于应用内下载与受管工具安装，不修改系统或包管理器全局配置
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -143,8 +144,8 @@ export function ProxySettingsCard() {
           </CardFooter>
         )}
         {draft && (
-          <CardFooter>
-            <Field orientation="horizontal">
+          <CardFooter className="flex-col items-stretch gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="submit"
                 disabled={action !== null || !dirty}
@@ -165,10 +166,28 @@ export function ProxySettingsCard() {
                   disabled={action === "saving"}
                   onClick={() => void state.check()}
                 >
-                  检查连接
+                  {dirty ? "测试当前配置" : "检查连接"}
                 </Button>
               )}
-            </Field>
+              {dirty && action === null && (
+                <span className="text-xs text-muted-foreground">修改尚未保存</span>
+              )}
+            </div>
+            {checkResult?.status === "success" && (
+              <div
+                role="status"
+                className="flex items-center gap-1.5 text-sm text-muted-foreground"
+              >
+                <CheckCircle2Icon className="size-4 shrink-0 text-primary" aria-hidden />
+                <span>{dirty ? "当前草稿连接测试通过，保存后生效。" : "连接检查通过。"}</span>
+              </div>
+            )}
+            {checkResult?.status === "error" && (
+              <Alert variant="destructive">
+                <AlertTitle>连接检查失败</AlertTitle>
+                <AlertDescription className="wrap-anywhere">{checkResult.message}</AlertDescription>
+              </Alert>
+            )}
           </CardFooter>
         )}
       </Card>

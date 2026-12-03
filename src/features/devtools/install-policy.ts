@@ -1,61 +1,168 @@
-import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
+import {
+  DevToolsService,
+  type InstallChannel,
+  type InstallTool,
+  type ToolDetection,
+  type ToolInstallTask,
+} from "@/mygo";
 
-export interface InstallHelpLink {
+interface InstallHelpLink {
   label: string;
   href: string;
 }
 
-export const installLabels: Record<InstallChannel, string> = {
-  homebrew: "通过 Homebrew 安装",
-  homebrew_setup: "查看 Homebrew 安装说明",
-  winget: "通过 WinGet 安装",
-  app_installer: "安装 WinGet",
-  chocolatey: "安装 Chocolatey",
-  apt: "通过 APT 安装",
-  astral: "安装到用户工具目录",
-  npm: "通过 npm 安装到用户目录",
-};
+type ChannelDescriptor =
+  | {
+      kind: "guide";
+      label: string;
+      help: InstallHelpLink;
+    }
+  | {
+      kind: "managed";
+      label: string;
+      help?: InstallHelpLink;
+    };
 
-export const installHelpLinks: Partial<Record<InstallChannel, InstallHelpLink>> = {
-  homebrew: { label: "Homebrew 安装说明", href: "https://docs.brew.sh/Installation" },
-  homebrew_setup: { label: "查看 Homebrew 安装说明", href: "https://docs.brew.sh/Installation" },
+const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
+  homebrew: {
+    kind: "managed",
+    label: "通过 Homebrew 安装",
+    help: { label: "Homebrew 安装说明", href: "https://docs.brew.sh/Installation" },
+  },
+  homebrew_setup: {
+    kind: "guide",
+    label: "查看 Homebrew 安装说明",
+    help: { label: "查看 Homebrew 安装说明", href: "https://docs.brew.sh/Installation" },
+  },
   winget: {
-    label: "WinGet 安装说明",
-    href: "https://learn.microsoft.com/windows/package-manager/winget/#install-winget",
+    kind: "managed",
+    label: "通过 WinGet 安装",
+    help: {
+      label: "WinGet 安装说明",
+      href: "https://learn.microsoft.com/windows/package-manager/winget/#install-winget",
+    },
   },
   app_installer: {
-    label: "WinGet 官方说明",
-    href: "https://learn.microsoft.com/windows/package-manager/winget/#install-winget",
+    kind: "managed",
+    label: "安装 WinGet",
+    help: {
+      label: "WinGet 官方说明",
+      href: "https://learn.microsoft.com/windows/package-manager/winget/#install-winget",
+    },
   },
-  chocolatey: { label: "Chocolatey 官方安装说明", href: "https://chocolatey.org/install" },
+  chocolatey: {
+    kind: "managed",
+    label: "安装 Chocolatey",
+    help: { label: "Chocolatey 官方安装说明", href: "https://chocolatey.org/install" },
+  },
   apt: {
-    label: "APT 安装说明",
-    href: "https://documentation.ubuntu.com/server/how-to/software/package-management/",
+    kind: "managed",
+    label: "通过 APT 安装",
+    help: {
+      label: "APT 安装说明",
+      href: "https://documentation.ubuntu.com/server/how-to/software/package-management/",
+    },
+  },
+  astral: {
+    kind: "managed",
+    label: "安装到用户工具目录",
+  },
+  npm: {
+    kind: "managed",
+    label: "通过 npm 安装到用户目录",
   },
 };
 
-export const companionTools: Partial<Record<InstallTool, InstallTool>> = {
-  node: "npm",
-  npm: "node",
-};
-
-export const requiredToolForInstall: Partial<Record<InstallTool, InstallTool>> = {
-  npm: "node",
-};
-
-export function isGuideOnlyChannel(channel: InstallChannel): boolean {
-  return channel === "homebrew_setup";
+interface ToolPolicyDescriptor {
+  companion?: InstallTool;
+  prerequisite?: {
+    tool: InstallTool;
+    hint: string;
+  };
+  supportsMaintenance?: boolean;
+  showHelpOnFailure?: boolean;
+  explicitAriaLabel?: boolean;
+  targetName?: (name: string, channel: InstallChannel) => string;
+  isAvailable?: (results: ToolDetection[]) => boolean;
+  canInstallWhenAvailable?: boolean;
+  showHelpWithoutAction?: (results: ToolDetection[]) => boolean;
+  startUpdate?: () => Promise<ToolInstallTask>;
 }
 
-export function isToolAvailableForInstall(tool: InstallTool, results: ToolDetection[]): boolean {
-  return results.some((result) => {
-    if (result.status !== "available") return false;
-    if (tool !== "powershell") return true;
-    return result.source !== "system" && Number(result.version.split(".")[0]) >= 7;
-  });
+const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
+  node: {
+    companion: "npm",
+    targetName: () => "Node.js 和 npm",
+    explicitAriaLabel: true,
+  },
+  npm: {
+    companion: "node",
+    prerequisite: {
+      tool: "node",
+      hint: "随 Node.js 一并安装",
+    },
+    targetName: (name, channel) => (channel === "apt" ? name : "Node.js 和 npm"),
+    explicitAriaLabel: true,
+  },
+  powershell: {
+    targetName: () => "PowerShell 7",
+    explicitAriaLabel: true,
+    canInstallWhenAvailable: true,
+    isAvailable: (results) =>
+      results.some(
+        (result) =>
+          result.status === "available" &&
+          result.source !== "system" &&
+          Number(result.version.split(".")[0]) >= 7,
+      ),
+  },
+  winget: {
+    supportsMaintenance: true,
+    showHelpOnFailure: true,
+    explicitAriaLabel: true,
+    startUpdate: () => DevToolsService.startWinGetUpdate(),
+  },
+  chocolatey: {
+    showHelpOnFailure: true,
+    explicitAriaLabel: true,
+    showHelpWithoutAction: (results) => results.some(({ status }) => status === "failed"),
+  },
+};
+
+export function getChannelDescriptor(channel: InstallChannel): ChannelDescriptor {
+  return channelDescriptors[channel];
 }
 
-export interface ToolInstallPolicy {
+export function getCompanionTool(tool: InstallTool): InstallTool | undefined {
+  return toolDescriptors[tool]?.companion;
+}
+
+export function getPrerequisite(tool: InstallTool) {
+  return toolDescriptors[tool]?.prerequisite;
+}
+
+export function getToolUpdateStarter(tool: InstallTool) {
+  return toolDescriptors[tool]?.startUpdate;
+}
+
+export function getChannelInstallLabel(
+  tool: InstallTool,
+  channel: InstallChannel,
+  name: string,
+): string {
+  const descriptor = toolDescriptors[tool];
+  const channelInfo = channelDescriptors[channel];
+  const target = descriptor?.targetName ? descriptor.targetName(name, channel) : name;
+  return target !== name ? `${channelInfo.label} ${target}` : channelInfo.label;
+}
+
+function isToolAvailableForInstall(tool: InstallTool, results: ToolDetection[]): boolean {
+  const customCheck = toolDescriptors[tool]?.isAvailable;
+  if (customCheck) return customCheck(results);
+  return results.some((result) => result.status === "available");
+}
+
+interface ToolInstallPolicy {
   target: string;
   installLabel: string;
   startingInstallMessage: string;
@@ -70,6 +177,7 @@ export interface ToolInstallPolicy {
   showHelpOnFailure: boolean;
   explicitAriaLabel: boolean;
   help?: InstallHelpLink;
+  prerequisiteHint?: string;
 }
 
 export function deriveInstallPolicy(params: {
@@ -77,34 +185,30 @@ export function deriveInstallPolicy(params: {
   channel: InstallChannel;
   name: string;
   results: ToolDetection[];
-  hideInstallButton: boolean;
+  prerequisiteMissing: boolean;
 }): ToolInstallPolicy {
-  const { tool, channel, name, results, hideInstallButton } = params;
-  const powerShell7 = tool === "powershell";
-  const supportsMaintenance = tool === "winget";
-  const managedInstaller = supportsMaintenance || tool === "chocolatey";
-  const showHelpWithoutAction =
-    tool === "chocolatey" && results.some(({ status }) => status === "failed");
+  const { tool, channel, name, results, prerequisiteMissing } = params;
+  const descriptor = toolDescriptors[tool];
+  const channelInfo = channelDescriptors[channel];
+  const supportsMaintenance = descriptor?.supportsMaintenance ?? false;
+  const showHelpWithoutAction = descriptor?.showHelpWithoutAction?.(results) ?? false;
   const available = isToolAvailableForInstall(tool, results);
   const canInstall =
-    !hideInstallButton &&
+    !prerequisiteMissing &&
     !available &&
     !showHelpWithoutAction &&
     results.some(
       ({ status }) =>
-        status === "not_found" || status === "failed" || (powerShell7 && status === "available"),
+        status === "not_found" ||
+        status === "failed" ||
+        (Boolean(descriptor?.canInstallWhenAvailable) && status === "available"),
     );
   const canUpdate = supportsMaintenance && available;
   const canStart = canInstall || canUpdate;
-  const bundle = tool === "node" || (tool === "npm" && channel !== "apt");
-  const target = powerShell7 ? "PowerShell 7" : bundle ? "Node.js 和 npm" : name;
+  const target = descriptor?.targetName ? descriptor.targetName(name, channel) : name;
   const repair =
     supportsMaintenance && (available || results.some(({ status }) => status === "failed"));
-  const installLabel = repair
-    ? `修复 ${name}`
-    : powerShell7 || bundle
-      ? `${installLabels[channel]} ${target}`
-      : installLabels[channel];
+  const installLabel = repair ? `修复 ${name}` : getChannelInstallLabel(tool, channel, name);
 
   return {
     target,
@@ -118,8 +222,10 @@ export function deriveInstallPolicy(params: {
     canUpdate,
     canStart,
     showHelpWithoutAction,
-    showHelpOnFailure: managedInstaller,
-    explicitAriaLabel: powerShell7 || bundle || managedInstaller,
-    help: installHelpLinks[channel],
+    showHelpOnFailure: descriptor?.showHelpOnFailure ?? false,
+    explicitAriaLabel: descriptor?.explicitAriaLabel ?? false,
+    help: channelInfo.help,
+    prerequisiteHint:
+      prerequisiteMissing && !available ? descriptor?.prerequisite?.hint : undefined,
   };
 }
