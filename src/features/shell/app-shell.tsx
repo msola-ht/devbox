@@ -1,3 +1,4 @@
+import { isMyGo, runtime } from "mygo-runtime";
 import { useState, type ReactNode } from "react";
 
 import { Separator } from "@/components/ui/separator";
@@ -6,10 +7,17 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { getStoredValue, setStoredValue } from "@/lib/storage";
 
 const sidebarOpenKey = "devbox:sidebar-open";
+
+function getSidebarShortcutLabel() {
+  const isMac = isMyGo()
+    ? runtime().platform === "darwin"
+    : typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
+  return isMac ? "⌘B" : "Ctrl+B";
+}
 
 interface AppShellProps {
   sidebar: ReactNode;
@@ -35,7 +43,12 @@ export function AppShell({ sidebar, breadcrumb, headerAction, children }: AppShe
         <SidebarInset>
           <header className="flex h-16 shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
             <div className="flex w-full items-center gap-2 px-4">
-              <SidebarTrigger className="-ml-1" />
+              <Tooltip>
+                <TooltipTrigger render={<SidebarTrigger className="-ml-1" />} />
+                <TooltipContent>
+                  {`${sidebarOpen ? "折叠侧边栏" : "展开侧边栏"} (${getSidebarShortcutLabel()})`}
+                </TooltipContent>
+              </Tooltip>
               <Separator
                 orientation="vertical"
                 className="mr-2 h-4 data-[orientation=vertical]:self-center"

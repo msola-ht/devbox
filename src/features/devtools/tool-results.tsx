@@ -1,9 +1,12 @@
+import { Fragment } from "react";
+
 import { TruncatedPath } from "@/components/truncated-path";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -13,6 +16,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemGroup,
+  ItemSeparator,
   ItemTitle,
 } from "@/components/ui/item";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -47,14 +51,23 @@ export function ToolResultsDialog({
   results: ToolDetection[];
 }) {
   const label = `查看 ${name} 的 ${results.length} 条检测结果`;
+  const primaryIndex = results.findIndex(({ status }) => status === "available");
 
   return (
     <Dialog>
       <Tooltip>
         <DialogTrigger
-          aria-label={label}
           render={
-            <TooltipTrigger render={<Button type="button" variant="secondary" size="icon-sm" />} />
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon-sm"
+                  aria-label={label}
+                />
+              }
+            />
           }
         >
           {results.length}
@@ -64,17 +77,18 @@ export function ToolResultsDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] sm:max-w-lg">
         <DialogHeader className="min-h-7 justify-center pr-8">
           <DialogTitle>{name} 安装详情</DialogTitle>
+          <DialogDescription>共检测到 {results.length} 个安装入口</DialogDescription>
         </DialogHeader>
         <ItemGroup
-          className="min-h-0 overflow-y-auto"
+          className="min-h-0 gap-3 overflow-y-auto"
           aria-label={`${name} 检测结果`}
           tabIndex={0}
         >
           {results.map((result, index) => (
-            <ToolResult
-              key={`${result.path}\0${result.status}\0${result.version}\0${index}`}
-              result={result}
-            />
+            <Fragment key={`${result.path}\0${result.status}\0${result.version}\0${index}`}>
+              {index > 0 && <ItemSeparator />}
+              <ToolResult result={result} primary={index === primaryIndex} />
+            </Fragment>
           ))}
         </ItemGroup>
       </DialogContent>
@@ -85,9 +99,11 @@ export function ToolResultsDialog({
 export function ToolResult({
   result,
   compact = false,
+  primary = false,
 }: {
   result: ToolDetection;
   compact?: boolean;
+  primary?: boolean;
 }) {
   if (compact && result.status === "not_found") {
     if (!result.path) return <span>{statusLabels.not_found}</span>;
@@ -158,14 +174,21 @@ export function ToolResult({
         {title && (
           <ItemTitle className="line-clamp-none max-w-full wrap-anywhere">
             {title}
+            {primary && (
+              <span className="text-xs font-normal text-muted-foreground">· 当前优先</span>
+            )}
           </ItemTitle>
         )}
         {result.status !== "not_found" && result.message && (
-          <ItemDescription>{result.message}</ItemDescription>
+          <ItemDescription className="line-clamp-none wrap-anywhere">
+            {result.message}
+          </ItemDescription>
         )}
         {path}
         {result.source && (
-          <ItemDescription>安装来源 · {sourceLabels[result.source]}</ItemDescription>
+          <ItemDescription className="line-clamp-none">
+            安装来源 · {sourceLabels[result.source]}
+          </ItemDescription>
         )}
       </ItemContent>
     </Item>

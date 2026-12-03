@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, CopyIcon } from "lucide-react";
+import { ArrowDownToLineIcon, CheckIcon, ChevronDownIcon, CopyIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ export function ToolInstallOutput({
   taskId,
 }: ToolInstallOutputProps) {
   const [open, setOpen] = useState(autoExpandOnFailure);
+  const [atBottom, setAtBottom] = useState(true);
   const { copied, copy } = useCopyText("复制任务输出失败");
   const outputRef = useRef<HTMLPreElement>(null);
   const stickToBottomRef = useRef(true);
@@ -33,25 +34,39 @@ export function ToolInstallOutput({
     if (autoExpandOnFailure && taskId !== undefined && autoExpandedTaskRef.current !== taskId) {
       autoExpandedTaskRef.current = taskId;
       stickToBottomRef.current = true;
+      setAtBottom(true);
       setOpen(true);
     }
   }, [autoExpandOnFailure, taskId]);
 
   useEffect(() => {
-    if (open && active && stickToBottomRef.current && outputRef.current) {
+    if (open && stickToBottomRef.current && outputRef.current) {
       outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
   }, [open, active, output]);
 
   function handleOpenChange(nextOpen: boolean) {
-    if (nextOpen) stickToBottomRef.current = true;
+    if (nextOpen) {
+      stickToBottomRef.current = true;
+      setAtBottom(true);
+    }
     setOpen(nextOpen);
   }
 
   function handleScroll() {
     const el = outputRef.current;
     if (!el) return;
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
+    stickToBottomRef.current = nearBottom;
+    setAtBottom(nearBottom);
+  }
+
+  function scrollToBottom() {
+    const el = outputRef.current;
+    if (!el) return;
+    stickToBottomRef.current = true;
+    setAtBottom(true);
+    el.scrollTop = el.scrollHeight;
   }
 
   return (
@@ -66,20 +81,33 @@ export function ToolInstallOutput({
           任务输出
         </CollapsibleTrigger>
         {open && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-label="复制任务输出"
-            onClick={() => void copy(output)}
-          >
-            {copied ? (
-              <CheckIcon data-icon="inline-start" aria-hidden />
-            ) : (
-              <CopyIcon data-icon="inline-start" aria-hidden />
+          <div className="flex items-center gap-1">
+            {!atBottom && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={scrollToBottom}
+              >
+                <ArrowDownToLineIcon data-icon="inline-start" aria-hidden />
+                回到底部
+              </Button>
             )}
-            {copied ? "已复制" : "复制"}
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="复制任务输出"
+              onClick={() => void copy(output)}
+            >
+              {copied ? (
+                <CheckIcon data-icon="inline-start" aria-hidden />
+              ) : (
+                <CopyIcon data-icon="inline-start" aria-hidden />
+              )}
+              {copied ? "已复制" : "复制"}
+            </Button>
+          </div>
         )}
       </div>
       <CollapsibleContent>
@@ -87,7 +115,7 @@ export function ToolInstallOutput({
           ref={outputRef}
           tabIndex={0}
           onScroll={handleScroll}
-          className="mt-1 max-h-36 overflow-auto rounded-md bg-muted/50 p-2 text-xs whitespace-pre-wrap wrap-anywhere"
+          className="mt-1 max-h-56 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
         >
           {output}
         </pre>

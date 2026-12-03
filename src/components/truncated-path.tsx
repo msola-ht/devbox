@@ -1,4 +1,5 @@
 import { CheckIcon, CopyIcon } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -14,21 +15,43 @@ interface TruncatedPathProps {
 export function TruncatedPath({ path, className, copyable = false }: TruncatedPathProps) {
   const { copied, copy } = useCopyText("复制路径失败");
   const displayPath = formatPathForDisplay(path);
+  const singleLinePath = displayPath.replace(/\r?\n/g, " ");
+  const codeRef = useRef<HTMLElement | null>(null);
+  const [truncated, setTruncated] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = codeRef.current;
+    if (!element) return;
+
+    const measure = () => {
+      setTruncated(element.scrollWidth > element.clientWidth + 1);
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [singleLinePath]);
+
+  const codeClassName = cn(
+    "block min-w-0 truncate whitespace-pre rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    className,
+  );
 
   const code = (
-    <Tooltip>
+    <Tooltip disabled={!truncated}>
       <TooltipTrigger
         render={
           <code
-            className={cn(
-              "block min-w-0 truncate whitespace-pre rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              className,
-            )}
-            tabIndex={0}
+            ref={codeRef}
+            className={codeClassName}
+            tabIndex={truncated ? 0 : undefined}
           />
         }
       >
-        {displayPath}
+        {singleLinePath}
       </TooltipTrigger>
       <TooltipContent>
         <code className="min-w-0 whitespace-break-spaces wrap-anywhere" aria-hidden="true">
@@ -50,7 +73,7 @@ export function TruncatedPath({ path, className, copyable = false }: TruncatedPa
               type="button"
               variant="ghost"
               size="icon-xs"
-              className="shrink-0"
+              className="relative shrink-0 after:absolute after:-inset-1.5 after:content-['']"
               aria-label={copied ? "已复制路径" : "复制路径"}
               onClick={() => void copy(path)}
             />

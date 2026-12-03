@@ -10,16 +10,16 @@ import {
 
 export function PageBreadcrumb({ items }: { items: readonly string[] }) {
   return (
-    <Breadcrumb>
-      <BreadcrumbList>
+    <Breadcrumb className="min-w-0">
+      <BreadcrumbList className="flex-nowrap">
         {items.map((label, index) => (
           <Fragment key={label}>
-            {index > 0 && <BreadcrumbSeparator />}
-            <BreadcrumbItem>
+            {index > 0 && <BreadcrumbSeparator className="shrink-0" />}
+            <BreadcrumbItem className="min-w-0">
               {index === items.length - 1 ? (
-                <BreadcrumbPage>{label}</BreadcrumbPage>
+                <BreadcrumbPage className="truncate">{label}</BreadcrumbPage>
               ) : (
-                <span>{label}</span>
+                <span className="truncate">{label}</span>
               )}
             </BreadcrumbItem>
           </Fragment>

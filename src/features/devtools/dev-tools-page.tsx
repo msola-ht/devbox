@@ -1,11 +1,21 @@
-import { FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
+import { AlertCircleIcon, FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
 import { isMyGo, runtime } from "mygo-runtime";
 import { useCallback, useEffect, useState } from "react";
 
 import { TruncatedPath } from "@/components/truncated-path";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useEnvironmentScope } from "@/features/workspace/environment-scope";
@@ -92,7 +102,7 @@ export function DevToolsPage() {
     ReadonlyMap<InstallTool, readonly InstallChannel[]>
   >(() => new Map());
   const [installOptionsFailed, setInstallOptionsFailed] = useState(false);
-  const [loadingInstallOptions, setLoadingInstallOptions] = useState(false);
+  const [loadingInstallOptions, setLoadingInstallOptions] = useState(() => Boolean(platform));
   const [optionsResolved, setOptionsResolved] = useState(() => !platform);
   const [recheckRevisions, setRecheckRevisions] = useState<ReadonlyMap<InstallTool, number>>(
     () => new Map(),
@@ -201,16 +211,21 @@ export function DevToolsPage() {
   };
 
   const isProjectScope = scope.mode === "project" && Boolean(scope.activeProject);
+  const waitingForProjectOptions = isProjectScope && !optionsResolved;
+
+  const summaryStatusText = waitingForProjectOptions
+    ? installOptionsFailed && !loadingInstallOptions
+      ? "无法读取工作区工具信息"
+      : "正在读取工作区工具信息…"
+    : detectingAny && readyTools === 0
+      ? `正在检测 ${totalTools} 项工具…`
+      : `已就绪 ${readyTools} / ${totalTools} 项工具`;
 
   return (
     <div className="@container flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
-          <p className="shrink-0">
-            {detectingAny && readyTools === 0
-              ? `正在检测 ${totalTools} 项工具…`
-              : `已就绪 ${readyTools} / ${totalTools} 项工具`}
-          </p>
+          <p className="shrink-0">{summaryStatusText}</p>
           {isProjectScope && (
             <>
               <Separator
@@ -249,22 +264,23 @@ export function DevToolsPage() {
           type="button"
           size="sm"
           variant="outline"
-          disabled={detectingAny}
+          disabled={detectingAny || loadingInstallOptions}
           focusableWhenDisabled
           onClick={refreshAll}
         >
-          {detectingAny ? (
+          {detectingAny || loadingInstallOptions ? (
             <Spinner data-icon="inline-start" aria-hidden />
           ) : (
             <RefreshCwIcon data-icon="inline-start" aria-hidden />
           )}
-          {detectingAny ? "检测中…" : "全部刷新"}
+          {detectingAny || loadingInstallOptions ? "检测中…" : "全部刷新"}
         </Button>
       </div>
-      {installOptionsFailed && (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            无法读取安装选项。
+      {installOptionsFailed && !waitingForProjectOptions && (
+        <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-24">
+          <AlertCircleIcon aria-hidden />
+          <AlertDescription>无法读取安装选项。</AlertDescription>
+          <AlertAction>
             <Button
               type="button"
               size="sm"
@@ -273,19 +289,64 @@ export function DevToolsPage() {
               focusableWhenDisabled
               onClick={loadInstallOptions}
             >
+              {loadingInstallOptions && <Spinner data-icon="inline-start" aria-hidden />}
               {loadingInstallOptions ? "重试中…" : "重试"}
             </Button>
-          </AlertDescription>
+          </AlertAction>
         </Alert>
       )}
-      {(!isProjectScope || optionsResolved) && showTogether && (
+      {waitingForProjectOptions && loadingInstallOptions && (
+        <div className={toolRow} role="status" aria-label="正在读取工作区工具信息">
+          {Array.from({ length: Math.min(totalTools, 4) }, (_, index) => (
+            <Card key={index}>
+              <CardHeader>
+                <Skeleton className="h-5 w-28" />
+              </CardHeader>
+              <CardContent>
+                <Skeleton className="h-4 w-3/4" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+      {waitingForProjectOptions && installOptionsFailed && !loadingInstallOptions && (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <AlertCircleIcon aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle>无法读取工作区工具安装选项</EmptyTitle>
+            <EmptyDescription>
+              暂时无法获取当前工作区支持的安装方式，请重试。
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loadingInstallOptions}
+              focusableWhenDisabled
+              onClick={loadInstallOptions}
+            >
+              {loadingInstallOptions ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <RefreshCwIcon data-icon="inline-start" aria-hidden />
+              )}
+              重试
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+      {!waitingForProjectOptions && showTogether && (
         <div className="grid items-start gap-6 @min-[30rem]:grid-cols-2">
           {platformGroups.map((group) => (
             <ToolGroup key={group.id} {...group} {...groupProps} />
           ))}
         </div>
       )}
-      {(!isProjectScope || optionsResolved) &&
+      {!waitingForProjectOptions &&
         otherGroups.map((group) => (
           <ToolGroup key={group.id} {...group} {...groupProps} />
         ))}

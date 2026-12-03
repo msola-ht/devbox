@@ -140,7 +140,7 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
           )}
         </DropdownMenuTrigger>
         <TooltipContent
-          side={inSidebar ? "right" : "top"}
+          side={inSidebar ? "right" : "bottom"}
           hidden={hideTooltip}
           className="whitespace-break-spaces wrap-anywhere"
         >
