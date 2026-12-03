@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { toast } from "@/components/ui/toast";
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { getErrorMessage } from "@/lib/utils";
 import { ProxyService, type Settings } from "@/mygo";
 
-export const proxyModes = [
-  { value: "system", label: "系统代理" },
-  { value: "manual", label: "手动代理" },
-  { value: "direct", label: "直连" },
-] as const;
+import { useProxyConfig } from "./proxy-config";
 
 export const addressChoices = [
   { value: "127.0.0.1:7890", label: "127.0.0.1:7890" },
@@ -18,25 +13,14 @@ export const addressChoices = [
 ] as const;
 
 interface ProxyDraft {
-  mode: (typeof proxyModes)[number]["value"];
+  mode: Settings["mode"];
   choice: (typeof addressChoices)[number]["value"];
   customAddress: string;
 }
 
-type SettingsState =
-  | { status: "loading" }
-  | { status: "invalid" }
-  | { status: "failed"; error: string }
-  | { status: "ready"; draft: ProxyDraft; saved: Settings };
-
-type Action = "saving" | "resetting" | "checking";
-
 export type CheckResult =
   | { status: "success" }
   | { status: "error"; message: string };
-
-// Writes belong to the application, so a returning settings page reads after them.
-let pendingWrite: Promise<Settings> | null = null;
 
 function draftFrom(settings: Settings, keepCustom = false): ProxyDraft {
   const address = settings.manual.address;
@@ -57,131 +41,116 @@ function settingsFrom(draft: ProxyDraft): Settings {
 function isDraftDirty(draft: ProxyDraft, saved: Settings): boolean {
   if (draft.mode !== saved.mode) return true;
   if (draft.mode !== "manual") return false;
-  const address = (draft.choice === "custom" ? draft.customAddress : draft.choice).trim();
-  return address !== saved.manual.address;
+  return settingsFrom(draft).manual.address.trim() !== saved.manual.address;
+}
+
+function rebaseDraft(draft: ProxyDraft, previous: Settings, saved: Settings): ProxyDraft {
+  const editedAddress = settingsFrom(draft).manual.address.trim() !== previous.manual.address;
+  const editedMode = draft.mode !== previous.mode || (draft.mode === "manual" && editedAddress);
+  const addressFields = editedAddress || previous.manual.address === saved.manual.address
+    ? draft
+    : draftFrom(saved);
+  return {
+    ...addressFields,
+    mode: editedMode ? draft.mode : saved.mode,
+  };
 }
 
 export function useProxySettings() {
-  const [settings, setSettings] = useState<SettingsState>({ status: "loading" });
-  const [action, setAction] = useState<Action | null>(null);
-  const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
-  const cancellable = useLatestRequest();
-  const mounted = useRef(true);
+  const { config, writeAction, load, write } = useProxyConfig();
+  const [edit, setEdit] = useState<{ saved: Settings; draft: ProxyDraft } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<{ saved: Settings; result: CheckResult } | null>(null);
+  const checkingFor = useRef<Settings | null>(null);
+  const { start, abort } = useLatestRequest();
   const busyRef = useRef(false);
-  const draft = settings.status === "ready" ? settings.draft : null;
-  const dirty = settings.status === "ready" ? isDraftDirty(settings.draft, settings.saved) : false;
+  const saved = config.status === "ready" ? config.saved : null;
+  let draft = saved ? (edit?.draft ?? draftFrom(saved)) : null;
+
+  if (saved && edit && edit.saved !== saved) {
+    draft = rebaseDraft(edit.draft, edit.saved, saved);
+    setEdit({ saved, draft });
+  }
+
+  const dirty = saved && draft ? isDraftDirty(draft, saved) : false;
+
+  const cancelCheck = useCallback(() => {
+    if (!checkingFor.current) return;
+    abort();
+    checkingFor.current = null;
+    busyRef.current = false;
+    setChecking(false);
+  }, [abort]);
 
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const load = useCallback(async () => {
-    if (busyRef.current) return;
-    const signal = cancellable.start();
-    busyRef.current = true;
-    setCheckResult(null);
-    setSettings({ status: "loading" });
-    try {
-      if (pendingWrite) await pendingWrite.catch(() => undefined);
-      if (signal.aborted) return;
-      const result = await ProxyService.get.with({ signal })();
-      if (!signal.aborted) {
-        setSettings(
-          result
-            ? { status: "ready", draft: draftFrom(result), saved: result }
-            : { status: "invalid" },
-        );
-      }
-    } catch (err) {
-      if (!signal.aborted) {
-        setSettings({ status: "failed", error: getErrorMessage(err, "无法读取代理设置。") });
-      }
-    } finally {
-      if (!signal.aborted) busyRef.current = false;
-    }
-  }, [cancellable.start]);
-
-  useEffect(() => {
-    void load();
-    return () => {
-      busyRef.current = false;
-    };
-  }, [load]);
+    if (checkingFor.current !== saved) cancelCheck();
+  }, [saved, cancelCheck]);
 
   function change(changes: Partial<ProxyDraft>) {
-    setCheckResult(null);
-    setSettings((current) =>
-      current.status === "ready"
-        ? { ...current, draft: { ...current.draft, ...changes } }
-        : current,
-    );
+    if (!saved || !draft) return;
+    setChecked(null);
+    setEdit({ saved, draft: { ...draft, ...changes } });
+  }
+
+  function discard() {
+    if (!saved || busyRef.current || writeAction) return;
+    setEdit(null);
+    setChecked(null);
   }
 
   async function writeSettings(next: ProxyDraft | null) {
-    if (busyRef.current || pendingWrite) return;
-    const request = next ? ProxyService.save(settingsFrom(next)) : ProxyService.reset();
+    if (busyRef.current || writeAction) return;
     busyRef.current = true;
-    pendingWrite = request;
-    setAction(next ? "saving" : "resetting");
     try {
-      const result = await request;
-      if (mounted.current) {
+      const result = await write(next ? settingsFrom(next) : null);
+      if (result) {
         const keepCustom = next?.mode === "manual" && next.choice === "custom";
-        setSettings({ status: "ready", draft: draftFrom(result, keepCustom), saved: result });
-        setCheckResult(null);
+        setEdit({ saved: result, draft: draftFrom(result, keepCustom) });
+        setChecked(null);
       }
-      toast.add({ title: next ? "设置已保存" : "已恢复默认设置", type: "success" });
-    } catch (err) {
-      const title = next ? "保存失败" : "恢复失败";
-      toast.add({ title, description: getErrorMessage(err, title), type: "error" });
     } finally {
-      pendingWrite = null;
       busyRef.current = false;
-      if (mounted.current) setAction(null);
     }
   }
 
   async function check() {
-    if (!draft || busyRef.current) return;
-    const signal = cancellable.start();
+    if (!saved || !draft || busyRef.current || writeAction) return;
+    const target = settingsFrom(draft);
+    const signal = start();
+    checkingFor.current = saved;
     busyRef.current = true;
-    setAction("checking");
-    setCheckResult(null);
+    setChecking(true);
+    setChecked(null);
     try {
-      await ProxyService.check.with({ signal })(settingsFrom(draft));
+      await ProxyService.check.with({ signal })(target);
       if (!signal.aborted) {
-        setCheckResult({ status: "success" });
+        setChecked({ saved, result: { status: "success" } });
       }
     } catch (err) {
       if (!signal.aborted) {
         const message = getErrorMessage(err, "连接检查失败。");
-        setCheckResult({ status: "error", message });
+        setChecked({ saved, result: { status: "error", message } });
       }
     } finally {
       if (!signal.aborted) {
+        checkingFor.current = null;
         busyRef.current = false;
-        setAction(null);
+        setChecking(false);
       }
     }
   }
 
-  function cancelCheck() {
-    if (action !== "checking") return;
-    cancellable.abort();
-    busyRef.current = false;
-    setAction(null);
-  }
-
   return {
-    settings,
-    action,
+    settings: config,
+    saved,
+    draft,
+    writeAction,
+    checking,
     dirty,
-    checkResult,
+    checkResult: checked?.saved === saved ? checked.result : null,
     load,
     change,
+    discard,
     check,
     cancelCheck,
     save: () => {

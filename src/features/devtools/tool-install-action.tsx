@@ -281,7 +281,7 @@ function ManagedToolInstallDialog({
                 ? "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 uv 和 uvx。"
                 : availableSummary
                   ? `当前目录已安装 ${availableSummary.version}`
-                  : "在当前指定目录中安装与管理"
+                  : "在当前工作区中安装与管理"
               : availableSummary
                 ? `本机当前版本：${availableSummary.version}`
                 : "本机全局环境"}

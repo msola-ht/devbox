@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import {
   ChevronDownIcon,
+  ChevronsUpDownIcon,
   CopyIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -20,18 +22,34 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCopyText } from "@/hooks/use-copy-text";
+import { useLatestRequest } from "@/hooks/use-latest-request";
 import { formatPathForDisplay } from "@/lib/utils";
 
 import { getDirectoryDisplayName, useEnvironmentScope } from "./environment-scope";
 
 const globalRadioValue = "__global__";
 
-export function ScopeSwitcher() {
+export function MobileScopeSwitcher() {
+  const { isMobile, openMobile } = useSidebar();
+  return isMobile && !openMobile ? <ScopeSwitcher placement="header" /> : null;
+}
+
+export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }) {
   const scope = useEnvironmentScope();
-  const { copy } = useCopyText("复制指定目录路径失败");
+  const { copy } = useCopyText("复制工作区路径失败");
+  const { isMobile, openMobile, setOpenMobile, state } = useSidebar();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const inSidebar = placement === "sidebar";
+  const mobileDrawerOpen = inSidebar && isMobile && openMobile;
+  const { start: startDismissal, abort: cancelDismissal } = useLatestRequest();
+  useEffect(() => {
+    if (!mobileDrawerOpen) cancelDismissal();
+  }, [mobileDrawerOpen, cancelDismissal]);
+  const collapsed = inSidebar && state === "collapsed" && !isMobile;
   const isProjectMode = scope.mode === "project" && Boolean(scope.directory);
   const currentDirName = formatPathForDisplay(getDirectoryDisplayName(scope.directory));
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
@@ -42,58 +60,102 @@ export function ScopeSwitcher() {
 
   const triggerText = isProjectMode ? currentDirName : "全局环境";
   const triggerLabel = isProjectMode
-    ? `当前作用范围：指定目录 ${scope.directory}`
+    ? `当前作用范围：工作区 ${scope.directory}`
     : "当前作用范围：全局环境（本机系统环境）";
+  const tooltip = isProjectMode
+    ? `当前作用范围：工作区 ${formatPathForDisplay(scope.directory)}`
+    : triggerLabel;
+  const hideTooltip = menuOpen || isMobile || (inSidebar && !collapsed && !isProjectMode);
+  const ScopeIcon = isProjectMode ? FolderIcon : GlobeIcon;
+  const TriggerIcon = scope.busy ? Spinner : ScopeIcon;
+  const icon = <TriggerIcon data-icon={inSidebar ? undefined : "inline-start"} aria-hidden />;
 
   const radioValue = isProjectMode ? scope.directory : globalRadioValue;
+
+  function closeMobileSidebar() {
+    setMenuOpen(false);
+    setOpenMobile(false);
+  }
+
+  async function changeDirectory(action: () => Promise<boolean>) {
+    const dismissal = mobileDrawerOpen ? startDismissal() : null;
+    if (await action() && dismissal && !dismissal.aborted) closeMobileSidebar();
+  }
 
   function handleScopeValueChange(value: string) {
     if (value === globalRadioValue) {
       scope.switchToGlobal();
-      return;
+      if (mobileDrawerOpen) closeMobileSidebar();
+    } else {
+      void changeDirectory(() => scope.switchToProject(value));
     }
-    void scope.switchToProject(value);
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <Tooltip>
         <DropdownMenuTrigger
+          aria-busy={scope.busy}
+          aria-label={triggerLabel}
           render={
             <TooltipTrigger
               render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={scope.busy}
-                  focusableWhenDisabled
-                  aria-label={triggerLabel}
-                  className="min-w-0 shrink max-w-40 sm:max-w-52"
-                />
+                inSidebar ? (
+                  <SidebarMenuButton size="lg" />
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-w-0 shrink max-w-40 sm:max-w-52"
+                  />
+                )
               }
             />
           }
         >
-          {scope.busy ? (
-            <Spinner data-icon="inline-start" aria-hidden />
-          ) : isProjectMode ? (
-            <FolderIcon data-icon="inline-start" aria-hidden />
+          {inSidebar ? (
+            <>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                {icon}
+              </span>
+              <div className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+                <span className="truncate font-medium">
+                  {isProjectMode ? "工作区" : "全局环境"}
+                </span>
+                <span className="truncate whitespace-pre text-xs text-muted-foreground">
+                  {isProjectMode ? currentDirName : "本机系统环境"}
+                </span>
+              </div>
+              <ChevronsUpDownIcon
+                className="ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden"
+                aria-hidden
+              />
+            </>
           ) : (
-            <GlobeIcon data-icon="inline-start" aria-hidden />
+            <>
+              {icon}
+              <span className="truncate whitespace-pre">{triggerText}</span>
+              <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" aria-hidden />
+            </>
           )}
-          <span className="truncate whitespace-pre">{triggerText}</span>
-          <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" aria-hidden />
         </DropdownMenuTrigger>
-        <TooltipContent className="whitespace-break-spaces wrap-anywhere">
-          {isProjectMode ? `当前作用范围：指定目录 ${formatPathForDisplay(scope.directory)}` : triggerLabel}
+        <TooltipContent
+          side={inSidebar ? "right" : "top"}
+          hidden={hideTooltip}
+          className="whitespace-break-spaces wrap-anywhere"
+        >
+          {tooltip}
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" className="w-72">
+      <DropdownMenuContent
+        side={collapsed ? "right" : "bottom"}
+        align={inSidebar ? "start" : "end"}
+        className="w-72 max-w-(--available-width)"
+      >
         <DropdownMenuRadioGroup value={radioValue} onValueChange={handleScopeValueChange}>
           <DropdownMenuGroup>
-            <DropdownMenuLabel>作用范围</DropdownMenuLabel>
-            <DropdownMenuRadioItem value={globalRadioValue} className="py-1.5">
+            <DropdownMenuLabel>{scope.busy ? "作用范围 · 处理中…" : "作用范围"}</DropdownMenuLabel>
+            <DropdownMenuRadioItem value={globalRadioValue} label="全局环境" className="py-1.5">
               <GlobeIcon aria-hidden />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">全局环境</span>
@@ -101,11 +163,11 @@ export function ScopeSwitcher() {
               </div>
             </DropdownMenuRadioItem>
             {scope.directory && (
-              <DropdownMenuRadioItem value={scope.directory} className="py-1.5">
+              <DropdownMenuRadioItem value={scope.directory} label={currentDirName} disabled={scope.busy} className="py-1.5">
                 <FolderIcon aria-hidden />
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate whitespace-pre">{currentDirName}</span>
-                  <span className="truncate whitespace-pre text-xs text-muted-foreground">
+                  <span className="whitespace-break-spaces wrap-anywhere text-xs text-muted-foreground">
                     {formatPathForDisplay(scope.directory)}
                   </span>
                 </div>
@@ -117,15 +179,20 @@ export function ScopeSwitcher() {
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuLabel>最近目录</DropdownMenuLabel>
-                {otherRecents.map((item) => (
-                  <DropdownMenuRadioItem key={item} value={item} className="py-1.5">
-                    <FolderIcon aria-hidden />
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate whitespace-pre">{formatPathForDisplay(getDirectoryDisplayName(item))}</span>
-                      <span className="truncate whitespace-pre text-xs text-muted-foreground">{formatPathForDisplay(item)}</span>
-                    </div>
-                  </DropdownMenuRadioItem>
-                ))}
+                {otherRecents.map((item) => {
+                  const name = formatPathForDisplay(getDirectoryDisplayName(item));
+                  return (
+                    <DropdownMenuRadioItem key={item} value={item} label={name} disabled={scope.busy} className="py-1.5">
+                      <FolderIcon aria-hidden />
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate whitespace-pre">{name}</span>
+                        <span className="whitespace-break-spaces wrap-anywhere text-xs text-muted-foreground">
+                          {formatPathForDisplay(item)}
+                        </span>
+                      </div>
+                    </DropdownMenuRadioItem>
+                  );
+                })}
               </DropdownMenuGroup>
             </>
           )}
@@ -135,19 +202,19 @@ export function ScopeSwitcher() {
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               {canSelectDirectory && (
-                <DropdownMenuItem onClick={() => void scope.selectDirectory()}>
+                <DropdownMenuItem disabled={scope.busy} onClick={() => void changeDirectory(scope.selectDirectory)}>
                   <FolderPlusIcon aria-hidden />
-                  <span>选择指定目录…</span>
+                  <span>选择工作区目录…</span>
                 </DropdownMenuItem>
               )}
               {showDirectoryActions && (
                 <DropdownMenuItem onClick={() => void copy(scope.directory)}>
                   <CopyIcon aria-hidden />
-                  <span>复制当前目录路径</span>
+                  <span>复制工作区路径</span>
                 </DropdownMenuItem>
               )}
               {canSelectDirectory && showDirectoryActions && (
-                <DropdownMenuItem onClick={() => void scope.openDirectory()}>
+                <DropdownMenuItem disabled={scope.busy} onClick={() => void scope.openDirectory()}>
                   <FolderOpenIcon aria-hidden />
                   <span>在文件管理器中打开</span>
                 </DropdownMenuItem>

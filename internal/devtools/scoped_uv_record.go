@@ -88,7 +88,7 @@ func scopedUVFiles(ctx context.Context, root *os.Root) (scopedUVState, error) {
 			return state, err
 		}
 		if !info.IsDir() {
-			return state, fmt.Errorf("指定目录中的 %s 必须是实际目录", dir)
+			return state, fmt.Errorf("工作区中的 %s 必须是实际目录", dir)
 		}
 		if dir == scopedUVBin {
 			state.bin = info
@@ -107,7 +107,7 @@ func scopedUVFiles(ctx context.Context, root *os.Root) (scopedUVState, error) {
 			return state, err
 		}
 		if !info.Mode().IsRegular() {
-			return state, fmt.Errorf("指定目录中的 %s 必须是普通文件", name)
+			return state, fmt.Errorf("工作区中的 %s 必须是普通文件", name)
 		}
 		state.files[index] = info
 	}

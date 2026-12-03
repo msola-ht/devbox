@@ -11,11 +11,11 @@ Devbox 是面向 macOS、Windows 和 Linux 的桌面开发环境安装管理器�
 3. **装完即独立可用**：不依赖 Devbox 常驻，关掉软件或不开任何项目，已安装工具在终端中均可独立正常使用。
 4. **配置权交由用户**：涉及 Shell `PATH`、镜像源、工具代理等本机配置时，默认不静默改写，但提供**一键写入（带 Devbox 标记块、可一键撤销）**、**一键复制命令**和**清晰提示**。
 
-当前应用提供系统信息采集、运行环境展示、本地快照、应用级代理设置、全局与指定目录（独立 Home）作用范围切换、开发工具检测、按平台本机安装、三端指定目录 `uv` 隔离管理，以及非默认 `PATH` 目录的检测与可选写入。代理设置见[全局代理设计](PROXY_DESIGN.md)。
+当前应用提供系统信息采集、运行环境展示、本地快照、应用级代理设置、全局与工作区（独立 Home）作用范围切换、开发工具检测、按平台本机安装、三端工作区 `uv` 隔离管理，以及非默认 `PATH` 目录的检测与可选写入。代理设置见[全局代理设计](PROXY_DESIGN.md)。
 
 ## 运行环境
 
-概览页展示系统信息与运行环境（默认登录 Shell 和用户主目录），两张卡片各自独立刷新。顶栏右侧提供「全局环境 / 指定目录」切换器：未选目录时默认使用本机系统环境，选定目录后将其作为独立用户主目录（`HOME` / `USERPROFILE`）用于支持目录隔离的工具。工具检测使用 Devbox 进程的 `PATH`，并按工具补查已知的安装路径。
+概览页展示系统信息与运行环境（默认登录 Shell 和用户主目录），两张卡片各自独立刷新。侧栏顶部提供「全局环境 / 工作区」切换器（窄窗口侧栏收起时也在顶栏右侧显示）。未选目录时默认使用本机系统环境，选定目录后将其作为独立用户主目录（`HOME` / `USERPROFILE`）用于支持目录隔离的工具。工具检测使用 Devbox 进程的 `PATH`，并按工具补查已知的安装路径。
 
 ## 工具检测
 
@@ -55,9 +55,9 @@ Corepack 探测关闭联网，默认版本缺少缓存时提示用户安装所�
 | Windows | WinGet 卡片支持安装、修复和手动更新，Chocolatey 卡片支持检测和通过官方引导安装。通过 WinGet 安装 uv、ripgrep、jq、Git、GitHub CLI、CPython 3.14、Node.js LTS 与随附的 npm、pnpm 和 PowerShell 7。系统自带 Windows PowerShell 保持只读，可与 PowerShell 7 并存。 [微软 WinGet 维护](https://github.com/microsoft/winget-cli/blob/master/src/PowerShell/Help/Microsoft.WinGet.Client/Repair-WinGetPackageManager.md) · [Chocolatey 安装](https://chocolatey.org/install) |
 | Ubuntu | 通过 APT 安装 ripgrep、jq、Git、GitHub CLI、Python、Node.js 与 npm、Zsh，版本由发行版仓库提供。amd64 和 arm64 上从 Astral 发行包安装 uv 到 `~/.local/bin`。pnpm 12 通过已有 npm 安装到同一用户目录，需要 Node.js 18 或更新版本。 [APT](https://documentation.ubuntu.com/server/how-to/software/package-management/) · [uv 安装](https://docs.astral.sh/uv/getting-started/installation/) · [pnpm 安装](https://pnpm.io/installation) |
 
-| 指定目录隔离 | macOS、Windows、Linux 三端支持将官方 `uv` / `uvx` 下载核验并安装到 `<指定目录>/.local/bin`。自动检测核验安装记录和文件摘要。管理弹窗支持明确替换来源待确认的入口，并提供已校验安装的更新和二次确认卸载。 |
+| 工作区隔离 | macOS、Windows、Linux 三端支持将官方 `uv` / `uvx` 下载核验并安装到 `<工作区>/.local/bin`。自动检测核验安装记录和文件摘要。管理弹窗支持明确替换来源待确认的入口，并提供已校验安装的更新和二次确认卸载。 |
 
-安装任务由 Go 管理。启动时返回任务标识，离开页面或关闭管理弹窗后任务继续。相同 Homebrew 前缀、同一包管理渠道或同一指定目录一次只执行一个 Devbox 安装任务。系统授权交由原生安装器处理。Homebrew、npm、uv 下载和 WinGet 维护准备阶段可请求取消。WinGet、Chocolatey 与 APT 的原生安装期间请求退出时，窗口保留并提示等待安装结束。
+安装任务由 Go 管理。启动时返回任务标识，离开页面或关闭管理弹窗后任务继续。相同 Homebrew 前缀、同一包管理渠道或同一工作区一次只执行一个 Devbox 安装任务。系统授权交由原生安装器处理。Homebrew、npm、uv 下载和 WinGet 维护准备阶段可请求取消。WinGet、Chocolatey 与 APT 的原生安装期间请求退出时，窗口保留并提示等待安装结束。
 
 ## 职责划分
 

@@ -18,7 +18,7 @@ func OpenContext(ctx context.Context, project string) (*os.Root, error) {
 		return nil, err
 	}
 	if !filepath.IsAbs(project) {
-		return nil, errors.New("请选择指定目录。")
+		return nil, errors.New("请选择工作区目录。")
 	}
 	root, err := os.OpenRoot(project)
 	if err != nil {

@@ -11,7 +11,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [main.go](main.go) | 分派系统代理查询子命令，组装 Go 服务和退出清理，创建窗口并启动 MyGo 应用 |
 | [quit_guard.go](quit_guard.go) | 以原子状态管理关闭拦截、会话结束标记与弹窗防重，支持注册式退出守卫 |
 | [mygo.config.ts](mygo.config.ts) | 配置前端开发地址、构建命令、产物和接口生成路径 |
-| [src/main.tsx](src/main.tsx) | 恢复上次路由，挂载 React、StrictMode、HashRouter 和浮动提示 |
+| [src/main.tsx](src/main.tsx) | 恢复上次路由，挂载 React、StrictMode、HashRouter、代理配置、系统代理状态和浮动提示 |
 | [src/app.tsx](src/app.tsx) | 将合法路由映射为页面，组合应用外壳、导航和页面 |
 | [src/app-routes.ts](src/app-routes.ts) | 定义路由及标题，校验路径，保存与恢复上次页面 |
 | [src/features](src/features/index.md) | 按业务组织页面、组件、Hook 和业务内工具 |
@@ -25,7 +25,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [internal/runtimeenv](internal/runtimeenv/index.md) | 用户主目录和默认登录 Shell 查询 |
 | [internal/shellenv](internal/shellenv/index.md) | Unix 登录 Shell 配置文件的 Devbox `PATH` 标记块检测、写入与移除 |
 | [internal/devtools](internal/devtools/index.md) | 本机开发工具检测与 macOS、Windows、Ubuntu 的安装 |
-| [internal/projectdir](internal/projectdir/index.md) | 指定目录校验、受限目录根打开、子进程独立 Home 覆盖与 `ProjectDialog` MyGo 绑定服务 |
+| [internal/projectdir](internal/projectdir/index.md) | 工作区目录校验、受限目录根打开、子进程独立 Home 覆盖与 `ProjectDialog` MyGo 绑定服务 |
 | [internal/proxy](internal/proxy/index.md) | 代理配置、路由解析和连接检查 |
 | [internal/configfile](internal/configfile/index.md) | 配置文件定位和 JSON 写入 |
 | [internal/localcmd](internal/localcmd/index.md) | 本机命令执行、输出与子进程取消 |
@@ -104,7 +104,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 
 ### 取消、错误与并发
 
-- 页面内的读取和连接检查使用 `AbortController`。刷新会取消同一项的旧请求，离开页面会取消关联读取。代理保存和恢复继续执行，完成后通过全局通知反馈。
+- 读取和连接检查使用 `AbortController`。刷新会取消同一项的旧请求，离开页面会取消页面关联读取。代理配置读取随应用生命周期取消。代理保存和恢复继续执行，完成后通过全局通知反馈。
 - Go 耗时调用接收 `context.Context`，并传给支持取消的系统接口、外部命令和网络操作。每项采集由业务服务设置期限，等待同项缓存读取时也可取消。
 - Go 返回的错误使前端 Promise 拒绝。Hook 将其转换为界面状态，组件展示提示并提供重试；取消的请求保持安静。
 - 多个 MyGo 调用可以同时执行。同项快照读取、重新采集和保存串行执行，不同数据项可并行。文件使用临时文件写入后替换。
@@ -120,11 +120,12 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | Shell PATH 标记块 | `ShellEnvService` 按用户显式操作读写 Unix 登录 Shell 配置文件（`~/.zshrc`、`~/.bash_profile`、`~/.bashrc`、`~/.profile`）中的 `# >>> devbox path >>>` 标记块 |
 | 开发工具检测结果 | `DevToolsService` 的会话内结果，按工具单独刷新 |
 | 工具安装任务与最近输出 | `DevToolsService` 按工具保留本次运行中最近的任务与输出，页面负责查询与展示 |
-| 指定目录的 uv 安装记录 | `DevToolsService` 在 `os.UserConfigDir()/devbox/scoped-uv/` 按规范目录路径保存版本、平台及 uv、uvx 文件摘要 |
+| 工作区的 uv 安装记录 | `DevToolsService` 在 `os.UserConfigDir()/devbox/scoped-uv/` 按规范目录路径保存版本、平台及 uv、uvx 文件摘要 |
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
-| 系统代理展示结果 | `ProxyService` 的 30 秒内存缓存 |
+| 已保存的代理设置和写入状态 | 应用级 React Context，供侧栏与设置页读取 |
+| 系统代理展示结果 | `ProxyService` 管理 30 秒缓存，前端共享最新展示结果 |
 | 代理表单草稿和连接检查状态 | 设置页面的 React 内存状态 |
-| 主题、侧栏展开状态、上次页面、作用范围模式、已确认的工作目录与最近目录 | 前端 `localStorage`，分别由主题、外壳、路由和工作区作用范围模块管理 |
+| 主题、侧栏展开状态、上次页面、作用范围模式、已确认的工作区目录与最近目录 | 前端 `localStorage`，分别由主题、外壳、路由和工作区作用范围模块管理 |
 
 业务数据的存储格式、兼容性和采集策略由 Go 管理。前端本地存储用于界面偏好。主题在 [index.html](index.html) 中先恢复，再由主题模块切换；调整主题存储约定时需要同时核对这两个入口。
 
@@ -207,8 +208,8 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 | `not_found` | 在查找范围内未找到入口，或从已知的 Python 启动别名未找到已安装解释器，包含 `message` |
 | `failed` | 入口无法使用、命令执行失败或超时、版本格式未识别，或探测因整项期限尚未开始，包含 `message` 及已知的 `path` |
 | `unsupported` | 当前平台不适用该项检测，包含 `message` |
-| `project_unavailable` | 当前选中的指定目录不可用或路径已变化，包含 `message` |
-| `unverified` | 指定目录有 uv 或 uvx 文件，安装记录或文件校验未通过，包含已知入口和提示 |
+| `project_unavailable` | 当前选中的工作区目录不可用或路径已变化，包含 `message` |
+| `unverified` | 工作区有 uv 或 uvx 文件，安装记录或文件校验未通过，包含已知入口和提示 |
 | `execution_blocked` | 已通过安装校验的 uv 位于禁止执行的文件系统，保留版本、路径和卸载入口 |
 
 未找到入口或平台不适用时，数组包含一条对应状态。检测结果保存在 Go 进程内。刷新期间显示上次结果，收到新结果后更新对应卡片。请求失败时保留上次结果并提示重试。一次请求失败只影响对应卡片。
@@ -220,15 +221,15 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 | 前端调用 | 行为 |
 | --- | --- |
 | `DevToolsService.getToolInstallOptions()` | 返回各工具在当前平台全局模式下的有序安装渠道列表 |
-| `DevToolsService.getScopedToolInstallOptions()` | 返回当前平台支持在指定目录内安装的工具与渠道列表 |
+| `DevToolsService.getScopedToolInstallOptions()` | 返回当前平台支持在工作区内安装的工具与渠道列表 |
 | `DevToolsService.detectScopedTool(tool, project, refresh)` | 按 `(tool, project)` 作用域检测工具并复用会话缓存；`project` 为空或未实现目录隔离时回退全局检测 |
-| `DevToolsService.startScopedToolAction(tool, channel, project, action, projectRevision)` | 启动全局安装与 WinGet 更新（目录版本传 `0`），或按检测返回的目录版本启动指定目录的 `install`、`replace`、`update`、`uninstall` 任务 |
+| `DevToolsService.startScopedToolAction(tool, channel, project, action, projectRevision)` | 启动全局安装与 WinGet 更新（目录版本传 `0`），或按检测返回的目录版本启动工作区的 `install`、`replace`、`update`、`uninstall` 任务 |
 | `DevToolsService.getScopedToolInstall(tool, project)` | 读取指定工具在该作用域下最近任务的标识、状态、是否可取消、下载进度、提示和最近 16 KiB 合并输出 |
 | `DevToolsService.cancelScopedToolInstall(tool, project, id)` | 请求取消该作用域下标识匹配且尚可取消的任务 |
 
 [Homebrew 安装](internal/devtools/homebrew_install.go) 选用首个可用的 Homebrew，通过绝对路径运行固定的 formula 安装命令。同一个解析后的前缀只运行一个 Devbox 安装任务。Go 将实际入口和 Cellar 位置存入检测模块的会话内路径表。Node.js 和 npm 由 `node@24` 提供，从 formula 的 `opt` 目录复检。子进程采用非交互模式，关闭自动更新、目标包自动升级、清理和已安装依赖方的检查。
 
-[WinGet、APT 和 npm](internal/devtools/package_install.go) 分别使用平台包管理器。WinGet 固定社区源和包标识，跳过升级，由系统呈现安装器和授权。源或软件包需要接受条款时，卡片提示用户到终端查看并处理对应条款。Node.js 和 npm 指定 Wix 安装器。APT 首批支持 Ubuntu，使用固定包名和 `--no-remove`，普通用户通过系统认证代理运行。Ubuntu 的 pnpm 使用首个搭配 Node.js 18 或更新版本的 npm，安装 pnpm 12 到 `~/.local` 并验证 `~/.local/bin/pnpm`。同一渠道一次执行一个本机任务。[Ubuntu uv 安装](internal/devtools/user_uv_install.go) 复用官方发行包下载、SHA-256 核验和解包，在用户工具目录发布 `uv` 和 `uvx`，保留既有入口。应用代理用于 Homebrew、npm 和发行包下载，WinGet 与 APT 使用各自的系统连接设置。
+[WinGet、APT 和 npm](internal/devtools/package_install.go) 分别使用平台包管理器。WinGet 固定社区源和包标识，跳过升级，由系统呈现安装器和授权。源或软件包需要接受条款时，卡片提示用户到终端查看并处理对应条款。Node.js 和 npm 指定 Wix 安装器。APT 首批支持 Ubuntu，使用固定包名和 `--no-remove`，普通用户通过系统认证代理运行。Ubuntu 的 pnpm 使用首个搭配 Node.js 18 或更新版本的 npm，安装 pnpm 12 到 `~/.local` 并验证 `~/.local/bin/pnpm`。同一渠道一次执行一个本机任务。[Ubuntu uv 安装](internal/devtools/user_uv_install.go) 复用官方发行包下载、SHA-256 核验和解包，在用户工具目录发布 `uv` 和 `uvx`，保留既有入口。Homebrew、npm 和发行包下载使用应用代理。WinGet 安装使用 Windows 系统连接设置，Ubuntu APT 安装在系统代理模式下沿用系统配置，手动和直连模式通过当次命令传入相应选项。
 
 [WinGet 维护](internal/devtools/winget_maintenance.go) 使用系统自带 Windows PowerShell。缺少微软的 `Microsoft.WinGet.Client` 模块时，从官方 PowerShell Gallery 安装到当前用户。安装和修复调用 `Repair-WinGetPackageManager`，手动更新先查询微软最新稳定发布，再比较当前版本，只应用严格更新的版本。目标为当前用户，命令结束后复检 WinGet。缺少可用 WinGet 时，依赖它的工具提示先使用 WinGet 卡片。
 
@@ -250,32 +251,34 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 遇到未闭合或重复标记块时拒绝自动写入并报错；非 POSIX Shell（如 `fish`、`csh`、`tcsh`）返回 `supported: false`。共用同一目录的工具卡片通过模块级目录订阅实时同步状态。
 
-## 指定目录与作用范围
+## 工作区与作用范围
 
-应用顶层通过 [environment-scope.tsx](src/features/workspace/environment-scope.tsx) 提供 `EnvironmentScopeProvider`，统一管理全局与指定目录作用范围（`mode: "global" | "project"`）、当前确认的指定目录和最近使用过的目录列表（最多 5 条）。默认处于 `global`（本机系统环境），不自动创建目录。用户通过顶栏右侧的 [scope-switcher.tsx](src/features/workspace/scope-switcher.tsx) 选择并校验目录后切入指定目录模式，支持一键切回全局、切换最近目录、复制路径与打开目录。目录历史、检测和任务均使用已确认的路径，保留目录名中的空格。启动恢复 `project` 模式时自动校验目录有效性，失效则回退到 `global` 并提示。
+应用顶层通过 [environment-scope.tsx](src/features/workspace/environment-scope.tsx) 提供 `EnvironmentScopeProvider`，统一管理全局与工作区作用范围（`mode: "global" | "project"`）、当前确认的工作区目录和最近使用过的目录列表（最多 5 条）。默认处于 `global`（本机系统环境），不自动创建目录。侧栏顶部提供 [scope-switcher.tsx](src/features/workspace/scope-switcher.tsx) 作为主切换入口，窄窗口侧栏收起时顶栏右侧显示同一切换器，从抽屉成功切换作用范围后返回页面。选择并校验目录后切入工作区模式，支持一键切回全局、切换最近目录、复制路径与打开目录。目录历史、检测和任务均使用已确认的路径，保留目录名中的空格。启动恢复 `project` 模式时自动校验目录有效性，失效则回退到 `global` 并提示。
 
-**子进程用户目录约定**：[home_env.go](internal/projectdir/home_env.go) 提供 `projectdir.ApplyHomeEnv(baseEnv, homeDir)`，供后续确实需要在指定目录运行的子进程使用：
+**子进程用户目录约定**：[home_env.go](internal/projectdir/home_env.go) 提供 `projectdir.ApplyHomeEnv(baseEnv, homeDir)`，供后续确实需要在工作区运行的子进程使用：
 - `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
 
-演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在指定目录模式下于顶部摘要行单行展示就绪数、目录路径及复制/打开快捷操作，并由后端 `DevToolsService.getScopedToolInstallOptions()` 动态决定哪些工具启用目录隔离安装（未支持目录隔离的工具自动回退全局检测与渠道）。后续接入具体工具（如 `Node`、`Python`、`ripgrep`、`jq`、`Codex` 等）的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
+演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在工作区模式下于顶部摘要行单行展示就绪数、目录路径及复制/打开快捷操作，并由后端 `DevToolsService.getScopedToolInstallOptions()` 动态决定哪些工具启用目录隔离安装（未支持目录隔离的工具自动回退全局检测与渠道）。后续接入具体工具（如 `Node`、`Python`、`ripgrep`、`jq`、`Codex` 等）的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
 
-### 指定目录工具隔离（当前接入：`uv`）
+### 工作区工具隔离（当前接入：`uv`）
 
-`DevToolsService` 通过上述统一的按作用域检测与多动作任务接口，支持后续所有目录隔离工具复用。当前 `uv` 已接入 macOS、Linux 与 Windows 三端的指定目录隔离：
-- **落盘位置**：`<指定目录>/.local/bin/`（Unix 为 `uv`、`uvx`，Windows 为 `uv.exe`、`uvx.exe`）。检测返回会话内目录身份版本。提交使用卡片上次检测的版本在内存中取得目标身份，登记后由任务打开目录并核对身份。任务通过受限目录根执行目标检查、暂存、发布和清理。目录路径发生变化或工具路径包含符号链接时，返回具体错误。
+`DevToolsService` 通过上述统一的按作用域检测与多动作任务接口，支持后续所有目录隔离工具复用。当前 `uv` 已接入 macOS、Linux 与 Windows 三端的工作区隔离：
+- **落盘位置**：`<工作区>/.local/bin/`（Unix 为 `uv`、`uvx`，Windows 为 `uv.exe`、`uvx.exe`）。检测返回会话内目录身份版本。提交使用卡片上次检测的版本在内存中取得目标身份，登记后由任务打开目录并核对身份。任务通过受限目录根执行目标检查、暂存、发布和清理。目录路径发生变化或工具路径包含符号链接时，返回具体错误。
 - **下载与校验**：[uv_release.go](internal/devtools/uv_release.go) 通过 [github_release.go](internal/devtools/github_release.go) 对 `https://github.com/astral-sh/uv/releases/latest` 发起 `HEAD` 请求解析 302 跳转获取最新版本号（不消耗 `api.github.com` 匿名限流配额，查询期限 15 秒），下载对应 `.sha256` 校验文件后，由 Grab 在五分钟内下载对应平台架构的 `.tar.gz` 或 `.zip` 发行包并强制核验 SHA-256，每 200 毫秒采样下载百分比。
 - **提交与恢复**：[scoped_uv_install.go](internal/devtools/scoped_uv_install.go) 在应用私有临时目录解包，再复制到工具目录内的暂存位置。提交前复核目录和入口身份，随后以禁止覆盖重命名备份旧入口、发布新文件，并写入安装记录。卸载使用相同的备份和恢复流程，在确认入口移除后删除记录。从工具目录移入私有暂存目录后若身份核对失败，先尝试将实际移走的入口放回原位，再回退其他已移动的入口。原位已被占用或恢复失败时保留暂存文件，在任务详情及日志中报告位置。清理只处理身份匹配的暂存文件，再移除空目录。提交成功后复检原来打开的目录，确认版本或卸载结果。
 - **任务取消与退出**：打开目录、入口探测、摘要读取、解包和暂存复制在系统调用或分块读写之间检查取消。已进入的同步文件系统调用需要先返回。提交边界与取消请求和退出决策由同一把任务锁协调。应用退出时只等待已开始的文件和记录提交或恢复。阻塞在准备、临时文件清理或只读复检中的任务可以随应用结束，临时文件可能留下。提交后的任务按已发生的写入和复检结果反馈。
 - **自动检测与旧版本**：[scoped_uv_record.go](internal/devtools/scoped_uv_record.go) 对照应用侧记录读取普通文件的摘要，读取结束后复核两个入口的身份。卡片检测与任务共用这一校验。macOS 和 Linux 查询打开的文件所在卷是否禁止执行。旧版、自装或内容已变化的入口显示「已有入口，来源待确认」，由用户在管理弹窗选择「用官方版本替换」。更新和卸载只面向文件校验通过的安装，运行受限的安装可卸载。
-- **检测与任务联动**：每项指定目录任务结束时使该工具和目录的检测缓存失效。任务内复检用于判定任务结果，卡片重新读取终态时的磁盘状态。检测结果和目录身份作为同一份快照发布，取消检测请求时保留最近有效的快照。普通读取可直接取得已有快照，目录检测的五秒预算包含等待同项读槽的时间。页面按工具和目录挂载卡片，切换时取消原卡片读取，后台任务继续运行。发现终态时取消旧检测请求并读取当前结果，返回页面后可从管理弹窗查看该目录的最近任务和日志。刷新期间保留该卡片上次有效结果，等待当前检测后按实际状态提供安装、替换、更新、卸载或重新检测入口。目录模式的工具卡片省略全局 Shell `PATH` 写入入口。
-- **跨作用域检测**：全局 uv 可以通过搜索路径命中指定目录中的入口。指定目录 uv 的提交或回退结束后，使全局 uv 检测缓存失效。全局 Astral uv 安装使用解析后的工具目录协调占用、暂存、发布和回退。若写入该目录也能影响指定目录检测，则使对应规范目录的缓存失效。应用通过类型化事件 `uvEntriesChanged` 通知正在显示对应作用域的 uv 卡片重读，参数为空表示全局，否则为对应的规范目录路径。任务与日志仍由提交任务时的作用域管理。
+- **检测与任务联动**：每项工作区任务结束时使该工具和目录的检测缓存失效。任务内复检用于判定任务结果，卡片重新读取终态时的磁盘状态。检测结果和目录身份作为同一份快照发布，取消检测请求时保留最近有效的快照。普通读取可直接取得已有快照，目录检测的五秒预算包含等待同项读槽的时间。页面按工具和目录挂载卡片，切换时取消原卡片读取，后台任务继续运行。发现终态时取消旧检测请求并读取当前结果，返回页面后可从管理弹窗查看该目录的最近任务和日志。刷新期间保留该卡片上次有效结果，等待当前检测后按实际状态提供安装、替换、更新、卸载或重新检测入口。目录模式的工具卡片省略全局 Shell `PATH` 写入入口。
+- **跨作用域检测**：全局 uv 可以通过搜索路径命中工作区中的入口。工作区 uv 的提交或回退结束后，使全局 uv 检测缓存失效。全局 Astral uv 安装使用解析后的工具目录协调占用、暂存、发布和回退。若写入该目录也能影响工作区检测，则使对应规范目录的缓存失效。应用通过类型化事件 `uvEntriesChanged` 通知正在显示对应作用域的 uv 卡片重读，参数为空表示全局，否则为对应的规范目录路径。任务与日志仍由提交任务时的作用域管理。
 
 ## 代理设置
 
 设置页通过 [use-proxy-settings.ts](src/features/settings/use-proxy-settings.ts) 管理表单，使用 [proxy-settings-card.tsx](src/features/settings/proxy-settings-card.tsx) 展示代理模式。默认系统代理；手动模式选择 `127.0.0.1:7890`、`127.0.0.1:7897` 或自定义主机与端口，HTTP 和 SOCKS5 使用同一个地址。代理地址不包含认证信息。
 
-保存和恢复通过浮动提示报告结果，连接检查在表单底部展示最近一次结果摘要并在草稿变化或保存后清除。保存和恢复完成后反馈写入结果，切回设置页时等待进行中的写入结束再读配置。[系统代理状态](src/features/settings/use-system-proxy.ts) 在系统模式显示时及窗口聚焦时读取，Go 复用 30 秒内的展示结果。系统代理刷新期间保留上次读取结果。系统配置和访问 `example.com` 的实际路由在同一个三列网格中展示。后端返回配置类型、路由状态、协议和去掉认证信息的地址。前端按这些字段合并重复项并生成中文标签。macOS 上有自动配置时单独列出实际路由。其他平台展示实际路由。
+[代理配置 Provider](src/features/settings/proxy-config.tsx) 在应用挂载时读取已保存配置，协调侧栏与设置页的写入。[侧栏底部](src/features/settings/proxy-mode-switcher.tsx) 展示已保存模式，选择其他模式后立即保存，手动模式使用上次保存的地址。设置页跟随最新配置并保留未保存的草稿，手动地址的草稿随手动模式一同保留。配置读取失败或无效时可重试。写入成功后更新共享配置，写入结果通过浮动提示反馈。设置页在写入期间禁用提交和发起连接检查，正在运行的检查仍可取消。草稿或已保存配置变更后，旧检查结果失效。已保存配置变更时也取消仍在执行的检查。
+
+[系统代理状态](src/features/settings/system-proxy.tsx) 由设置页与侧栏共享。设置页展示系统模式、打开侧栏代理菜单或任一界面可见时窗口聚焦，都会请求读取。两处共用进行中的请求，最后一个订阅离开时取消读取。Go 复用 30 秒内的展示结果，前端刷新期间保留上次读取结果。侧栏菜单优先展示访问 `example.com` 的 HTTPS 或 HTTP 代理路由。没有代理路由时，展示示例直连或解析失败，并按 HTTPS、HTTP、SOCKS 的顺序单独标明可用的系统配置地址。设置页通过三列网格展示系统配置和示例路由。后端返回配置类型、路由状态、协议和去掉认证信息的地址。前端按这些字段合并重复项并生成中文标签。macOS 上有自动配置时单独列出实际路由。其他平台展示实际路由。
 
 | 前端调用 | 行为 |
 | --- | --- |
