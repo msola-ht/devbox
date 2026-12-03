@@ -38,6 +38,7 @@ export interface PathStatus {
   managed: boolean;
   profilePath: string;
   exportCommand: string;
+  backupPath?: string;
 }
 
 export type RouteStatus = "direct" | "proxy" | "error";

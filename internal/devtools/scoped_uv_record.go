@@ -22,6 +22,7 @@ type scopedUVRecord struct {
 	Version string    `json:"version"`
 	OS      string    `json:"os"`
 	Arch    string    `json:"arch"`
+	Asset   string    `json:"asset,omitempty"`
 	Digests [2]string `json:"sha256"`
 }
 
@@ -29,6 +30,7 @@ type scopedUVState struct {
 	bin              fs.FileInfo
 	files            [2]fs.FileInfo
 	version          string
+	asset            string
 	executionBlocked bool
 }
 
@@ -46,7 +48,7 @@ func (state scopedUVState) hasFiles() bool {
 }
 
 func (state scopedUVState) matches(other scopedUVState) bool {
-	return state.version == other.version && state.sameFiles(other)
+	return state.version == other.version && state.asset == other.asset && state.sameFiles(other)
 }
 
 func (state scopedUVState) sameFiles(other scopedUVState) bool {
@@ -161,6 +163,7 @@ func verifyScopedUVRecord(ctx context.Context, root *os.Root, state *scopedUVSta
 		state.executionBlocked = state.executionBlocked || blocked
 	}
 	state.version = record.Version
+	state.asset = record.Asset
 	return nil
 }
 

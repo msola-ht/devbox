@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,7 +11,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"devbox/internal/localcmd"
 	"devbox/internal/runtimeenv"
 )
 
@@ -32,6 +33,7 @@ type PathStatus struct {
 	Managed       bool   `json:"managed"`
 	ProfilePath   string `json:"profilePath"`
 	ExportCommand string `json:"exportCommand"`
+	BackupPath    string `json:"backupPath,omitempty"`
 }
 
 type shellProfile struct {
@@ -43,8 +45,9 @@ type shellProfile struct {
 
 // Service manages opt-in Devbox PATH entries inside the user's shell profile.
 type Service struct {
-	mu  sync.Mutex
-	env *runtimeenv.Service
+	mu      sync.Mutex
+	env     *runtimeenv.Service
+	commits profileCommits
 }
 
 // NewService creates a shell environment helper backed by runtimeenv.Service.
@@ -88,15 +91,15 @@ func (s *Service) inspect(ctx context.Context, dir string) (PathStatus, error) {
 	if !profile.supported {
 		return PathStatus{Supported: false, Dir: clean}, nil
 	}
-	content, _, err := readProfile(profile.fullPath)
+	snapshot, err := readProfile(ctx, profile.fullPath)
 	if err != nil {
 		return PathStatus{}, err
 	}
-	managedDirs, err := parseManagedDirs(content)
+	managedDirs, err := parseManagedDirs(snapshot.content)
 	if err != nil {
 		return PathStatus{}, err
 	}
-	return buildPathStatus(clean, profile, content, managedDirs), nil
+	return buildPathStatus(clean, profile, snapshot.content, managedDirs), nil
 }
 
 func (s *Service) update(ctx context.Context, dir string, add bool) (PathStatus, error) {
@@ -124,21 +127,26 @@ func (s *Service) update(ctx context.Context, dir string, add bool) (PathStatus,
 	if err != nil {
 		return PathStatus{}, fmt.Errorf("无法定位 %s 的写入目标（%v）。", profile.display, err)
 	}
-	content, mode, err := readProfile(targetFile)
+	snapshot, err := readProfile(ctx, targetFile)
 	if err != nil {
 		return PathStatus{}, fmt.Errorf("无法读取 %s（%v）。", profile.display, err)
 	}
+	content := snapshot.content
 	nextContent, managedDirs, changed, err := rewriteManagedBlock(content, clean, add)
 	if err != nil {
 		return PathStatus{}, err
 	}
+	var backupPath string
 	if changed {
-		if err := writeAtomic(targetFile, []byte(nextContent), mode); err != nil {
+		backupPath, err = s.writeProfile(ctx, targetFile, snapshot, nextContent)
+		if err != nil {
 			return PathStatus{}, fmt.Errorf("无法写入 %s（%v）。", profile.display, err)
 		}
 		content = nextContent
 	}
-	return buildPathStatus(clean, profile, content, managedDirs), nil
+	status := buildPathStatus(clean, profile, content, managedDirs)
+	status.BackupPath = backupPath
+	return status, nil
 }
 
 func buildPathStatus(clean string, profile shellProfile, content string, managedDirs []string) PathStatus {
@@ -159,40 +167,76 @@ func (s *Service) resolveProfile(ctx context.Context) (shellProfile, error) {
 	if err != nil {
 		return shellProfile{}, err
 	}
+	shell := strings.TrimSpace(info.LoginShell)
+	if shell == "" {
+		return shellProfile{}, errors.New("无法确定默认登录 Shell，请在概览页刷新运行环境后重试，或手动配置 PATH。")
+	}
 	home := info.HomeDir
 	if home == "" {
 		home, err = os.UserHomeDir()
-		if err != nil || !filepath.IsAbs(home) {
+		if err != nil {
 			return shellProfile{}, errors.New("无法确定用户主目录。")
 		}
 	}
+	if !filepath.IsAbs(home) {
+		return shellProfile{}, errors.New("用户主目录不是绝对路径，请手动配置 PATH。")
+	}
+	profileDir := home
 	var name string
-	shell := strings.TrimSpace(info.LoginShell)
-	if shell == "" {
-		name = ".profile"
-	} else {
-		switch filepath.Base(shell) {
-		case "zsh":
-			name = ".zshrc"
-		case "bash":
-			if runtime.GOOS == "darwin" {
-				name = ".bash_profile"
-			} else {
-				name = ".bashrc"
-			}
-		case "sh", "dash", "ash", "ksh":
-			name = ".profile"
-		default:
-			// Non-POSIX shells such as fish/csh/tcsh use incompatible syntax/profile files.
-			return shellProfile{home: home, supported: false}, nil
+	switch filepath.Base(shell) {
+	case "zsh":
+		name = ".zshrc"
+		profileDir, err = resolveZshDirectory(ctx, shell)
+		if err != nil {
+			return shellProfile{}, err
 		}
+	case "bash":
+		if runtime.GOOS == "darwin" {
+			name, err = bashLoginProfile(ctx, home)
+			if err != nil {
+				return shellProfile{}, err
+			}
+		} else {
+			name = ".bashrc"
+		}
+	case "sh", "dash", "ash", "ksh":
+		name = ".profile"
+	default:
+		// Non-POSIX shells such as fish/csh/tcsh use incompatible syntax/profile files.
+		return shellProfile{home: home, supported: false}, nil
+	}
+	fullPath := filepath.Join(profileDir, name)
+	display := fullPath
+	if filepath.Clean(profileDir) == filepath.Clean(home) {
+		display = "~/" + name
 	}
 	return shellProfile{
 		home:      home,
-		fullPath:  filepath.Join(home, name),
-		display:   "~/" + name,
+		fullPath:  fullPath,
+		display:   display,
 		supported: true,
 	}, nil
+}
+
+// A non-interactive Zsh reads .zshenv, where ZDOTDIR is commonly set, without
+// loading interactive plugins from .zshrc. Delimit the result from startup output.
+func resolveZshDirectory(ctx context.Context, shell string) (string, error) {
+	if !filepath.IsAbs(shell) {
+		return "", errors.New("默认 Zsh 不是绝对路径，请手动配置 PATH。")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	const marker = "\x00devbox-zdotdir\x00"
+	output, err := localcmd.Output(ctx, shell, []string{"-c", `printf '\000devbox-zdotdir\000%s\000' "${ZDOTDIR-$HOME}"`}, nil)
+	if err != nil {
+		return "", fmt.Errorf("无法读取 Zsh 配置目录，请重试或手动配置 PATH（%w）。", err)
+	}
+	_, result, found := strings.Cut(string(output), marker)
+	dir, _, terminated := strings.Cut(result, "\x00")
+	if !found || !terminated || !filepath.IsAbs(dir) {
+		return "", errors.New("Zsh 未返回有效的绝对配置目录，请手动配置 PATH。")
+	}
+	return dir, nil
 }
 
 func resolveWritableTarget(profilePath string) (string, error) {
@@ -337,26 +381,6 @@ func isDirInEnvPath(target string) bool {
 	return false
 }
 
-func readProfile(path string) (string, fs.FileMode, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", 0o644, nil
-	}
-	if err != nil {
-		return "", 0, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return "", 0, err
-	}
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return "", 0, err
-	}
-	return string(data), info.Mode().Perm(), nil
-}
-
 func parseManagedDirs(content string) ([]string, error) {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	startIdx, endIdx, found, err := findManagedBlock(lines)
@@ -470,27 +494,4 @@ func rewriteManagedBlock(content, targetDir string, add bool) (next string, dirs
 		return "", dirs, true, nil
 	}
 	return strings.Join(out, "\n") + "\n", dirs, true, nil
-}
-
-func writeAtomic(path string, data []byte, perm fs.FileMode) error {
-	dir := filepath.Dir(path)
-	file, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	tempPath := file.Name()
-	defer os.Remove(tempPath)
-	if err := file.Chmod(perm); err != nil {
-		_ = file.Close()
-		return err
-	}
-	_, writeErr := file.Write(data)
-	closeErr := file.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(tempPath, path)
 }

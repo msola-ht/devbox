@@ -8,17 +8,24 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 
 	"devbox/internal/localcmd"
+	"devbox/internal/readcache"
 
 	"github.com/egoist/mygo/netproxy"
 )
 
 const systemRouteCommand = "--devbox-system-proxy-route"
 
-// systemRoute uses a child environment because netproxy.Proxy skips the OS
-// resolver if any proxy environment variable is set.
+var systemRoutes struct {
+	sync.Mutex
+	byTarget map[string]*readcache.Cache[*url.URL]
+}
+
+// systemRoute isolates platform resolvers so request cancellation also stops
+// a blocked PAC lookup. Successful routes, including direct, live for five seconds.
 func systemRoute(req *http.Request) (*url.URL, error) {
 	switch runtime.GOOS {
 	case "darwin", "linux", "windows":
@@ -26,13 +33,35 @@ func systemRoute(req *http.Request) (*url.URL, error) {
 		return nil, nil // MyGo has no system resolver on these platforms.
 	}
 
+	ctx, cancel := context.WithTimeout(req.Context(), 6*time.Second)
+	defer cancel()
+	target := url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host, Path: "/"}
+	key := target.String()
+	systemRoutes.Lock()
+	cache := systemRoutes.byTarget[key]
+	if cache == nil {
+		if systemRoutes.byTarget == nil || len(systemRoutes.byTarget) >= 256 {
+			systemRoutes.byTarget = make(map[string]*readcache.Cache[*url.URL])
+		}
+		cache = &readcache.Cache[*url.URL]{}
+		systemRoutes.byTarget[key] = cache
+	}
+	systemRoutes.Unlock()
+	address, err := cache.Read(ctx, false, 5*time.Second, func(ctx context.Context) (*url.URL, error) {
+		return querySystemRoute(ctx, target)
+	})
+	if err != nil || address == nil {
+		return nil, err
+	}
+	result := *address
+	return &result, nil
+}
+
+func querySystemRoute(ctx context.Context, target url.URL) (*url.URL, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(req.Context(), 6*time.Second)
-	defer cancel()
-	target := url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host, Path: "/"}
 	env := stripProxyEnv(os.Environ())
 	output, err := localcmd.Output(ctx, executable, []string{systemRouteCommand, target.String()}, env)
 	if err != nil || len(output) == 0 {
