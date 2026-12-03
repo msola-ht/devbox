@@ -73,7 +73,10 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
   },
 };
 
+export type ProjectScopeBehavior = "isolated" | "global_only";
+
 interface ToolPolicyDescriptor {
+  projectScope?: ProjectScopeBehavior;
   companion?: InstallTool;
   prerequisite?: {
     tool: InstallTool;
@@ -90,12 +93,29 @@ interface ToolPolicyDescriptor {
 }
 
 const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
+  gh: {
+    projectScope: "isolated",
+  },
+  jq: {
+    projectScope: "isolated",
+  },
+  ripgrep: {
+    projectScope: "isolated",
+  },
+  python: {
+    projectScope: "isolated",
+  },
+  uv: {
+    projectScope: "isolated",
+  },
   node: {
+    projectScope: "isolated",
     companion: "npm",
     targetName: () => "Node.js 和 npm",
     explicitAriaLabel: true,
   },
   npm: {
+    projectScope: "isolated",
     companion: "node",
     prerequisite: {
       tool: "node",
@@ -103,6 +123,9 @@ const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
     },
     targetName: (name, channel) => (channel === "apt" ? name : "Node.js 和 npm"),
     explicitAriaLabel: true,
+  },
+  pnpm: {
+    projectScope: "isolated",
   },
   powershell: {
     targetName: () => "PowerShell 7",
@@ -128,6 +151,10 @@ const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
     showHelpWithoutAction: (results) => results.some(({ status }) => status === "failed"),
   },
 };
+
+export function getProjectScopeBehavior(tool: InstallTool): ProjectScopeBehavior {
+  return toolDescriptors[tool]?.projectScope ?? "global_only";
+}
 
 export function getChannelDescriptor(channel: InstallChannel): ChannelDescriptor {
   return channelDescriptors[channel];

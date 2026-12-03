@@ -47,7 +47,7 @@ export function ProjectDirectoryBar() {
               variant="outline"
               disabled={busy}
               focusableWhenDisabled
-              onClick={() => void state.selectDirectory()}
+              onClick={() => void state.selectDirectory({ activateProject: true })}
             >
               {operation === "selecting"
                 ? "选择中…"

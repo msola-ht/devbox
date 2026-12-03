@@ -31,7 +31,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [internal/localcmd](internal/localcmd/index.md) | 本机命令执行、输出与子进程取消 |
 | [internal/readcache](internal/readcache/index.md) | 同项读取协调与会话内结果复用 |
 
-应用外壳通过属性接收侧栏、面包屑和页面内容。页面组合业务组件；导航组织入口与路由信息。新增业务沿用 `src/features/<业务>` 和 `internal/<业务>` 的组织方式。
+应用外壳通过属性接收侧栏、面包屑、页头操作区和页面内容。页面组合业务组件；导航组织入口与路由信息。新增业务沿用 `src/features/<业务>` 和 `internal/<业务>` 的组织方式。
 
 ## 模块边界与依赖方向
 
@@ -123,7 +123,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
 | 系统代理展示结果 | `ProxyService` 的 30 秒内存缓存 |
 | 代理表单草稿和连接检查状态 | 设置页面的 React 内存状态 |
-| 主题、侧栏展开状态、上次页面、已确认的工作目录 | 前端 `localStorage`，分别由主题、外壳、路由和概览模块管理 |
+| 主题、侧栏展开状态、上次页面、作用范围模式、已确认的工作目录与最近目录 | 前端 `localStorage`，分别由主题、外壳、路由和工作区作用范围模块管理 |
 
 业务数据的存储格式、兼容性和采集策略由 Go 管理。前端本地存储用于界面偏好。主题在 [index.html](index.html) 中先恢复，再由主题模块切换；调整主题存储约定时需要同时核对这两个入口。
 
@@ -246,11 +246,15 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 遇到未闭合或重复标记块时拒绝自动写入并报错；非 POSIX Shell（如 `fish`、`csh`、`tcsh`）返回 `supported: false`。共用同一目录的工具卡片通过模块级目录订阅实时同步状态。
 
-## 工作目录
+## 工作目录与作用范围
 
-概览页的[工作目录条](src/features/workspace/project-directory-bar.tsx) 通过 [use-project-directory.ts](src/features/workspace/use-project-directory.ts) 管理目录状态：调用 `ProjectDialog.selectDirectory()` 选择目录后直接通过 `ProjectDialog.validateDirectory()` 校验并生效保存；失败时保留当前目录并提示错误。离开概览会取消进行中的校验或初始化。
+应用顶层通过 [environment-scope.tsx](src/features/workspace/environment-scope.tsx) 提供 `EnvironmentScopeProvider`，统一管理全局与指定目录作用范围（`mode: "global" | "project"`）、当前确认的工作目录和最近使用过的目录列表（最多 5 条）。顶栏右侧通过 [scope-switcher.tsx](src/features/workspace/scope-switcher.tsx) 提供「全局环境 / 指定目录」下拉切换、最近目录快速切换、选择新目录、复制路径与打开目录。
 
-打开概览且没有保存工作目录时，`ProjectDialog.createDefaultDirectory()` 创建或复用用户主目录下的 `.heforge-devbox` 并保存当前目录与默认目录路径，避免切页后重复初始化。概览提供复制路径和通过文件夹图标调用 `ProjectDialog.openDirectory()` 打开当前生效的工作目录；当前使用自选目录时提供恢复默认目录的图标，点击后直接恢复并保存。
+概览页的[工作目录条](src/features/workspace/project-directory-bar.tsx) 通过 [use-project-directory.ts](src/features/workspace/use-project-directory.ts) 共享同一份作用范围状态：调用 `ProjectDialog.selectDirectory()` 选择目录后直接通过 `ProjectDialog.validateDirectory()` 校验并生效保存；失败时保留当前目录并提示错误。
+
+打开应用且没有保存工作目录时，`ProjectDialog.createDefaultDirectory()` 创建或复用用户主目录下的 `.heforge-devbox` 并保存当前目录与默认目录路径，默认仍保持 `global` 作用范围。概览提供复制路径和通过文件夹图标调用 `ProjectDialog.openDirectory()` 打开当前生效的工作目录；当前使用自选目录时提供恢复默认目录的图标，点击后直接恢复并保存。
+
+演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，并由 [install-policy.ts](src/features/devtools/install-policy.ts) 声明每个工具在指定目录模式下的行为（`isolated` 支持装入 `<目录>/.devbox/tools`，`global_only` 沿用全局）。当前前端已完成顶栏切换、页面作用域提示与工具卡片标识预留；后续接入各工具的目录级检测、安装、更新、卸载与终端激活时，沿同一作用范围上下文扩展后端接口与卡片操作。
 
 ### 保留的项目 uv 服务
 

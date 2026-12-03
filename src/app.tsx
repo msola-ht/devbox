@@ -8,6 +8,8 @@ import { PageBreadcrumb } from "@/features/navigation/page-breadcrumb";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { AppShell } from "@/features/shell/app-shell";
 import { ThemeToggle } from "@/features/theme/theme-toggle";
+import { EnvironmentScopeProvider } from "@/features/workspace/environment-scope";
+import { ScopeSwitcher } from "@/features/workspace/scope-switcher";
 import { WorkspacePage } from "@/features/workspace/workspace-page";
 
 const pageComponents: Record<AppPath, ComponentType> = {
@@ -29,14 +31,21 @@ export function App() {
   const Page = pageComponents[pathname];
 
   return (
-    <AppShell
-      sidebar={<AppSidebar />}
-      breadcrumb={<PageBreadcrumb items={[...route.parents, route.title]} />}
-      headerAction={<ThemeToggle />}
-    >
-      <div className="grid w-full gap-4">
-        <Page />
-      </div>
-    </AppShell>
+    <EnvironmentScopeProvider>
+      <AppShell
+        sidebar={<AppSidebar />}
+        breadcrumb={<PageBreadcrumb items={[...route.parents, route.title]} />}
+        headerAction={
+          <>
+            <ScopeSwitcher />
+            <ThemeToggle />
+          </>
+        }
+      >
+        <div className="grid w-full gap-4">
+          <Page />
+        </div>
+      </AppShell>
+    </EnvironmentScopeProvider>
   );
 }

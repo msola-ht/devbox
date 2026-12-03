@@ -41,7 +41,9 @@ export function AppShell({ sidebar, breadcrumb, headerAction, children }: AppShe
                 className="mr-2 h-4 data-[orientation=vertical]:self-center"
               />
               {breadcrumb}
-              {headerAction && <div className="ml-auto">{headerAction}</div>}
+              {headerAction && (
+                <div className="ml-auto flex min-w-0 items-center gap-2">{headerAction}</div>
+              )}
             </div>
           </header>
           <div className="flex flex-1 flex-col p-4">{children}</div>

@@ -2,9 +2,9 @@
 
 定义工具目录，在开发工具页展示检测结果，提供单项刷新和按平台适用的本机安装操作。
 
-- [dev-tools-page.tsx](dev-tools-page.tsx) 按平台分组展示工具，提供页面级就绪摘要与全部刷新，读取多渠道安装选项，并协调跨卡片的关联刷新与依赖。
+- [dev-tools-page.tsx](dev-tools-page.tsx) 按平台分组展示工具，读取应用级作用范围上下文，提供页面级就绪摘要与全部刷新、多渠道安装选项读取，并协调跨卡片的关联刷新与依赖。
 - [tool-catalog.ts](tool-catalog.ts) 定义工具分组、顺序、检测方法和展示平台。
-- [install-policy.ts](install-policy.ts) 以渠道与工具注册表收敛安装策略、帮助链接、前置依赖提示与维护动作。
+- [install-policy.ts](install-policy.ts) 以渠道与工具注册表收敛安装策略、目录隔离支持声明、帮助链接、前置依赖提示与维护动作。
 - [tool-card.tsx](tool-card.tsx) 组合工具状态摘要、单项刷新、内联重试提示和详情入口。
 - [tool-results.tsx](tool-results.tsx) 渲染检测状态、安装来源、可复制路径提示和安装详情弹窗。
 - [tool-install-action.tsx](tool-install-action.tsx) 展示外链引导或受管多渠道安装入口、状态、取消与进度。

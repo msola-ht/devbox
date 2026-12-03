@@ -23,6 +23,7 @@ import { useRefreshable } from "@/hooks/use-refreshable";
 import { cn } from "@/lib/utils";
 import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
+import { getProjectScopeBehavior } from "./install-policy";
 import { ToolInstallAction } from "./tool-install-action";
 import { ToolPathAction } from "./tool-path-action";
 import { ToolResult, ToolResultsDialog } from "./tool-results";
@@ -31,6 +32,7 @@ interface ToolCardProps {
   id: InstallTool;
   name: string;
   description: string;
+  activeProject?: string;
   detect: Cancellable<[boolean], ToolDetection[]>;
   channels: readonly InstallChannel[];
   recheckRevision: number;
@@ -45,6 +47,7 @@ export function ToolCard({
   id,
   name,
   description,
+  activeProject = "",
   detect,
   channels,
   recheckRevision,
@@ -195,6 +198,11 @@ export function ToolCard({
               <ItemTitle>检测中…</ItemTitle>
             </ItemContent>
           </Item>
+        )}
+        {activeProject && (
+          <p className="text-xs text-muted-foreground">
+            {getProjectScopeBehavior(id) === "isolated" ? "支持目录隔离" : "沿用全局"}
+          </p>
         )}
       </CardContent>
       {available && summary?.path && <ToolPathAction executablePath={summary.path} />}
