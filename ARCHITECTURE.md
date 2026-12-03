@@ -153,7 +153,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 
 ### 页面加载与刷新
 
-[概览页](src/features/workspace/workspace-page.tsx) 分别读取系统信息和运行环境，两张卡片通过共用 [info-card.tsx](src/components/info-card.tsx) 各自提供独立刷新与失败重试。首次读取期间显示骨架占位，刷新期间保留已有数据，系统信息卡片展示采集时间。离开页面时取消两项读取。
+[概览页](src/features/workspace/workspace-page.tsx) 分别读取系统信息和运行环境，两张卡片通过共用 [info-card.tsx](src/components/info-card.tsx) 各自提供独立刷新与失败重试。首次读取期间显示骨架占位，刷新期间保留已有数据。离开页面时取消两项读取。
 
 ### 快照文件
 
@@ -254,19 +254,25 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 - `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
 
-演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在指定目录模式下于顶部摘要行单行展示本机就绪数、目录路径及复制/打开快捷操作，并由 [install-policy.ts](src/features/devtools/install-policy.ts) 声明每个工具的目录隔离策略（`isolated` 支持目录隔离，`global_only` 沿用全局）。后续接入具体工具（如 `uv`、Codex 等）的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
+演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在指定目录模式下于顶部摘要行单行展示就绪数、目录路径及复制/打开快捷操作，并由后端 `DevToolsService.getScopedToolInstallOptions()` 动态决定哪些工具启用目录隔离安装（未支持目录隔离的工具自动回退全局检测与渠道）。后续接入具体工具（如 `Node`、`Python`、`ripgrep`、`jq`、`Codex` 等）的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
 
-### 保留的项目 uv 服务
+### 指定目录工具隔离（当前接入：`uv`）
 
-项目 uv 的检测、安装、更新和卸载接口仍在 Go 服务和生成绑定中。项目操作通过 `startUVInstall(project)`、`startProjectUVUpdate(project)`、`startProjectUVUninstall(project)` 启动，由 `getUVInstall(project)` 和 `cancelUVInstall(project, id)` 读取及取消。空目录的旧 uv 安装调用仍指向同一个 Homebrew uv 任务。开发工具页撤下了项目操作入口。[早期项目工具设计](PROJECT_ENV_DESIGN.md) 记录原先的界面和流程。
+`DevToolsService` 提供统一的按作用域检测与多动作任务接口，供后续所有支持目录隔离的工具复用：
 
-[uv 发行包下载](internal/devtools/uv_release.go) 从 Astral 的 GitHub 发行版查询当前架构的安装包，查询期限为 15 秒。Grab 在五分钟内下载并核验发行包的大小和 SHA-256。Go 在应用私有临时目录中解出 uv 和 uvx，再运行新下载的 uv 读取版本。临时文件随任务清理。
+| 前端调用 | 行为 |
+| --- | --- |
+| `DevToolsService.getScopedToolInstallOptions()` | 返回当前平台支持在指定目录内安装的工具与渠道列表 |
+| `DevToolsService.detectScopedTool(tool, project, refresh)` | 在指定目录中检测工具；`project` 为空或工具未实现目录隔离时回退全局检测 |
+| `DevToolsService.startScopedToolAction(tool, channel, project, action)` | 启动指定目录（或全局）的 `install`、`update`、`uninstall` 任务 |
+| `DevToolsService.getScopedToolInstall(tool, project)` | 读取指定工具在该作用域下最近的任务状态 |
+| `DevToolsService.cancelScopedToolInstall(tool, project, id)` | 请求取消指定作用域下的活动任务 |
 
-Go 每 200 毫秒采样已下载字节，并通过任务状态返回下载百分比。
-
-安装在项目工具目录中排他发布，更新通过原子交换替换旧版本，卸载先将安装目录原子移出。更新和卸载在提交前复核目录、安装记录及文件指纹。进入提交阶段后关闭取消入口，文件操作独立于任务状态锁，任务按提交与清理的实际结果反馈。清理前再次检查移出的目录及文件，发现变化或额外文件时保留待清理目录，并在任务结果中显示其路径。
-
-`DevToolsService.detectProjectUV(project, refresh)` 读取 `.devbox/tools/uv/install.json` 并核验 uv、uvx 的文件指纹。已核验但系统或架构不匹配时返回 `incompatible`，工作目录不可用时返回 `project_unavailable`。Go 退出时等待活动项目 uv 任务完成清理。
+当前 `uv` 已接入 macOS、Linux 与 Windows 三端的指定目录隔离：
+- **落盘位置**：`<指定目录>/.local/bin/`（Unix 为 `uv`、`uvx`，Windows 为 `uv.exe`、`uvx.exe`），顺应独立 Home 目录习惯。
+- **下载与校验**：[uv_release.go](internal/devtools/uv_release.go) 通过 [github_release.go](internal/devtools/github_release.go) 对 `https://github.com/astral-sh/uv/releases/latest` 发起 `HEAD` 请求解析 302 跳转获取最新版本号（不消耗 `api.github.com` 匿名限流配额，查询期限 15 秒），下载对应 `.sha256` 校验文件后，由 Grab 在五分钟内下载对应平台架构的 `.tar.gz` 或 `.zip` 发行包并强制核验 SHA-256，每 200 毫秒采样下载百分比。
+- **隔离探活与提交**：[user_uv_install.go](internal/devtools/user_uv_install.go) 解包后通过 `projectdir.ApplyHomeEnv(nil, homeDir)` 隔离用户主目录执行 `uv --version` 探活，进入写入阶段后关闭取消入口并原子替换目标二进制；卸载仅移除该目录下的 `uv` / `uvx` 入口。
+- **前端联动**：开发工具页并行读取全局与指定目录渠道表；在指定目录模式下，已接入目录隔离的工具卡片自动切换为作用域检测，并通过卡片右上角触发的管理弹窗统一提供安装到当前目录、更新、卸载、进度与日志查看，保持所有卡片高度一致，且不展示全局 Shell `PATH` 写入入口。
 
 ## 代理设置
 

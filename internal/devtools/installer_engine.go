@@ -10,6 +10,8 @@ const windowsPkgLockKey = "windows_pkg"
 type installContext struct {
 	service *Service
 	tool    InstallTool
+	project string
+	action  ToolInstallAction
 	recipe  installRecipe
 	spec    installSpec
 	job     *toolInstallJob

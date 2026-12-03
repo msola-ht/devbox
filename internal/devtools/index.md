@@ -11,20 +11,17 @@
 - [utilities.go](utilities.go) 提供 jq、ripgrep 和 GitHub CLI 检测。
 - [powershell.go](powershell.go) 在 Windows 上检测 PowerShell 和系统自带的 Windows PowerShell。
 - [zsh.go](zsh.go) 在 macOS 和 Linux 上检测 Zsh。
-- [uv.go](uv.go) 提供本机 uv 检测。
+- [uv.go](uv.go) 提供本机与指定目录（`<目录>/.local/bin`）的 uv 检测。
 - [tool_install.go](tool_install.go) 管理安装任务的生命周期、渠道占用、输出、取消与应用退出清理。
-- [install_catalog.go](install_catalog.go) 定义多渠道安装配方、缓存平台探测并提供本机安装接口。
-- [installer_engine.go](installer_engine.go) 定义安装渠道引擎接口、共享互斥锁标识与渠道引擎映射。
-- [github_release.go](github_release.go) 提供通用的 GitHub Latest Release 查询封装。
+- [install_catalog.go](install_catalog.go) 定义多渠道与指定目录安装配方、缓存平台探测并提供全局与按作用域的检测/安装接口。
+- [installer_engine.go](installer_engine.go) 定义支持作用域与多动作（安装/更新/卸载）的安装渠道引擎接口与渠道映射。
+- [github_release.go](github_release.go) 提供基于 GitHub 网页 `/releases/latest` 302 跳转的免 API 限流版本解析，以及 REST API Latest Release JSON 查询封装。
 - [package_install.go](package_install.go) 提供通用命令安装引擎，并实现 WinGet、APT 和 npm 安装渠道。
 - [windows_package_managers.go](windows_package_managers.go) 检测 WinGet 和 Chocolatey，定位系统 Windows PowerShell。
 - [winget_maintenance.go](winget_maintenance.go) 使用微软模块安装、修复和更新当前用户的 WinGet。
 - [chocolatey_install.go](chocolatey_install.go) 通过原生授权运行 Chocolatey 官方安装程序。
-- [user_uv_install.go](user_uv_install.go) 将 Linux uv 发行包中的工具发布到用户目录。
-- [project_uv.go](project_uv.go) 隔离保留的项目级 uv 检测与任务绑定入口。
-- [project_uv_darwin.go](project_uv_darwin.go) 管理 macOS 项目内 uv 的安装、更新和卸载。
-- [project_uv_other.go](project_uv_other.go) 定义其他平台的项目 uv 安装结果。
-- [uv_release.go](uv_release.go) 查询、下载、核验并解包 macOS 和 Linux 的 uv 发行包。
+- [user_uv_install.go](user_uv_install.go) 实现 Astral uv 渠道引擎，支持 Linux 用户目录安装以及 macOS/Linux/Windows 指定目录（`<目录>/.local/bin`）的安装、更新与卸载。
+- [uv_release.go](uv_release.go) 查询、下载、核验并解包 macOS、Linux（`.tar.gz`）和 Windows（`.zip`）的 uv 发行包。
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。
 - [apple_tools.go](apple_tools.go) 为 Git 和 Python 定位 Apple 开发工具目录中的实际命令。

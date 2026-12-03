@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"devbox/internal/projectdir"
 )
 
 // InstallTool is the fixed identifier of a tool Devbox can install.
@@ -67,10 +70,12 @@ type installSpec struct {
 }
 
 type installRecipe struct {
-	name   string
-	bin    string
-	detect func(*Service, context.Context, bool) ([]ToolDetection, error)
-	specs  []installSpec
+	name         string
+	bin          string
+	detect       func(*Service, context.Context, bool) ([]ToolDetection, error)
+	detectScoped func(*Service, context.Context, string) ([]ToolDetection, error)
+	specs        []installSpec
+	scopedSpecs  []installSpec
 }
 
 var installToolOrder = []InstallTool{
@@ -116,13 +121,17 @@ var installRecipes = map[InstallTool]installRecipe{
 		},
 	},
 	toolUV: {
-		name:   "uv",
-		bin:    "uv",
-		detect: (*Service).DetectUV,
+		name:         "uv",
+		bin:          "uv",
+		detect:       (*Service).DetectUV,
+		detectScoped: (*Service).detectScopedUV,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "uv"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "astral-sh.uv"},
 			{channel: channelAstral, platforms: []string{"ubuntu"}, arches: []string{"amd64", "arm64"}},
+		},
+		scopedSpecs: []installSpec{
+			{channel: channelAstral, platforms: []string{"darwin", "linux", "windows"}, arches: []string{"amd64", "arm64"}},
 		},
 	},
 	toolRG: {
@@ -272,6 +281,16 @@ func (recipe installRecipe) matchingSpecs(platform hostPlatform) []installSpec {
 	return matched
 }
 
+func (recipe installRecipe) matchingScopedSpecs(platform hostPlatform) []installSpec {
+	var matched []installSpec
+	for _, spec := range recipe.scopedSpecs {
+		if spec.matches(platform) {
+			matched = append(matched, spec)
+		}
+	}
+	return matched
+}
+
 // GetToolInstallOptions lists the installation channels supported on this machine.
 func (s *Service) GetToolInstallOptions() []ToolInstallOption {
 	platform := detectHostPlatform()
@@ -285,6 +304,41 @@ func (s *Service) GetToolInstallOptions() []ToolInstallOption {
 	return options
 }
 
+// GetScopedToolInstallOptions lists the installation channels supported inside a scoped directory.
+func (s *Service) GetScopedToolInstallOptions() []ToolInstallOption {
+	platform := detectHostPlatform()
+	options := make([]ToolInstallOption, 0, len(installToolOrder))
+	for _, tool := range installToolOrder {
+		recipe := installRecipes[tool]
+		for _, spec := range recipe.matchingScopedSpecs(platform) {
+			options = append(options, ToolInstallOption{Tool: tool, Channel: spec.channel})
+		}
+	}
+	return options
+}
+
+func normalizeScope(project string) string {
+	dir := strings.TrimSpace(project)
+	if dir == "" {
+		return ""
+	}
+	return filepath.Clean(dir)
+}
+
+// DetectScopedTool detects a tool within a scoped home directory, falling back to
+// global detection when project is empty or the tool does not support directory isolation.
+func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, project string, refresh bool) ([]ToolDetection, error) {
+	recipe, ok := installRecipes[tool]
+	if !ok {
+		return nil, errors.New("未知的工具类型。")
+	}
+	dir := normalizeScope(project)
+	if dir != "" && recipe.detectScoped != nil {
+		return recipe.detectScoped(s, ctx, dir)
+	}
+	return recipe.detect(s, ctx, refresh)
+}
+
 // StartToolInstall starts the default supported installation channel for a tool.
 func (s *Service) StartToolInstall(ctx context.Context, tool InstallTool) (ToolInstallTask, error) {
 	return s.StartToolInstallWithChannel(ctx, tool, "")
@@ -293,11 +347,47 @@ func (s *Service) StartToolInstall(ctx context.Context, tool InstallTool) (ToolI
 // StartToolInstallWithChannel starts a tool installation using a specific channel
 // when provided, or the first supported channel for this platform otherwise.
 func (s *Service) StartToolInstallWithChannel(ctx context.Context, tool InstallTool, channel InstallChannel) (ToolInstallTask, error) {
+	return s.StartScopedToolAction(ctx, tool, channel, "", installAction)
+}
+
+// StartScopedToolAction starts an install, update, or uninstall task for a tool
+// in either global scope (project == "") or a scoped directory.
+func (s *Service) StartScopedToolAction(
+	ctx context.Context,
+	tool InstallTool,
+	channel InstallChannel,
+	project string,
+	action ToolInstallAction,
+) (ToolInstallTask, error) {
 	recipe, ok := installRecipes[tool]
 	if !ok {
 		return ToolInstallTask{}, errors.New("当前平台没有适用的安装渠道。")
 	}
-	specs := recipe.matchingSpecs(detectHostPlatform())
+	dir := normalizeScope(project)
+	if action == "" {
+		action = installAction
+	}
+	switch action {
+	case installAction, updateAction, uninstallAction:
+	default:
+		return ToolInstallTask{}, errors.New("不支持的操作类型。")
+	}
+
+	var specs []installSpec
+	if dir != "" {
+		root, err := projectdir.Open(dir)
+		if err != nil {
+			return ToolInstallTask{}, err
+		}
+		_ = root.Close()
+		specs = recipe.matchingScopedSpecs(detectHostPlatform())
+	} else {
+		if action != installAction {
+			return ToolInstallTask{}, errors.New("全局模式暂不支持此操作。")
+		}
+		specs = recipe.matchingSpecs(detectHostPlatform())
+	}
+
 	var selected installSpec
 	found := false
 	for _, spec := range specs {
@@ -314,12 +404,24 @@ func (s *Service) StartToolInstallWithChannel(ctx context.Context, tool InstallT
 	if !ok {
 		return ToolInstallTask{}, errors.New("该安装渠道暂不支持直接执行。")
 	}
+
 	initialMessage := fmt.Sprintf("正在检查 %s 安装位置…", recipe.name)
 	cancelMessage := engine.cancelMessage(recipe)
-	return s.installation.start(ctx, installTarget{tool: tool}, installAction, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
+	switch action {
+	case updateAction:
+		initialMessage = fmt.Sprintf("正在检查 %s 更新…", recipe.name)
+		cancelMessage = fmt.Sprintf("已取消 %s 更新。", recipe.name)
+	case uninstallAction:
+		initialMessage = fmt.Sprintf("正在准备移除 %s…", recipe.name)
+		cancelMessage = fmt.Sprintf("已取消 %s 卸载。", recipe.name)
+	}
+
+	return s.installation.start(ctx, installTarget{tool: tool, project: dir}, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
 		return engine.run(ctx, installContext{
 			service: s,
 			tool:    tool,
+			project: dir,
+			action:  action,
 			recipe:  recipe,
 			spec:    selected,
 			job:     job,
@@ -338,6 +440,7 @@ func (s *Service) StartWinGetUpdate(ctx context.Context) (ToolInstallTask, error
 		return engine.run(ctx, installContext{
 			service: s,
 			tool:    toolWinGet,
+			action:  updateAction,
 			recipe:  recipe,
 			spec:    installSpec{channel: channelAppInstaller},
 			job:     job,
@@ -347,12 +450,22 @@ func (s *Service) StartWinGetUpdate(ctx context.Context) (ToolInstallTask, error
 
 // GetToolInstall reads the most recent local installation for a tool.
 func (s *Service) GetToolInstall(tool InstallTool) *ToolInstallTask {
-	return s.installation.get(installTarget{tool: tool})
+	return s.GetScopedToolInstall(tool, "")
+}
+
+// GetScopedToolInstall reads the most recent task for a tool in the given scope.
+func (s *Service) GetScopedToolInstall(tool InstallTool, project string) *ToolInstallTask {
+	return s.installation.get(installTarget{tool: tool, project: normalizeScope(project)})
 }
 
 // CancelToolInstall requests cancellation of the matching local installation.
 func (s *Service) CancelToolInstall(tool InstallTool, id int) *ToolInstallTask {
-	return s.installation.cancel(installTarget{tool: tool}, id)
+	return s.CancelScopedToolInstall(tool, "", id)
+}
+
+// CancelScopedToolInstall requests cancellation of a scoped tool task.
+func (s *Service) CancelScopedToolInstall(tool InstallTool, project string, id int) *ToolInstallTask {
+	return s.installation.cancel(installTarget{tool: tool, project: normalizeScope(project)}, id)
 }
 
 func availableForInstall(tool InstallTool, result ToolDetection) bool {

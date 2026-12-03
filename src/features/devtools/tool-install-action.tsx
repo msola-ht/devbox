@@ -1,9 +1,24 @@
-import { ChevronDownIcon, ExternalLinkIcon, XIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  ChevronDownIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  Settings2Icon,
+} from "lucide-react";
 import { useState } from "react";
 
+import { TruncatedPath } from "@/components/truncated-path";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { CardFooter } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,6 +40,7 @@ import { useToolInstall } from "./use-tool-install";
 
 interface ToolInstallActionProps {
   tool: InstallTool;
+  project?: string;
   channels: readonly InstallChannel[];
   name: string;
   results: ToolDetection[];
@@ -57,20 +73,27 @@ export function ToolInstallAction(props: ToolInstallActionProps) {
       return null;
     }
     return (
-      <CardFooter>
-        <Button
-          size="sm"
-          nativeButton={false}
-          render={<a href={descriptor.help.href} target="_blank" rel="noreferrer" />}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              size="icon-sm"
+              variant="outline"
+              nativeButton={false}
+              aria-label={descriptor.help.label}
+              render={<a href={descriptor.help.href} target="_blank" rel="noreferrer" />}
+            />
+          }
         >
-          {descriptor.help.label}
-        </Button>
-      </CardFooter>
+          <ExternalLinkIcon aria-hidden />
+        </TooltipTrigger>
+        <TooltipContent>{descriptor.help.label}</TooltipContent>
+      </Tooltip>
     );
   }
 
   return (
-    <ManagedToolInstallAction
+    <ManagedToolInstallDialog
       {...props}
       managedChannels={managedChannels}
       guideChannels={guideChannels}
@@ -78,8 +101,9 @@ export function ToolInstallAction(props: ToolInstallActionProps) {
   );
 }
 
-function ManagedToolInstallAction({
+function ManagedToolInstallDialog({
   tool,
+  project = "",
   managedChannels,
   guideChannels,
   name,
@@ -100,11 +124,11 @@ function ManagedToolInstallAction({
     reread,
     startInstall,
     startUpdate,
+    startUninstall,
     cancel,
-  } = useToolInstall(tool, name, reload);
+  } = useToolInstall(tool, name, reload, project);
+  const [open, setOpen] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
-  const [dismissedTaskId, setDismissedTaskId] = useState<number | null>(null);
-  const [focusedAction, setFocusedAction] = useState<"install" | "update" | null>(null);
 
   const taskChannel =
     task?.channel && managedChannels.includes(task.channel) ? task.channel : undefined;
@@ -118,244 +142,321 @@ function ManagedToolInstallAction({
   ];
   const busy = active || operation !== null;
 
-  const policy = deriveInstallPolicy({ tool, channel, name, results, prerequisiteMissing });
+  const policy = deriveInstallPolicy({
+    tool,
+    channel,
+    name,
+    results,
+    prerequisiteMissing,
+    scoped: Boolean(project),
+  });
   const missingInstaller =
     task?.status === "missing_homebrew" || task?.status === "missing_installer";
   const failed =
     !busy &&
     (task?.status === "failed" || task?.status === "not_detected" || missingInstaller);
-  const succeeded = !busy && task?.status === "succeeded";
-  const hideCompletedHistory =
-    succeeded && task !== null && task !== undefined && dismissedTaskId === task.id;
-  const visibleTask = hideCompletedHistory ? null : task;
+
+  const availableSummary = results.find(({ status }) => status === "available");
+
+  // Keep the trigger visible while the dialog is open or whenever an action/status exists.
+  const hasTrigger =
+    open ||
+    policy.canStart ||
+    busy ||
+    failed ||
+    readFailed ||
+    policy.showHelpWithoutAction ||
+    Boolean(policy.prerequisiteHint);
+
+  if (!hasTrigger) return null;
 
   const taskMessage =
-    visibleTask && (active ? visibleTask.message : `${policy.resultPrefix}：${visibleTask.message}`);
+    task && (active ? task.message : `${policy.resultPrefix}：${task.message}`);
   const message =
     operation === "canceling"
       ? "正在请求取消…"
-      : operation === "update"
-        ? policy.startingUpdateMessage
-        : operation === "install"
-          ? policy.startingInstallMessage
-          : failed
-            ? undefined
-            : taskMessage;
+      : operation === "uninstall"
+        ? policy.startingUninstallMessage
+        : operation === "update"
+          ? policy.startingUpdateMessage
+          : operation === "install"
+            ? policy.startingInstallMessage
+            : failed
+              ? undefined
+              : taskMessage;
   const downloadPercent =
-    active && visibleTask?.status === "running" ? visibleTask.downloadPercent : null;
-  const canCancel = active && visibleTask?.cancelable && operation === null;
+    active && task?.status === "running" ? task.downloadPercent : null;
+  const canCancel = active && task?.cancelable && operation === null;
+  const canTriggerPrimary = project ? policy.canInstall : policy.canStart;
   const actionLabel =
-    operation === "canceling" || visibleTask?.status === "canceling"
+    operation === "canceling" || task?.status === "canceling"
       ? "正在取消"
       : canCancel
-        ? visibleTask.action === "update"
+        ? task.action === "update"
           ? "取消更新"
-          : "取消安装"
+          : task.action === "uninstall"
+            ? "取消卸载"
+            : "取消安装"
         : busy
           ? policy.busyLabel
-          : policy.canStart
+          : canTriggerPrimary
             ? policy.installLabel
-            : "安装操作已结束";
+            : "操作已结束";
   const startDisabled = busy || !ready || rechecking || task === undefined || readFailed;
-  const actionDisabled = !canCancel && (!policy.canStart || startDisabled);
-
-  if (
-    !policy.canStart &&
-    !visibleTask &&
-    !busy &&
-    !readFailed &&
-    !policy.showHelpWithoutAction &&
-    !policy.prerequisiteHint &&
-    !focusedAction
-  ) {
-    return null;
-  }
+  const actionDisabled = !canCancel && (!canTriggerPrimary || startDisabled);
 
   const showUpdateButton =
-    policy.updateLabel &&
-    (policy.canUpdate ||
-      focusedAction === "update" ||
-      operation === "update" ||
-      (active && visibleTask?.action === "update"));
+    Boolean(policy.updateLabel) &&
+    (policy.canUpdate || operation === "update" || (active && task?.action === "update"));
+  const showUninstallButton =
+    Boolean(policy.uninstallLabel) &&
+    (policy.canUninstall ||
+      operation === "uninstall" ||
+      (active && task?.action === "uninstall"));
+  const showInstallOrCancelButton = busy || canTriggerPrimary;
   const showChannelPicker = !busy && policy.canInstall && extraChannels.length > 0;
   const channelPickerLabel = `选择 ${name} 其他安装渠道`;
 
+  const triggerTooltip = busy
+    ? `查看 ${name} 操作进度`
+    : failed || readFailed
+      ? `查看 ${name} 失败详情`
+      : policy.canInstall && !policy.canUpdate && !policy.canUninstall
+        ? `安装 ${name}`
+        : `管理 ${name}`;
+
+  const dialogTitle =
+    policy.canInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
+
   return (
-    <CardFooter className="min-w-0 flex-col items-stretch gap-2">
-      {downloadPercent != null && (
-        <Progress value={downloadPercent}>
-          <ProgressLabel>
-            {downloadPercent < 100 ? `正在下载 ${policy.target}` : `正在校验与安装 ${policy.target}`}
-          </ProgressLabel>
-          <ProgressValue />
-        </Progress>
-      )}
-      <div
-        role="status"
-        className={
-          message
-            ? "flex items-center justify-between gap-2 text-xs text-muted-foreground wrap-anywhere"
-            : "sr-only"
-        }
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          {message && busy && <Spinner className="shrink-0 motion-reduce:animate-none" aria-hidden />}
-          {message}
-        </span>
-        {succeeded && visibleTask && (
-          <Tooltip>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <DialogTrigger
+          render={
             <TooltipTrigger
               render={
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="shrink-0"
-                  aria-label={`收起${policy.resultPrefix}`}
-                  onClick={() => setDismissedTaskId(visibleTask.id)}
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label={triggerTooltip}
                 />
               }
+            />
+          }
+        >
+          {busy ? (
+            <Spinner aria-hidden />
+          ) : failed || readFailed ? (
+            <AlertCircleIcon className="text-destructive" aria-hidden />
+          ) : policy.canInstall && !policy.canUpdate && !policy.canUninstall ? (
+            <DownloadIcon aria-hidden />
+          ) : (
+            <Settings2Icon aria-hidden />
+          )}
+        </DialogTrigger>
+        <TooltipContent>{triggerTooltip}</TooltipContent>
+      </Tooltip>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader className="pr-8">
+          <DialogTitle>{dialogTitle}</DialogTitle>
+          <DialogDescription>
+            {project
+              ? availableSummary
+                ? `当前目录已安装 ${availableSummary.version}`
+                : "在当前指定目录中安装与管理"
+              : availableSummary
+                ? `本机当前版本：${availableSummary.version}`
+                : "本机全局环境"}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex min-w-0 flex-col gap-3">
+          {project && (
+            <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <span className="shrink-0">目标目录</span>
+              <TruncatedPath path={project} copyable />
+            </div>
+          )}
+          {downloadPercent != null && (
+            <Progress value={downloadPercent}>
+              <ProgressLabel>
+                {downloadPercent < 100
+                  ? `正在下载 ${policy.target}`
+                  : `正在校验与安装 ${policy.target}`}
+              </ProgressLabel>
+              <ProgressValue />
+            </Progress>
+          )}
+          {message && (
+            <div
+              role="status"
+              className="flex items-center gap-2 text-xs text-muted-foreground wrap-anywhere"
             >
-              <XIcon aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>收起上次结果</TooltipContent>
-          </Tooltip>
-        )}
-      </div>
-      {policy.prerequisiteHint && !busy && !visibleTask && !readFailed && (
-        <p className="text-xs text-muted-foreground">{policy.prerequisiteHint}</p>
-      )}
-      {failed && (
-        <Alert variant="destructive">
-          <AlertDescription className="wrap-anywhere">{taskMessage}</AlertDescription>
-        </Alert>
-      )}
-      {readFailed && (
-        <Alert variant="destructive">
-          <AlertDescription className="wrap-anywhere">
-            {active ? "无法读取安装任务状态，正在重试。" : "无法读取安装任务状态，请重试。"}
-          </AlertDescription>
-        </Alert>
-      )}
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
-        {readFailed && (
-          <Button type="button" size="sm" variant="outline" disabled={operation !== null} onClick={reread}>
-            立即重试
-          </Button>
-        )}
-        {showUpdateButton && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={startDisabled || !policy.canUpdate}
-            focusableWhenDisabled
-            className="aria-disabled:opacity-50"
-            onFocus={() => setFocusedAction("update")}
-            onBlur={() => setFocusedAction(null)}
-            onClick={() => void startUpdate()}
-          >
-            {policy.updateLabel}
-          </Button>
-        )}
-        {(busy || policy.canStart || focusedAction === "install") && (
-          <div className="flex max-w-full items-center gap-1">
-            <Button
-              type="button"
-              size="sm"
-              variant={busy || policy.canUpdate ? "outline" : "default"}
-              className="h-auto min-h-7 max-w-full whitespace-normal aria-disabled:opacity-50"
-              aria-label={
-                actionLabel === policy.installLabel && policy.explicitAriaLabel
-                  ? policy.installLabel
-                  : `${actionLabel} ${policy.target}`
-              }
-              disabled={actionDisabled}
-              focusableWhenDisabled
-              onFocus={() => setFocusedAction("install")}
-              onBlur={() => setFocusedAction(null)}
-              onClick={() =>
-                void (canCancel && visibleTask ? cancel(visibleTask.id) : startInstall(channel))
-              }
-            >
-              {actionLabel}
-            </Button>
-            {showChannelPicker && (
-              <DropdownMenu>
-                <Tooltip>
-                  <DropdownMenuTrigger
-                    render={
-                      <TooltipTrigger
+              {busy && <Spinner className="shrink-0 motion-reduce:animate-none" aria-hidden />}
+              <span>{message}</span>
+            </div>
+          )}
+          {policy.prerequisiteHint && !busy && !task && !readFailed && (
+            <p className="text-xs text-muted-foreground">{policy.prerequisiteHint}</p>
+          )}
+          {failed && (
+            <Alert variant="destructive">
+              <AlertDescription className="wrap-anywhere">{taskMessage}</AlertDescription>
+            </Alert>
+          )}
+          {readFailed && (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
+                {active
+                  ? "无法读取安装任务状态，正在重试。"
+                  : "无法读取安装任务状态，请重试。"}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={operation !== null}
+                  onClick={reread}
+                >
+                  立即重试
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {task?.output && (
+            <ToolInstallOutput
+              output={task.output}
+              active={active}
+              autoExpandOnFailure={failed}
+              taskId={task.id}
+            />
+          )}
+          {policy.help &&
+            (missingInstaller ||
+              (failed && policy.showHelpOnFailure) ||
+              (!policy.canStart && policy.showHelpWithoutAction)) && (
+              <div>
+                <Button
+                  size="sm"
+                  variant="link"
+                  className="h-auto p-0"
+                  nativeButton={false}
+                  render={<a href={policy.help.href} target="_blank" rel="noreferrer" />}
+                >
+                  {policy.help.label}
+                </Button>
+              </div>
+            )}
+        </div>
+
+        {(showUninstallButton || showUpdateButton || showInstallOrCancelButton) && (
+          <DialogFooter>
+            {showUninstallButton && (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={startDisabled || !policy.canUninstall}
+                focusableWhenDisabled
+                className="aria-disabled:opacity-50"
+                onClick={() => void startUninstall(channel)}
+              >
+                {policy.uninstallLabel}
+              </Button>
+            )}
+            {showUpdateButton && (
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                disabled={startDisabled || !policy.canUpdate}
+                focusableWhenDisabled
+                className="aria-disabled:opacity-50"
+                onClick={() => void startUpdate(channel)}
+              >
+                {policy.updateLabel}
+              </Button>
+            )}
+            {showInstallOrCancelButton && (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={busy || policy.canUpdate ? "outline" : "default"}
+                  className="flex-1 aria-disabled:opacity-50 sm:flex-initial"
+                  aria-label={
+                    actionLabel === policy.installLabel && policy.explicitAriaLabel
+                      ? policy.installLabel
+                      : `${actionLabel} ${policy.target}`
+                  }
+                  disabled={actionDisabled}
+                  focusableWhenDisabled
+                  onClick={() =>
+                    void (canCancel && task ? cancel(task.id) : startInstall(channel))
+                  }
+                >
+                  {actionLabel}
+                </Button>
+                {showChannelPicker && (
+                  <DropdownMenu>
+                    <Tooltip>
+                      <DropdownMenuTrigger
                         render={
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="outline"
-                            className="aria-disabled:opacity-50"
-                            disabled={startDisabled}
-                            focusableWhenDisabled
-                            aria-label={channelPickerLabel}
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="outline"
+                                className="aria-disabled:opacity-50"
+                                disabled={startDisabled}
+                                focusableWhenDisabled
+                                aria-label={channelPickerLabel}
+                              />
+                            }
                           />
                         }
-                      />
-                    }
-                  >
-                    <ChevronDownIcon aria-hidden />
-                  </DropdownMenuTrigger>
-                  <TooltipContent>{channelPickerLabel}</TooltipContent>
-                </Tooltip>
-                <DropdownMenuContent align="end" className="w-auto min-w-44">
-                  {extraChannels.map((item) => {
-                    const info = getChannelDescriptor(item);
-                    if (info.kind === "guide") {
-                      return (
-                        <DropdownMenuItem
-                          key={item}
-                          render={<a href={info.help.href} target="_blank" rel="noreferrer" />}
-                        >
-                          <ExternalLinkIcon aria-hidden />
-                          {info.help.label}
-                        </DropdownMenuItem>
-                      );
-                    }
-                    return (
-                      <DropdownMenuItem
-                        key={item}
-                        onClick={() => {
-                          setSelectedChannel(item);
-                          void startInstall(item);
-                        }}
                       >
-                        {getChannelInstallLabel(tool, item, name)}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                        <ChevronDownIcon aria-hidden />
+                      </DropdownMenuTrigger>
+                      <TooltipContent>{channelPickerLabel}</TooltipContent>
+                    </Tooltip>
+                    <DropdownMenuContent align="end" className="w-auto min-w-44">
+                      {extraChannels.map((item) => {
+                        const info = getChannelDescriptor(item);
+                        if (info.kind === "guide") {
+                          return (
+                            <DropdownMenuItem
+                              key={item}
+                              render={
+                                <a href={info.help.href} target="_blank" rel="noreferrer" />
+                              }
+                            >
+                              <ExternalLinkIcon aria-hidden />
+                              {info.help.label}
+                            </DropdownMenuItem>
+                          );
+                        }
+                        return (
+                          <DropdownMenuItem
+                            key={item}
+                            onClick={() => {
+                              setSelectedChannel(item);
+                              void startInstall(item);
+                            }}
+                          >
+                            {getChannelInstallLabel(tool, item, name)}
+                          </DropdownMenuItem>
+                        );
+                      })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
             )}
-          </div>
+          </DialogFooter>
         )}
-        {!busy &&
-          ((policy.canStart && (missingInstaller || (policy.showHelpOnFailure && failed))) ||
-            policy.showHelpWithoutAction) &&
-          policy.help && (
-            <Button
-              size="sm"
-              variant="outline"
-              nativeButton={false}
-              render={<a href={policy.help.href} target="_blank" rel="noreferrer" />}
-            >
-              {policy.help.label}
-            </Button>
-          )}
-      </div>
-      {visibleTask?.output && (
-        <ToolInstallOutput
-          output={visibleTask.output}
-          active={active}
-          autoExpandOnFailure={failed}
-          taskId={visibleTask.id}
-        />
-      )}
-    </CardFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

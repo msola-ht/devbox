@@ -171,10 +171,10 @@ export const ProxyService = {
 
 /** Service exposes local developer tool detection and installation. */
 export const DevToolsService = {
+  /** CancelScopedToolInstall requests cancellation of a scoped tool task. */
+  cancelScopedToolInstall: bind<[InstallTool, string, number], ToolInstallTask | null>("DevToolsService.CancelScopedToolInstall", (tool: InstallTool, project: string, id: number) => [tool, project, id]),
   /** CancelToolInstall requests cancellation of the matching local installation. */
   cancelToolInstall: bind<[InstallTool, number], ToolInstallTask | null>("DevToolsService.CancelToolInstall", (tool: InstallTool, id: number) => [tool, id]),
-  /** CancelUVInstall requests cancellation and returns the current task snapshot. */
-  cancelUVInstall: bind<[string, number], ToolInstallTask | null>("DevToolsService.CancelUVInstall", (project: string, id: number) => [project, id]),
   /** DetectChocolatey reads the version of the Chocolatey command. */
   detectChocolatey: bind<[boolean], ToolDetection[]>("DevToolsService.DetectChocolatey", (refresh: boolean) => [refresh]),
   /** DetectGH returns cached or newly detected GitHub CLI executables. */
@@ -193,28 +193,34 @@ export const DevToolsService = {
   detectPNPM: bind<[boolean], ToolDetection[]>("DevToolsService.DetectPNPM", (refresh: boolean) => [refresh]),
   /** DetectPowerShell returns cached or newly detected PowerShell installations on Windows. */
   detectPowerShell: bind<[boolean], ToolDetection[]>("DevToolsService.DetectPowerShell", (refresh: boolean) => [refresh]),
-  /** DetectProjectUV checks the selected project's recorded uv installation. */
-  detectProjectUV: bind<[string, boolean], ToolDetection[]>("DevToolsService.DetectProjectUV", (project: string, arg1: boolean) => [project, arg1]),
   /** DetectPython returns cached or newly detected Python 3 interpreters. */
   detectPython: bind<[boolean], ToolDetection[]>("DevToolsService.DetectPython", (refresh: boolean) => [refresh]),
   /** DetectRG returns cached or newly detected ripgrep executables. */
   detectRG: bind<[boolean], ToolDetection[]>("DevToolsService.DetectRG", (refresh: boolean) => [refresh]),
+  /**
+   * DetectScopedTool detects a tool within a scoped home directory, falling back to
+   * global detection when project is empty or the tool does not support directory isolation.
+   */
+  detectScopedTool: bind<[InstallTool, string, boolean], ToolDetection[]>("DevToolsService.DetectScopedTool", (tool: InstallTool, project: string, refresh: boolean) => [tool, project, refresh]),
   /** DetectUV returns cached or newly detected uv executables. */
   detectUV: bind<[boolean], ToolDetection[]>("DevToolsService.DetectUV", (refresh: boolean) => [refresh]),
   /** DetectWinGet reads the version of the Windows App Installer command. */
   detectWinGet: bind<[boolean], ToolDetection[]>("DevToolsService.DetectWinGet", (refresh: boolean) => [refresh]),
   /** DetectZsh returns cached or newly detected Zsh executables on macOS and Linux. */
   detectZsh: bind<[boolean], ToolDetection[]>("DevToolsService.DetectZsh", (refresh: boolean) => [refresh]),
+  /** GetScopedToolInstall reads the most recent task for a tool in the given scope. */
+  getScopedToolInstall: bind<[InstallTool, string], ToolInstallTask | null>("DevToolsService.GetScopedToolInstall", (tool: InstallTool, project: string) => [tool, project]),
+  /** GetScopedToolInstallOptions lists the installation channels supported inside a scoped directory. */
+  getScopedToolInstallOptions: bind<[], ToolInstallOption[]>("DevToolsService.GetScopedToolInstallOptions", () => []),
   /** GetToolInstall reads the most recent local installation for a tool. */
   getToolInstall: bind<[InstallTool], ToolInstallTask | null>("DevToolsService.GetToolInstall", (tool: InstallTool) => [tool]),
   /** GetToolInstallOptions lists the installation channels supported on this machine. */
   getToolInstallOptions: bind<[], ToolInstallOption[]>("DevToolsService.GetToolInstallOptions", () => []),
-  /** GetUVInstall returns the most recent task, or null if none has been started. */
-  getUVInstall: bind<[string], ToolInstallTask | null>("DevToolsService.GetUVInstall", (project: string) => [project]),
-  /** StartProjectUVUninstall removes the managed uv installation from a project. */
-  startProjectUVUninstall: bind<[string], ToolInstallTask>("DevToolsService.StartProjectUVUninstall", (project: string) => [project]),
-  /** StartProjectUVUpdate checks for and installs the latest project uv release. */
-  startProjectUVUpdate: bind<[string], ToolInstallTask>("DevToolsService.StartProjectUVUpdate", (project: string) => [project]),
+  /**
+   * StartScopedToolAction starts an install, update, or uninstall task for a tool
+   * in either global scope (project == "") or a scoped directory.
+   */
+  startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction) => [tool, channel, project, action]),
   /** StartToolInstall starts the default supported installation channel for a tool. */
   startToolInstall: bind<[InstallTool], ToolInstallTask>("DevToolsService.StartToolInstall", (tool: InstallTool) => [tool]),
   /**
@@ -222,8 +228,6 @@ export const DevToolsService = {
    * when provided, or the first supported channel for this platform otherwise.
    */
   startToolInstallWithChannel: bind<[InstallTool, InstallChannel], ToolInstallTask>("DevToolsService.StartToolInstallWithChannel", (tool: InstallTool, channel: InstallChannel) => [tool, channel]),
-  /** StartUVInstall starts a uv installation or returns the active task in this scope. */
-  startUVInstall: bind<[string], ToolInstallTask>("DevToolsService.StartUVInstall", (project: string) => [project]),
   /** StartWinGetUpdate updates the current user's App Installer to a newer stable release. */
   startWinGetUpdate: bind<[], ToolInstallTask>("DevToolsService.StartWinGetUpdate", () => []),
 } as const;

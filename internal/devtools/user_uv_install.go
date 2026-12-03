@@ -7,7 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+
+	"devbox/internal/projectdir"
 )
 
 func userBinDir() string {
@@ -25,6 +28,13 @@ func (astralUVEngine) cancelMessage(recipe installRecipe) string {
 }
 
 func (astralUVEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	if ic.project != "" {
+		return runScopedUV(ctx, ic)
+	}
+	return runGlobalUserUV(ctx, ic)
+}
+
+func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
 	s, recipe, job := ic.service, ic.recipe, ic.job
 	install := &s.installation
 	bin := userBinDir()
@@ -103,4 +113,146 @@ func (astralUVEngine) run(ctx context.Context, ic installContext) (ToolInstallSt
 		return installSucceeded, fmt.Sprintf("已安装 uv 到 %s。", bin)
 	}
 	return installNotDetected, "uv 已写入用户工具目录，暂未检出可用版本。"
+}
+
+func runScopedUV(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	s, job := ic.service, ic.job
+	install := &s.installation
+	homeDir := ic.project
+	root, err := projectdir.Open(homeDir)
+	if err != nil {
+		return installFailed, err.Error()
+	}
+	_ = root.Close()
+
+	bin := filepath.Join(homeDir, ".local", "bin")
+	lockKey := "scoped_bin:" + bin
+	if !install.claimInstaller(lockKey) {
+		return installFailed, "当前目录已有安装任务进行中，请稍后重试。"
+	}
+	defer install.releaseInstaller(lockKey)
+
+	uvName, uvxName := uvBinaryNames()
+	uvPath, uvxPath := filepath.Join(bin, uvName), filepath.Join(bin, uvxName)
+
+	if ic.action == uninstallAction {
+		if !install.closeCancellation(ctx, job, "正在移除指定目录中的 uv…") {
+			return installCanceled, "已取消卸载。"
+		}
+		if err := removeIfExists(uvPath); err != nil {
+			return installFailed, fmt.Sprintf("无法移除 %s（%v）。", uvPath, err)
+		}
+		if err := removeIfExists(uvxPath); err != nil {
+			return installFailed, fmt.Sprintf("无法移除 %s（%v）。", uvxPath, err)
+		}
+		return installSucceeded, "已从指定目录移除 uv。"
+	}
+
+	currentVersion := ""
+	existing, _ := s.detectScopedUV(ctx, homeDir)
+	if len(existing) > 0 && existing[0].Status == statusAvailable {
+		if ic.action == installAction {
+			return installSucceeded, fmt.Sprintf("当前目录已安装 uv %s。", existing[0].Version)
+		}
+		currentVersion = existing[0].Version
+	}
+
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		return installFailed, fmt.Sprintf("无法创建工具目录（%v）。", err)
+	}
+	temp, err := os.MkdirTemp(bin, ".devbox-uv-")
+	if err != nil {
+		return installFailed, fmt.Sprintf("无法准备 uv 临时目录（%v）。", err)
+	}
+	defer os.RemoveAll(temp)
+
+	client, err := install.proxy.DownloadClient(ctx)
+	if err != nil {
+		return installFailed, fmt.Sprintf("无法准备 uv 下载（%v）。", err)
+	}
+	defer client.CloseIdleConnections()
+
+	archive, err := install.downloadUVRelease(ctx, client, temp, currentVersion, job)
+	if err != nil {
+		return installFailed, err.Error()
+	}
+	if archive == "" {
+		return installSucceeded, "当前目录中的 uv 已是最新版本。"
+	}
+
+	stage := filepath.Join(temp, "bin")
+	install.updateMessage(job, "正在解包并检查 uv…")
+	if err := extractUVRelease(ctx, archive, stage); err != nil {
+		return installFailed, err.Error()
+	}
+
+	env, err := projectdir.ApplyHomeEnv(nil, homeDir)
+	if err != nil {
+		return installFailed, err.Error()
+	}
+	stagedUV, stagedUVX := filepath.Join(stage, uvName), filepath.Join(stage, uvxName)
+	if result := detectVersionWithEnv(ctx, stagedUV, "uv ", env); result.Status != statusAvailable {
+		return installFailed, result.Message
+	}
+
+	commitMsg := "正在写入并复检 uv…"
+	if ic.action == updateAction {
+		commitMsg = "正在替换并复检 uv…"
+	}
+	if !install.closeCancellation(ctx, job, commitMsg) {
+		if ic.action == updateAction {
+			return installCanceled, "已取消更新。"
+		}
+		return installCanceled, "安装已取消。"
+	}
+
+	if err := replaceBinary(stagedUVX, uvxPath); err != nil {
+		return installFailed, fmt.Sprintf("无法写入 %s（%v）。", uvxName, err)
+	}
+	if err := replaceBinary(stagedUV, uvPath); err != nil {
+		return installFailed, fmt.Sprintf("无法写入 %s（%v）。", uvName, err)
+	}
+
+	verified, err := s.detectScopedUV(install.ctx, homeDir)
+	if err == nil && len(verified) > 0 && verified[0].Status == statusAvailable {
+		if ic.action == updateAction {
+			return installSucceeded, fmt.Sprintf("已更新指定目录中的 uv 到 %s。", verified[0].Version)
+		}
+		return installSucceeded, fmt.Sprintf("已安装 uv %s 到 %s。", verified[0].Version, bin)
+	}
+	return installNotDetected, "uv 已写入指定目录，暂未检出可用版本。"
+}
+
+func removeIfExists(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func replaceBinary(src, dst string) error {
+	if runtime.GOOS == "windows" {
+		// Windows os.Rename cannot overwrite an existing destination directly.
+		backup := dst + ".old"
+		_ = os.Remove(backup)
+		hadOld := false
+		if _, err := os.Lstat(dst); err == nil {
+			if err := os.Rename(dst, backup); err != nil {
+				return err
+			}
+			hadOld = true
+		}
+		if err := os.Rename(src, dst); err != nil {
+			if hadOld {
+				_ = os.Rename(backup, dst)
+			}
+			return err
+		}
+		if hadOld {
+			_ = os.Remove(backup)
+		}
+		return nil
+	}
+	return os.Rename(src, dst)
 }

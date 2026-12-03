@@ -25,6 +25,7 @@ const emptyChannels: readonly InstallChannel[] = [];
 interface ToolGroupProps extends ToolGroupDefinition {
   activeProject: string;
   channels: ReadonlyMap<InstallTool, readonly InstallChannel[]>;
+  scopedChannels: ReadonlyMap<InstallTool, readonly InstallChannel[]>;
   recheckRevisions: ReadonlyMap<InstallTool, number>;
   refreshAllRevision: number;
   availableTools: ReadonlySet<InstallTool>;
@@ -39,6 +40,7 @@ function ToolGroup({
   tools,
   activeProject,
   channels,
+  scopedChannels,
   recheckRevisions,
   refreshAllRevision,
   availableTools,
@@ -54,15 +56,18 @@ function ToolGroup({
       <div className={toolRow}>
         {tools.map((tool) => {
           const prerequisite = getPrerequisite(tool.id);
+          const toolScopedChannels = scopedChannels.get(tool.id);
+          const useScoped = Boolean(activeProject && toolScopedChannels && toolScopedChannels.length > 0);
           return (
             <ToolCard
               key={tool.id}
               {...tool}
-              activeProject={activeProject}
-              channels={channels.get(tool.id) ?? emptyChannels}
+              detectProject={activeProject}
+              installProject={useScoped ? activeProject : ""}
+              channels={useScoped ? toolScopedChannels! : (channels.get(tool.id) ?? emptyChannels)}
               onInstallSettled={onInstallSettled}
               prerequisiteMissing={
-                prerequisite !== undefined && !availableTools.has(prerequisite.tool)
+                !useScoped && prerequisite !== undefined && !availableTools.has(prerequisite.tool)
               }
               onAvailabilityChange={onAvailabilityChange}
               onDetectingChange={onDetectingChange}
@@ -83,6 +88,9 @@ export function DevToolsPage() {
   const [channels, setChannels] = useState<ReadonlyMap<InstallTool, readonly InstallChannel[]>>(
     () => new Map(),
   );
+  const [scopedChannels, setScopedChannels] = useState<
+    ReadonlyMap<InstallTool, readonly InstallChannel[]>
+  >(() => new Map());
   const [installOptionsFailed, setInstallOptionsFailed] = useState(false);
   const [loadingInstallOptions, setLoadingInstallOptions] = useState(false);
   const [recheckRevisions, setRecheckRevisions] = useState<ReadonlyMap<InstallTool, number>>(
@@ -97,17 +105,23 @@ export function DevToolsPage() {
     if (!platform) return;
     const signal = optionsRequest.start();
     setLoadingInstallOptions(true);
-    void DevToolsService.getToolInstallOptions
-      .with({ signal })()
-      .then((options) => {
+    void Promise.all([
+      DevToolsService.getToolInstallOptions.with({ signal })(),
+      DevToolsService.getScopedToolInstallOptions.with({ signal })(),
+    ])
+      .then(([globalOptions, scopedOptions]) => {
         if (signal.aborted) return;
-        const grouped = new Map<InstallTool, InstallChannel[]>();
-        for (const { tool, channel } of options) {
-          const list = grouped.get(tool) ?? [];
-          list.push(channel);
-          grouped.set(tool, list);
-        }
-        setChannels(grouped);
+        const groupOptions = (options: readonly { tool: InstallTool; channel: InstallChannel }[]) => {
+          const grouped = new Map<InstallTool, InstallChannel[]>();
+          for (const { tool, channel } of options) {
+            const list = grouped.get(tool) ?? [];
+            list.push(channel);
+            grouped.set(tool, list);
+          }
+          return grouped;
+        };
+        setChannels(groupOptions(globalOptions));
+        setScopedChannels(groupOptions(scopedOptions));
         setInstallOptionsFailed(false);
       })
       .catch(() => {
@@ -175,6 +189,7 @@ export function DevToolsPage() {
   const groupProps = {
     activeProject: scope.activeProject,
     channels,
+    scopedChannels,
     recheckRevisions,
     refreshAllRevision,
     availableTools,
@@ -191,8 +206,8 @@ export function DevToolsPage() {
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
           <p className="shrink-0">
             {detectingAny && readyTools === 0
-              ? `正在检测${isProjectScope ? "本机 " : " "}${totalTools} 项工具…`
-              : `${isProjectScope ? "本机已就绪" : "已就绪"} ${readyTools} / ${totalTools} 项工具`}
+              ? `正在检测 ${totalTools} 项工具…`
+              : `已就绪 ${readyTools} / ${totalTools} 项工具`}
           </p>
           {isProjectScope && (
             <>

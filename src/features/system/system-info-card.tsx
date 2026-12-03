@@ -9,18 +9,6 @@ interface SystemInfoCardProps {
   onRefresh: () => void;
 }
 
-function formatCollectedAt(value?: string) {
-  if (!value) return undefined;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return undefined;
-  return `采集于 ${date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  })}`;
-}
-
 export function SystemInfoCard({ snapshot, busy, failed, onRefresh }: SystemInfoCardProps) {
   const systemInfo = snapshot?.info;
   const isAppleSilicon =
@@ -55,7 +43,6 @@ export function SystemInfoCard({ snapshot, busy, failed, onRefresh }: SystemInfo
   return (
     <InfoCard
       title="系统信息"
-      description={formatCollectedAt(snapshot?.collectedAt)}
       items={items}
       gridClassName="@xs:grid-cols-2 @lg:grid-cols-3"
       hasData={snapshot !== null}

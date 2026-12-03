@@ -73,10 +73,7 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
   },
 };
 
-export type ProjectScopeBehavior = "isolated" | "global_only";
-
 interface ToolPolicyDescriptor {
-  projectScope?: ProjectScopeBehavior;
   companion?: InstallTool;
   prerequisite?: {
     tool: InstallTool;
@@ -93,29 +90,12 @@ interface ToolPolicyDescriptor {
 }
 
 const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
-  gh: {
-    projectScope: "isolated",
-  },
-  jq: {
-    projectScope: "isolated",
-  },
-  ripgrep: {
-    projectScope: "isolated",
-  },
-  python: {
-    projectScope: "isolated",
-  },
-  uv: {
-    projectScope: "isolated",
-  },
   node: {
-    projectScope: "isolated",
     companion: "npm",
     targetName: () => "Node.js 和 npm",
     explicitAriaLabel: true,
   },
   npm: {
-    projectScope: "isolated",
     companion: "node",
     prerequisite: {
       tool: "node",
@@ -123,9 +103,6 @@ const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
     },
     targetName: (name, channel) => (channel === "apt" ? name : "Node.js 和 npm"),
     explicitAriaLabel: true,
-  },
-  pnpm: {
-    projectScope: "isolated",
   },
   powershell: {
     targetName: () => "PowerShell 7",
@@ -151,10 +128,6 @@ const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
     showHelpWithoutAction: (results) => results.some(({ status }) => status === "failed"),
   },
 };
-
-export function getProjectScopeBehavior(tool: InstallTool): ProjectScopeBehavior {
-  return toolDescriptors[tool]?.projectScope ?? "global_only";
-}
 
 export function getChannelDescriptor(channel: InstallChannel): ChannelDescriptor {
   return channelDescriptors[channel];
@@ -194,11 +167,14 @@ interface ToolInstallPolicy {
   installLabel: string;
   startingInstallMessage: string;
   startingUpdateMessage: string;
+  startingUninstallMessage: string;
   busyLabel: string;
   resultPrefix: string;
   updateLabel?: string;
+  uninstallLabel?: string;
   canInstall: boolean;
   canUpdate: boolean;
+  canUninstall: boolean;
   canStart: boolean;
   showHelpWithoutAction: boolean;
   showHelpOnFailure: boolean;
@@ -213,13 +189,43 @@ export function deriveInstallPolicy(params: {
   name: string;
   results: ToolDetection[];
   prerequisiteMissing: boolean;
+  scoped?: boolean;
 }): ToolInstallPolicy {
-  const { tool, channel, name, results, prerequisiteMissing } = params;
+  const { tool, channel, name, results, prerequisiteMissing, scoped = false } = params;
   const descriptor = toolDescriptors[tool];
   const channelInfo = channelDescriptors[channel];
+  const available = isToolAvailableForInstall(tool, results);
+
+  if (scoped) {
+    const projectUnavailable = results.some(({ status }) => status === "project_unavailable");
+    const canInstall =
+      !projectUnavailable &&
+      !available &&
+      results.some(({ status }) => status === "not_found" || status === "failed");
+    const canUpdate = !projectUnavailable && available;
+    const canUninstall = !projectUnavailable && available;
+    return {
+      target: name,
+      installLabel: "安装到当前目录",
+      startingInstallMessage: `正在启动 ${name} 目录安装…`,
+      startingUpdateMessage: `正在检查 ${name} 更新…`,
+      startingUninstallMessage: `正在移除 ${name}…`,
+      busyLabel: "处理中",
+      resultPrefix: "上次操作结果",
+      updateLabel: "更新",
+      uninstallLabel: "卸载",
+      canInstall,
+      canUpdate,
+      canUninstall,
+      canStart: canInstall || canUpdate || canUninstall,
+      showHelpWithoutAction: false,
+      showHelpOnFailure: false,
+      explicitAriaLabel: false,
+    };
+  }
+
   const supportsMaintenance = descriptor?.supportsMaintenance ?? false;
   const showHelpWithoutAction = descriptor?.showHelpWithoutAction?.(results) ?? false;
-  const available = isToolAvailableForInstall(tool, results);
   const canInstall =
     !prerequisiteMissing &&
     !available &&
@@ -242,11 +248,13 @@ export function deriveInstallPolicy(params: {
     installLabel,
     startingInstallMessage: repair ? `正在启动 ${name} 修复…` : `正在启动 ${target} 安装…`,
     startingUpdateMessage: `正在启动 ${name} 更新…`,
+    startingUninstallMessage: `正在移除 ${name}…`,
     busyLabel: supportsMaintenance ? "正在维护" : "正在安装",
     resultPrefix: supportsMaintenance ? "上次操作结果" : "上次安装结果",
     updateLabel: supportsMaintenance ? `更新 ${name}` : undefined,
     canInstall,
     canUpdate,
+    canUninstall: false,
     canStart,
     showHelpWithoutAction,
     showHelpOnFailure: descriptor?.showHelpOnFailure ?? false,

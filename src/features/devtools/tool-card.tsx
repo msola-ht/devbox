@@ -1,6 +1,6 @@
 import { RefreshCwIcon } from "lucide-react";
-import type { Cancellable } from "mygo-runtime";
-import { useCallback, useEffect, useRef } from "react";
+import type { CallOptions, Cancellable } from "mygo-runtime";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ import {
 
 import { useRefreshable } from "@/hooks/use-refreshable";
 import { cn } from "@/lib/utils";
-import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
+import { DevToolsService, type InstallChannel, type InstallTool, type ToolDetection } from "@/mygo";
 
 import { ToolInstallAction } from "./tool-install-action";
 import { ToolPathAction } from "./tool-path-action";
@@ -31,7 +31,8 @@ interface ToolCardProps {
   id: InstallTool;
   name: string;
   description: string;
-  activeProject?: string;
+  detectProject?: string;
+  installProject?: string;
   detect: Cancellable<[boolean], ToolDetection[]>;
   channels: readonly InstallChannel[];
   recheckRevision: number;
@@ -46,6 +47,8 @@ export function ToolCard({
   id,
   name,
   description,
+  detectProject = "",
+  installProject = "",
   detect,
   channels,
   recheckRevision,
@@ -55,7 +58,15 @@ export function ToolCard({
   onAvailabilityChange,
   onDetectingChange,
 }: ToolCardProps) {
-  const { data, pending, failed: requestFailed, refresh, reload } = useRefreshable(detect);
+  const effectiveDetect = useMemo<Cancellable<[boolean], ToolDetection[]>>(() => {
+    if (!detectProject) return detect;
+    const run = (refresh: boolean) => DevToolsService.detectScopedTool(id, detectProject, refresh);
+    run.with = (options: CallOptions) => (refresh: boolean) =>
+      DevToolsService.detectScopedTool.with(options)(id, detectProject, refresh);
+    return run;
+  }, [detect, detectProject, id]);
+
+  const { data, pending, failed: requestFailed, refresh, reload } = useRefreshable(effectiveDetect);
   const results = data ?? [];
   const detecting = pending !== null;
   const allFailed =
@@ -102,7 +113,7 @@ export function ToolCard({
 
   const statusTone = available
     ? "bg-emerald-500"
-    : requestFailed || allFailed
+    : requestFailed || allFailed || summary?.status === "project_unavailable"
       ? "bg-destructive"
       : summary?.status === "not_found"
         ? "bg-muted-foreground/40"
@@ -144,6 +155,20 @@ export function ToolCard({
           <CardAction className="flex items-center gap-1">
             {results.length > 1 && (
               <ToolResultsDialog name={name} results={results} />
+            )}
+            {channels.length > 0 && (
+              <ToolInstallAction
+                key={`${id}:${installProject}`}
+                tool={id}
+                project={installProject}
+                channels={channels}
+                name={name}
+                results={results}
+                prerequisiteMissing={prerequisiteMissing}
+                ready={!detecting}
+                requestFailed={requestFailed}
+                reload={reloadAfterInstall}
+              />
             )}
             <Tooltip>
               <TooltipTrigger
@@ -198,18 +223,8 @@ export function ToolCard({
           </Item>
         )}
       </CardContent>
-      {available && summary?.path && <ToolPathAction executablePath={summary.path} />}
-      {channels.length > 0 && (
-        <ToolInstallAction
-          tool={id}
-          channels={channels}
-          name={name}
-          results={results}
-          prerequisiteMissing={prerequisiteMissing}
-          ready={!detecting}
-          requestFailed={requestFailed}
-          reload={reloadAfterInstall}
-        />
+      {!detectProject && available && summary?.path && (
+        <ToolPathAction executablePath={summary.path} />
       )}
     </Card>
   );

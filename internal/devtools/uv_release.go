@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -19,34 +20,21 @@ import (
 	"github.com/cavaliergopher/grab/v3"
 )
 
-const uvReleaseAPI = "https://api.github.com/repos/astral-sh/uv/releases/latest"
-const uvReleaseDownload = "https://github.com/astral-sh/uv/releases/download/"
+const (
+	uvReleaseLatestURL = "https://github.com/astral-sh/uv/releases/latest"
+	uvReleaseDownload  = "https://github.com/astral-sh/uv/releases/download/"
+	maxUVBinarySize    = 128 << 20
+	maxChecksumBytes   = 4096
+)
 
-type uvReleaseAsset struct {
-	Name   string `json:"name"`
-	URL    string `json:"browser_download_url"`
-	Digest string `json:"digest"`
-	Size   int64  `json:"size"`
+func uvBinaryNames() (uvName, uvxName string) {
+	if runtime.GOOS == "windows" {
+		return "uv.exe", "uvx.exe"
+	}
+	return "uv", "uvx"
 }
 
-func latestUVAsset(ctx context.Context, client *http.Client, name string) (uvReleaseAsset, string, error) {
-	var release struct {
-		Tag    string           `json:"tag_name"`
-		Assets []uvReleaseAsset `json:"assets"`
-	}
-	if err := fetchGitHubLatestRelease(ctx, client, uvReleaseAPI, 15*time.Second, &release); err != nil {
-		return uvReleaseAsset{}, "", err
-	}
-	for _, asset := range release.Assets {
-		if asset.Name == name {
-			return asset, release.Tag, nil
-		}
-	}
-	return uvReleaseAsset{}, "", fmt.Errorf("最新版本没有提供 %s", name)
-}
-
-// An empty result means the project already has the latest release.
-func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.Client, directory, currentVersion string, job *toolInstallJob) (string, error) {
+func uvReleaseAssetName() (string, error) {
 	var arch string
 	switch runtime.GOARCH {
 	case "arm64":
@@ -56,11 +44,54 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 	default:
 		return "", fmt.Errorf("当前架构 %s 不支持 uv 安装", runtime.GOARCH)
 	}
-	target := "apple-darwin"
-	if runtime.GOOS == "linux" {
-		target = "unknown-linux-gnu"
+	switch runtime.GOOS {
+	case "darwin":
+		return "uv-" + arch + "-apple-darwin.tar.gz", nil
+	case "linux":
+		return "uv-" + arch + "-unknown-linux-gnu.tar.gz", nil
+	case "windows":
+		return "uv-" + arch + "-pc-windows-msvc.zip", nil
+	default:
+		return "", fmt.Errorf("当前平台 %s 不支持 uv 安装", runtime.GOOS)
 	}
-	name := "uv-" + arch + "-" + target + ".tar.gz"
+}
+
+func fetchUVAssetSHA256(ctx context.Context, client *http.Client, checksumURL string) ([]byte, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, checksumURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub 返回 HTTP %d", response.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxChecksumBytes))
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Fields(string(body))
+	if len(fields) == 0 {
+		return nil, errors.New("uv 校验文件内容为空")
+	}
+	sum, err := hex.DecodeString(fields[0])
+	if err != nil || len(sum) != sha256.Size {
+		return nil, errors.New("uv 发行包缺少有效的 SHA-256 校验值")
+	}
+	return sum, nil
+}
+
+// An empty result means the target already has the latest release.
+func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.Client, directory, currentVersion string, job *toolInstallJob) (string, error) {
+	name, err := uvReleaseAssetName()
+	if err != nil {
+		return "", err
+	}
 	downloadClient := *client
 	downloadClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || len(via) >= 10 {
@@ -69,27 +100,26 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 		return nil
 	}
 	i.updateMessage(job, "正在查询 uv 最新版本…")
-	asset, tag, err := latestUVAsset(ctx, &downloadClient, name)
+	tag, err := resolveGitHubLatestTag(ctx, &downloadClient, uvReleaseLatestURL, 15*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("无法查询 uv 最新版本：%w", err)
 	}
 	if current, _, _ := strings.Cut(currentVersion, " "); current != "" && current == tag {
 		return "", nil
 	}
-	digest, hasSHA256 := strings.CutPrefix(asset.Digest, "sha256:")
-	sum, err := hex.DecodeString(digest)
-	if !hasSHA256 || err != nil || len(sum) != sha256.Size {
-		return "", errors.New("uv 发行包缺少有效的 SHA-256 校验值")
+
+	assetURL := uvReleaseDownload + tag + "/" + name
+	checksumURL := assetURL + ".sha256"
+	sum, err := fetchUVAssetSHA256(ctx, &downloadClient, checksumURL)
+	if err != nil {
+		return "", fmt.Errorf("无法获取 uv 校验文件：%w", err)
 	}
-	if !strings.HasPrefix(asset.URL, uvReleaseDownload) || asset.Size <= 0 {
-		return "", errors.New("uv 发行包的下载信息无效")
-	}
+
 	archive := filepath.Join(directory, name)
-	req, err := grab.NewRequest(archive, asset.URL)
+	req, err := grab.NewRequest(archive, assetURL)
 	if err != nil {
 		return "", err
 	}
-	req.Size = asset.Size
 	req.SetChecksum(sha256.New(), sum, true)
 	req.AfterCopy = func(*grab.Response) error {
 		percent := 100
@@ -115,15 +145,24 @@ func (i *toolInstallation) downloadUVRelease(ctx context.Context, client *http.C
 			}
 			return archive, nil
 		case <-ticker.C:
-			if received := response.BytesComplete(); received < asset.Size {
-				percent := int(float64(received) / float64(asset.Size) * 100)
-				i.updateProgress(job, downloading, &percent)
+			if total := response.Size(); total > 0 {
+				if received := response.BytesComplete(); received < total {
+					percent := int(float64(received) / float64(total) * 100)
+					i.updateProgress(job, downloading, &percent)
+				}
 			}
 		}
 	}
 }
 
 func extractUVRelease(ctx context.Context, archive, bin string) error {
+	if strings.HasSuffix(archive, ".zip") {
+		return extractUVZip(ctx, archive, bin)
+	}
+	return extractUVTarGz(ctx, archive, bin)
+}
+
+func extractUVTarGz(ctx context.Context, archive, bin string) error {
 	file, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -134,7 +173,7 @@ func extractUVRelease(ctx context.Context, archive, bin string) error {
 		return err
 	}
 	defer compressed.Close()
-	if err := os.Mkdir(bin, 0700); err != nil {
+	if err := os.Mkdir(bin, 0755); err != nil {
 		return err
 	}
 
@@ -159,15 +198,66 @@ func extractUVRelease(ctx context.Context, archive, bin string) error {
 		if entry.Typeflag != tar.TypeReg || entry.Size <= 0 || entry.Size > maxUVBinarySize {
 			return fmt.Errorf("发行包中的 %s 不是可用的工具文件", name)
 		}
-		output, err := os.OpenFile(filepath.Join(bin, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0700)
+		output, err := os.OpenFile(filepath.Join(bin, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.Copy(output, reader)
+		_, copyErr := io.Copy(output, io.LimitReader(reader, maxUVBinarySize+1))
 		if err := errors.Join(copyErr, output.Close()); err != nil {
 			return err
 		}
 		delete(remaining, entry.Name)
 	}
 	return nil
+}
+
+func extractUVZip(ctx context.Context, archive, bin string) error {
+	reader, err := zip.OpenReader(archive)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	if err := os.Mkdir(bin, 0755); err != nil {
+		return err
+	}
+
+	uvName, uvxName := uvBinaryNames()
+	remaining := map[string]struct{}{uvName: {}, uvxName: {}}
+	for _, entry := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		base := filepath.Base(entry.Name)
+		if _, needed := remaining[base]; !needed {
+			continue
+		}
+		if !entry.Mode().IsRegular() || entry.UncompressedSize64 == 0 || entry.UncompressedSize64 > maxUVBinarySize {
+			return fmt.Errorf("发行包中的 %s 不是可用的工具文件", base)
+		}
+		src, err := entry.Open()
+		if err != nil {
+			return err
+		}
+		dst, err := os.OpenFile(filepath.Join(bin, base), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
+		if err != nil {
+			_ = src.Close()
+			return err
+		}
+		written, copyErr := io.Copy(dst, io.LimitReader(src, maxUVBinarySize+1))
+		closeErr := errors.Join(dst.Close(), src.Close())
+		if copyErr != nil || closeErr != nil {
+			return errors.Join(copyErr, closeErr)
+		}
+		if written > maxUVBinarySize {
+			return fmt.Errorf("发行包中的 %s 超出允许大小", base)
+		}
+		delete(remaining, base)
+		if len(remaining) == 0 {
+			return nil
+		}
+	}
+	return errors.New("uv 发行包缺少 uv 或 uvx")
 }
