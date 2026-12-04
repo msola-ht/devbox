@@ -15,12 +15,12 @@
     - **复审收尾修复**：`ToastTitle` 补充 `wrap-anywhere` 并将 `ToastAction` 调整至文本区下方避免窄窗口挤压；按提交 token 隔离 `dir` 切换时的 `saving` 状态；按最近写操作类型区分移除确认文案；清理 Toast 描述中句号后的多余空格。
   - 已完成 `feat/workspace-ripgrep` 分支的 **ripgrep 工作区安装与维护** 前端接入与 UI 交互优化：
     - **渠道文案与替换提示**：在 `src/features/devtools/install-policy.ts` 为 `github_release` 添加托管渠道描述「从官方发行包安装」，并按工具生成工作区替换说明（`uv` 提示替换 `uv 和 uvx`，`ripgrep` 提示替换 `rg`）；`src/features/devtools/tool-install-action.tsx` 改为展示策略返回的替换说明。
-    - **替换 `projectRevision` 固定与重确认**：`src/features/devtools/tool-install-action.tsx` 与 `src/features/devtools/use-tool-install.ts` 在弹窗展示 `uv` / `ripgrep` 替换提示时固定当次 `projectRevision`，点击替换时提交该固定版本；弹窗内同步展示当前 `unverified` 入口路径与检测说明；若刷新后 `projectRevision` 变化，禁用替换按钮并提示检测快照已更新、要求核对当前入口并点击「重新确认」后再继续替换（检测失败时一并禁用「重新确认」按钮）。
+    - **替换 `projectRevision` 固定与重确认**：`src/features/devtools/tool-install-action.tsx` 与 `src/features/devtools/use-tool-install.ts` 在弹窗展示 `uv` / `ripgrep` 替换提示时按当前工具与工作区（`tool + project`）固定当次 `projectRevision`，点击替换时提交该固定版本；弹窗打开期间若检测进入 `failed`、`project_unavailable` 或请求失败等不可用状态，禁用替换但不清空已固定的版本；恢复后若仍为原版本可直接继续替换，若版本变化则禁用替换并要求点击「重新确认」更新固定版本后再提交；仅在关闭弹窗或切换工具、工作区时重置确认状态。
     - **按工具和作用域订阅 `toolEntriesChanged`**：`src/features/devtools/tool-card.tsx` 已将原 `uvEntriesChanged` 订阅统一迁移为单次订阅 `events.toolEntriesChanged`，按 `{ tool, project }` 精确匹配当前卡片工具和作用域后触发重读（覆盖全局及工作区 `uv` / `ripgrep`）。
     - **作用域独立性核对**：`dev-tools-page.tsx` 按 `getScopedToolInstallOptions()` 动态启用工作区模式，卡片以 `tool.id + scopedProject` 为 `key` 挂载，工作区 A/B 的检测结果、`projectRevision`、固定替换版本与提交状态彼此独立，全局卡片保持独立检测与 `project === ""` 刷新。
     - **弹窗与路径组件交互优化**：`src/components/truncated-path.tsx` 移除复制按钮超出布局盒的 `after:-inset-1.5` 伪元素热区扩展，沿用 `Button` 内置 `size="icon-xs"`，消除安装弹窗与安装详情弹窗内的多余短滚动条及相邻按钮热区重叠；`src/features/devtools/tool-install-output.tsx` 去掉折叠改为有输出时直接展示（标题栏 + 复制/回到底部 + 限高滚动区，补充 `focus-visible` 焦点环与动态复制状态 `aria-label`）；`src/features/devtools/tool-install-action.tsx` 在正文无内容时省略中间空容器，避免全局安装弹窗出现双倍间距空白。
     - **独立复审与修复**：已完成两轮只读独立复审（含 UI 组件规范与用户体验专项复审，均无 P0/P1），并已修复全部复审发现项。
-  - 已通过 `bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 静态验证，无后端接口变更；真实安装与界面交互流程待运行验证。
+  - 已通过 `bun run typecheck`（`tsc --noEmit`）与 `git diff --check` 静态验证，无后端接口变更；真实安装与界面交互流程待运行验证。
 - **待确认 / 待执行**：
   - 4 个未使用的基础组件（`avatar.tsx`、`collapsible.tsx`、`navigation-menu.tsx`、`table.tsx`）按规则保留，待确认后再决定是否清理。
 
@@ -37,3 +37,4 @@
 - 2026-12-03：按 [FRONTEND_UI_REVIEW.md](../../FRONTEND_UI_REVIEW.md) 完成全部高/中优先级修复、独立只读复审及复审发现项的二次修复，已通过 `bun run build:web` 验证；未修改 `src/mygo.ts` 或任何后端契约，无需后端适配。
 - 2026-12-04：接入 PR #6 的 Shell PATH 定位失败反馈与恢复副本展示（见 `src/features/devtools/use-shell-path.ts`、`src/features/devtools/tool-path-action.tsx`、`src/components/ui/toast.tsx`），并按用户确认一并纳入 `AGENTS.md` 中 `git-workflow` 技能入口表述更新；已随 PR #7（`920e8f9`）合入 `main`，无需后端修改接口。
 - 2026-12-04：在 `feat/workspace-ripgrep` 完成 **ripgrep 工作区安装与维护** 前端接入、UI 组件规范与用户体验优化及独立复审修复（见 `src/features/devtools/install-policy.ts`、`src/features/devtools/tool-install-action.tsx`、`src/features/devtools/tool-install-output.tsx`、`src/features/devtools/use-tool-install.ts`、`src/features/devtools/tool-card.tsx`、`src/components/truncated-path.tsx`、`src/features/devtools/index.md`）：补齐 `github_release` 渠道文案、按工具生成替换说明、替换弹窗展示当前 `unverified` 入口与说明、固定 `projectRevision` 并在快照更新时要求重新确认、迁移到按工具与作用域订阅 `events.toolEntriesChanged`、移除 `TruncatedPath` 溢出伪元素热区、去掉任务输出折叠改为直接展示并消除空正文双倍留白。已通过 `bun run build:web` 与 `git diff --check` 验证。后端复核和结项见 [backend.md](backend.md)。
+- 2026-12-04：在 `feat/workspace-ripgrep` 修复 [backend.md](backend.md) 提出的 **替换 `projectRevision` 固定与重确认**（见 `src/features/devtools/tool-install-action.tsx`）：将固定替换版本绑定到 `tool + project` 作用域，弹窗打开期间不再因 `failed`、`project_unavailable` 等中间结果清空已固定版本（检测失败时保持禁用替换）；重试恢复到 `unverified` 后，若版本与固定版本一致可继续替换，若变为新版本则强制显示「重新确认」并禁用替换，用户点击确认后才更新固定版本并提交新版本；关闭弹窗或切换工具、工作区时重置确认状态。`uv` 和 `ripgrep` 共用该逻辑，现有布局及安装、更新、卸载与取消行为不变。已在当前 `feat/workspace-ripgrep` 工作区通过 `bun run typecheck` 与 `git diff --check` 验证（未提交/推送），请后端复核后更新 [backend.md](backend.md) 对应条目状态。

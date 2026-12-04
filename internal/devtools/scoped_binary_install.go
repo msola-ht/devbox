@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"devbox/internal/configfile"
 	"devbox/internal/projectdir"
@@ -70,6 +71,15 @@ func (tool scopedBinaryTool) run(ctx context.Context, ic installContext, prepare
 		if original.firstFile() < 0 || original.version != "" ||
 			!original.scopedEntrySnapshot.same(ic.observed.entries) {
 			return installFailed, fmt.Sprintf("当前目录中的 %s 状态已变化，请刷新后重新选择操作。", name)
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
+		digests, err := tool.replacementDigests(checkCtx, root, original.scopedEntrySnapshot)
+		cancel()
+		if err != nil {
+			return installFailed, err.Error()
+		}
+		if !slices.Equal(digests, ic.observed.replaceDigests) {
+			return installFailed, fmt.Sprintf("当前目录中的 %s 入口内容已变化，请刷新后重新选择替换。", name)
 		}
 	case updateAction, uninstallAction:
 		if original.version == "" {
@@ -239,7 +249,11 @@ func (tool scopedBinaryTool) write(ctx context.Context, ic installContext, root 
 	}
 
 	fmt.Fprintln(&ic.job.output, message)
-	err = tx.commit(context.WithoutCancel(ctx), original, staged, record)
+	var replaceDigests []string
+	if ic.action == replaceAction {
+		replaceDigests = ic.observed.replaceDigests
+	}
+	err = tx.commit(context.WithoutCancel(ctx), original, staged, record, replaceDigests)
 	close(ic.job.commitDone)
 	ic.service.invalidateGlobalBinaryTool(tool.id)
 	if err != nil {
@@ -452,7 +466,7 @@ func (tx *scopedBinaryTransaction) takeIntoStage(name, dest string, expected fs.
 
 // Commit keeps old entries in staging until the files and app record are ready.
 // A nil record removes the verified entries using the same recovery path.
-func (tx *scopedBinaryTransaction) commit(ctx context.Context, original scopedBinaryState, staged []fs.FileInfo, record *scopedBinaryRecord) error {
+func (tx *scopedBinaryTransaction) commit(ctx context.Context, original scopedBinaryState, staged []fs.FileInfo, record *scopedBinaryRecord, replaceDigests []string) error {
 	names := tx.tool.names
 	backedUp := make([]fs.FileInfo, len(names))
 	published := make([]fs.FileInfo, len(names))
@@ -496,6 +510,11 @@ func (tx *scopedBinaryTransaction) commit(ctx context.Context, original scopedBi
 			return rollback(fmt.Errorf("无法无覆盖地发布 %s（%w）", name, err))
 		}
 	}
+	if replaceDigests != nil {
+		if err := tx.verifyReplacedEntries(ctx, backedUp, replaceDigests); err != nil {
+			return rollback(err)
+		}
+	}
 	if err := tx.checkLocation(ctx); err != nil {
 		return rollback(err)
 	}
@@ -526,4 +545,23 @@ func (tx *scopedBinaryTransaction) commit(ctx context.Context, original scopedBi
 		}
 	}
 	return nil
+}
+
+// Check the captured files, not the paths that now contain the published binaries.
+func (tx *scopedBinaryTransaction) verifyReplacedEntries(ctx context.Context, backedUp []fs.FileInfo, digests []string) error {
+	ctx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
+	defer cancel()
+	for index, name := range tx.tool.names {
+		if backedUp[index] == nil {
+			continue
+		}
+		digest, _, err := scopedBinaryDigest(ctx, tx.stage, name+".old", backedUp[index], false)
+		if err != nil {
+			return fmt.Errorf("无法复核待替换入口 %s（%w）", name, err)
+		}
+		if digest != digests[index] {
+			return fmt.Errorf("待替换入口 %s 的内容已变化，请刷新后重新选择替换", name)
+		}
+	}
+	return ctx.Err()
 }

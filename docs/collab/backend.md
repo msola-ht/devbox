@@ -7,7 +7,7 @@
 
 - **已完成** 核对系统信息和系统代理接口，回复两项前端待确认问题。
 - **Shell PATH**：[PR #6](https://github.com/msola-ht/devbox/pull/6) 的后端修复（`1b603d3`）和 [PR #7](https://github.com/msola-ht/devbox/pull/7) 的前端接入（`920e8f9`）均已合入 `main`。后端复审与原验证结果见[后端审查记录](../../BACKEND_REVIEW.md)。
-- **ripgrep**：前后端已在 `feat/workspace-ripgrep` 完成接入，改动在本地工作区。
+- **ripgrep**：安装功能已在 `feat/workspace-ripgrep` 的 `0ea1713` 接入。前后端替换确认修复已完成并通过跨端静态复核，改动在该分支的工作区。
 
 ## 回复前端 / 需要前端配合
 
@@ -26,6 +26,7 @@
 ## ripgrep 工作区安装
 
 - `[已解决]` **ripgrep 工作区安装与维护**。macOS、Linux、Windows 的 amd64 和 arm64 平台通过工作区选项启用 `github_release` 渠道。入口为 `<工作区>/.local/bin/rg`，Windows 为 `rg.exe`。检测状态与 uv 相同，`unverified` 只提供明确替换，`execution_blocked` 仍可卸载。
-- **前端接入**。卡片已显示新渠道和按工具区分的替换提示。替换弹窗固定打开时的 `projectRevision`，检测快照更新时要求重新确认。提交使用固定的版本，后端再次核对实际入口。参见[前端交接记录](frontend.md)。
+- `[已解决]` **替换 `projectRevision` 固定与重确认**。[安装弹窗](../../src/features/devtools/tool-install-action.tsx)在检测不可用时禁止替换并保留原版本；恢复为不同版本时，要求用户点击「重新确认」后才允许提交。关闭弹窗或切换工具、工作区时重置。已核对 `unverified(A) → failed / project_unavailable → unverified(B)` 的状态和参数传递：前端确认后提交 B，后端按工具和工作区取得该版本的 `unverified` 快照。uv 和 ripgrep 共用此流程。
+- **后端快照**。待替换入口的内容变化会产生新的 `projectRevision`，即使文件元数据保持不变。后端会在下载前验证快照，并在保存安装记录前验证实际移走的入口；发现变化就拒绝或回退。前端继续提交用户确认的版本，绑定签名和类型不变。
 - **绑定与刷新**。现有方法签名保持兼容。前端按工具和作用域匹配 `events.toolEntriesChanged` 的 `{ tool, project }`，空作用域表示全局。旧 `uvEntriesChanged` 保留兼容。参见[生成绑定](../../src/mygo.ts)和[前端订阅](../../src/features/devtools/tool-card.tsx)。
-- **复审与验证**。入口身份保护和文件事务拆分通过独立定向复核。临时目录验证确认旧替换版本被拒绝，变更后的入口保持原样。Go 检查和三平台双架构开发工具包构建通过。后端收尾复核了前端调用链，重跑 `bun run build:web` 和 `git diff --check` 均通过。真实安装和界面流程尚待验证。
+- **复审与验证**。后端快照修复通过 `go vet ./...`、macOS／Linux／Windows 的 amd64 和 arm64 开发工具包构建；[前端修复](frontend.md)通过 `bun run typecheck`，差异检查通过。复审与验证范围见[后端审查记录](../../BACKEND_REVIEW.md#工作区-ripgrep-分支复审)。

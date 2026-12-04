@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -64,8 +65,9 @@ func (s *Service) invalidateGlobalBinaryTool(tool InstallTool) {
 }
 
 type scopedToolInspection struct {
-	result  ToolDetection
-	entries scopedEntrySnapshot
+	result         ToolDetection
+	entries        scopedEntrySnapshot
+	replaceDigests []string
 }
 
 type scopedToolDetection struct {
@@ -108,7 +110,7 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 			previous, _ := cache.Peek()
 			if previous.directory != nil && os.SameFile(directory, previous.directory) &&
 				previous.result.Status == inspection.result.Status && previous.result.Version == inspection.result.Version &&
-				previous.entries.same(inspection.entries) {
+				previous.entries.same(inspection.entries) && slices.Equal(previous.replaceDigests, inspection.replaceDigests) {
 				inspection.result.ProjectRevision = previous.result.ProjectRevision
 			} else {
 				inspection.result.ProjectRevision = int(s.scopedRevision.Add(1))

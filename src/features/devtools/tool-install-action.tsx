@@ -122,10 +122,12 @@ function ManagedToolInstallDialog({
   managedChannels: readonly InstallChannel[];
   guideChannels: readonly InstallChannel[];
 }) {
-  const currentProjectRevision = results[0]?.projectRevision ?? 0;
+  const scopeKey = `${tool}\0${project}`;
   const unverifiedSummary = project
     ? results.find(({ status }) => status === "unverified")
     : undefined;
+  const currentProjectRevision =
+    unverifiedSummary?.projectRevision ?? results[0]?.projectRevision ?? 0;
   const replacesExisting = Boolean(unverifiedSummary);
   const {
     task,
@@ -142,27 +144,41 @@ function ManagedToolInstallDialog({
   const [open, setOpen] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
   const [confirmingUninstall, setConfirmingUninstall] = useState(false);
-  const [pinnedReplaceRevision, setPinnedReplaceRevision] = useState<number | null>(null);
+  const [pinnedReplace, setPinnedReplace] = useState<{
+    scopeKey: string;
+    revision: number;
+  } | null>(null);
+  const pinnedReplaceRevision =
+    pinnedReplace?.scopeKey === scopeKey ? pinnedReplace.revision : null;
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
     if (!nextOpen) {
       setConfirmingUninstall(false);
-      setPinnedReplaceRevision(null);
+      setPinnedReplace(null);
     } else if (replacesExisting && currentProjectRevision > 0) {
-      setPinnedReplaceRevision(currentProjectRevision);
+      setPinnedReplace({ scopeKey, revision: currentProjectRevision });
     }
   }
 
   useEffect(() => {
-    if (!open || !replacesExisting) {
-      setPinnedReplaceRevision(null);
+    setConfirmingUninstall(false);
+    setPinnedReplace((current) => (current?.scopeKey === scopeKey ? current : null));
+  }, [scopeKey]);
+
+  useEffect(() => {
+    if (!open) {
+      setPinnedReplace(null);
       return;
     }
-    if (pinnedReplaceRevision === null && currentProjectRevision > 0) {
-      setPinnedReplaceRevision(currentProjectRevision);
+    if (
+      replacesExisting &&
+      pinnedReplaceRevision === null &&
+      currentProjectRevision > 0
+    ) {
+      setPinnedReplace({ scopeKey, revision: currentProjectRevision });
     }
-  }, [open, replacesExisting, pinnedReplaceRevision, currentProjectRevision]);
+  }, [open, replacesExisting, pinnedReplaceRevision, currentProjectRevision, scopeKey]);
 
   const taskChannel =
     task?.channel && managedChannels.includes(task.channel) ? task.channel : undefined;
@@ -441,7 +457,9 @@ function ManagedToolInstallDialog({
                   variant="outline"
                   disabled={!ready || rechecking || requestFailed}
                   focusableWhenDisabled
-                  onClick={() => setPinnedReplaceRevision(currentProjectRevision)}
+                  onClick={() =>
+                    setPinnedReplace({ scopeKey, revision: currentProjectRevision })
+                  }
                 >
                   重新确认
                 </Button>

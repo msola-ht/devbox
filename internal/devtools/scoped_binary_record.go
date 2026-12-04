@@ -59,14 +59,17 @@ func (tool scopedBinaryTool) recordName(root *os.Root) string {
 
 func (tool scopedBinaryTool) inspect(ctx context.Context, root *os.Root) scopedToolInspection {
 	state, err := tool.read(ctx, root)
+	first := state.firstFile()
+	observed := scopedToolInspection{entries: state.scopedEntrySnapshot}
+	if err == nil && state.version == "" && first >= 0 {
+		observed.replaceDigests, err = tool.replacementDigests(ctx, root, state.scopedEntrySnapshot)
+	}
 	if locationErr := projectdir.CheckLocationContext(ctx, root); locationErr != nil {
 		return scopedToolInspection{result: ToolDetection{Status: statusProjectUnavailable, Message: locationErr.Error()}}
 	}
 	if err != nil {
 		return scopedToolInspection{result: ToolDetection{Status: statusFailed, Message: err.Error()}}
 	}
-	observed := scopedToolInspection{entries: state.scopedEntrySnapshot}
-	first := state.firstFile()
 	if first < 0 {
 		observed.result = ToolDetection{
 			Status:  statusNotFound,
@@ -201,6 +204,30 @@ func (tool scopedBinaryTool) read(ctx context.Context, root *os.Root) (scopedBin
 	return state, err
 }
 
+// Only replacement needs a content snapshot of files without a verified install record.
+func (tool scopedBinaryTool) replacementDigests(ctx context.Context, root *os.Root, snapshot scopedEntrySnapshot) ([]string, error) {
+	digests := make([]string, len(tool.names))
+	for index, name := range tool.names {
+		info := snapshot.files[index]
+		if info == nil {
+			continue
+		}
+		digest, _, err := scopedBinaryDigest(ctx, root, filepath.Join(scopedBinaryBin, name), info, false)
+		if err != nil {
+			return nil, fmt.Errorf("无法确认待替换入口 %s 的内容（%w）", name, err)
+		}
+		digests[index] = digest
+	}
+	current, err := tool.files(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	if !snapshot.same(current.scopedEntrySnapshot) {
+		return nil, fmt.Errorf("校验期间 %s 入口已变化，请重新检测", tool.name)
+	}
+	return digests, ctx.Err()
+}
+
 func (tool scopedBinaryTool) verifyRecord(ctx context.Context, root *os.Root, state *scopedBinaryState) error {
 	for _, info := range state.files {
 		if info == nil {
@@ -224,7 +251,7 @@ func (tool scopedBinaryTool) verifyRecord(ctx context.Context, root *os.Root, st
 			(runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
 			return nil
 		}
-		digest, blocked, err := scopedBinaryDigest(ctx, root, filepath.Join(scopedBinaryBin, tool.names[index]), info)
+		digest, blocked, err := scopedBinaryDigest(ctx, root, filepath.Join(scopedBinaryBin, tool.names[index]), info, true)
 		if err != nil {
 			return err
 		}
@@ -238,7 +265,7 @@ func (tool scopedBinaryTool) verifyRecord(ctx context.Context, root *os.Root, st
 	return nil
 }
 
-func scopedBinaryDigest(ctx context.Context, root *os.Root, path string, expected fs.FileInfo) (string, bool, error) {
+func scopedBinaryDigest(ctx context.Context, root *os.Root, path string, expected fs.FileInfo, checkExecution bool) (string, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
@@ -258,16 +285,20 @@ func scopedBinaryDigest(ctx context.Context, root *os.Root, path string, expecte
 		return "", false, fmt.Errorf("校验期间 %s 已变化", path)
 	}
 	hash := sha256.New()
-	if _, err := copyBinaryFile(ctx, hash, io.LimitReader(file, maxBinarySize+1)); err != nil {
+	read, err := copyBinaryFile(ctx, hash, io.LimitReader(file, info.Size()))
+	if err != nil {
 		return "", false, err
 	}
 	current, err := root.Lstat(path)
 	if err != nil {
 		return "", false, err
 	}
-	if !sameScopedBinaryFile(current, expected) {
+	if read != info.Size() || !sameScopedBinaryFile(current, expected) {
 		return "", false, fmt.Errorf("校验期间 %s 已变化", path)
 	}
-	blocked, err := projectdir.ExecutionBlocked(file)
+	var blocked bool
+	if checkExecution {
+		blocked, err = projectdir.ExecutionBlocked(file)
+	}
 	return fmt.Sprintf("%x", hash.Sum(nil)), blocked, err
 }
