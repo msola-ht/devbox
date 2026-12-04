@@ -2,7 +2,7 @@
 
 ## Git 工作流
 
-- 开始仓库改动或处理 Git、PR 时，先读取并遵循全局 `$git-workflow` Skill（`~/.codex/skills/git-workflow/SKILL.md`）。
+- 开始仓库改动或处理 Git、PR 时，先读取并遵循 `git-workflow` Skill。
 
 ## 架构
 
