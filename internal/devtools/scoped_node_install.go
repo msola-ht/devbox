@@ -2,19 +2,13 @@ package devtools
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"time"
 
-	"devbox/internal/configfile"
 	"devbox/internal/projectdir"
 )
-
-const nodeTreeCheckTimeout = 30 * time.Second
 
 type nodeReleaseEngine struct{}
 
@@ -37,10 +31,12 @@ func (nodeReleaseEngine) run(ctx context.Context, ic installContext) (ToolInstal
 	}
 	readCtx, cancelRead := context.WithTimeout(ctx, scopedDetectionTimeout)
 	state, err := readNodeBundle(readCtx, workspace)
-	cancelRead()
 	if err != nil {
-		return installFailed, err.Error()
+		_, message := nodeBundleReadFailure(readCtx, workspace, state, err)
+		cancelRead()
+		return installFailed, message
 	}
+	cancelRead()
 	var observedEntry fs.FileInfo
 	if len(ic.observed.entries.files) != 0 {
 		observedEntry = ic.observed.entries.files[0]
@@ -59,16 +55,20 @@ func (nodeReleaseEngine) run(ctx context.Context, ic installContext) (ToolInstal
 		return installFailed, "当前工作区没有受管的 Node.js 和 npm 安装。"
 	}
 
+	verifyOld := func(ctx context.Context, root *os.Root, name string, expected fs.FileInfo) error {
+		return verifyWorkspaceBundleTree(ctx, root, name, expected, state.record.Tree, nodeReleaseLinks)
+	}
 	var store *os.Root
 	if state.entry != nil {
-		store, err = openNodeStoreForAction(ctx, workspace, state, false)
+		store, err = openBundleStoreForAction(ctx, workspace, state.store, false)
 		if err != nil {
 			return installFailed, err.Error()
 		}
 		defer store.Close()
 		ic.service.installation.updateMessage(ic.job, "正在核对现有 Node.js 和 npm 目录…")
-		if err := verifyNodeTree(ctx, store, nodeBundleName, state.entry, state.record.Tree); err != nil {
-			return installFailed, err.Error()
+		if err := verifyOld(ctx, store, nodeBundleName, state.entry); err != nil {
+			_, message := nodeBundleReadFailure(ctx, workspace, state, err)
+			return installFailed, message
 		}
 	}
 
@@ -96,7 +96,8 @@ func (nodeReleaseEngine) run(ctx context.Context, ic installContext) (ToolInstal
 			defer cancel()
 			current, err := readNodeBundle(probeCtx, workspace)
 			if err != nil {
-				return installFailed, err.Error()
+				_, message := nodeBundleReadFailure(probeCtx, workspace, current, err)
+				return installFailed, message
 			}
 			if err := projectdir.CheckLocationContext(probeCtx, workspace); err != nil {
 				return installFailed, err.Error()
@@ -117,248 +118,77 @@ func (nodeReleaseEngine) run(ctx context.Context, ic installContext) (ToolInstal
 	}
 
 	if store == nil {
-		store, err = openNodeStoreForAction(ctx, workspace, state, true)
+		store, err = openBundleStoreForAction(ctx, workspace, state.store, true)
 		if err != nil {
 			return installFailed, err.Error()
 		}
 		defer store.Close()
 	}
-	stageName := ".devbox-node-" + rand.Text()
-	stage, err := projectdir.CreatePrivateDirectory(store, stageName)
-	if err != nil {
-		return installFailed, fmt.Sprintf("无法建立私有暂存目录：%v", err)
-	}
-	defer stage.Close()
-	stageInfo, err := stage.Stat(".")
+	stage, err := makeWorkspaceBundleStage(store, nodeBundleName)
 	if err != nil {
 		return installFailed, err.Error()
 	}
-	keepStage := false
-	var prepared fs.FileInfo
-	defer func() {
-		if !keepStage {
-			if err := cleanNodeStage(store, stage, stageName, stageInfo, prepared); err != nil {
-				fmt.Fprintf(&ic.job.output, "暂存目录 %s 未清理：%v\n", stage.Name(), err)
-			}
-		}
-	}()
+	defer stage.finish(&ic.job.output)
 	if download != nil {
 		fmt.Fprintf(&ic.job.output, "发行包：%s\n", release.name)
-		prepared, err = prepareNodeBundle(ctx, stage, download, &next)
-		if err != nil {
+		if err := stage.prepare(func(bundle *os.Root) error {
+			return prepareNodeBundle(ctx, stage.root, bundle, download, &next)
+		}); err != nil {
 			return installFailed, err.Error()
 		}
 	}
-	if err := errors.Join(projectdir.CheckLocationContext(ctx, workspace), projectdir.CheckLocationContext(ctx, store), projectdir.CheckLocationContext(ctx, stage)); err != nil {
-		return installFailed, err.Error()
-	}
 	message := "正在发布 Node.js 和 npm…"
-	if prepared == nil {
+	if stage.prepared == nil {
 		message = "正在卸载 Node.js 和 npm…"
 	}
-	if !ic.service.installation.closeCancellation(ctx, ic.job, message) {
+	change := workspaceBundleChange{
+		name: nodeBundleName, recordName: nodeRecordName(workspace), original: state.entry, record: next,
+		verifyOld: verifyOld,
+	}
+	recoveryNote, enteredCommit, err := ic.service.installation.commitWorkspaceBundle(ctx, ic.job, workspace, stage, change, message)
+	if enteredCommit {
+		for _, tool := range []InstallTool{toolNode, toolNPM} {
+			ic.service.invalidateGlobalBinaryTool(tool)
+		}
+	}
+	if errors.Is(err, context.Canceled) && !enteredCommit {
 		return installCanceled, "操作已取消。"
 	}
-	keepStage, err = publishNodeBundle(context.WithoutCancel(ctx), workspace, store, stage, state, prepared, next)
-	var recoveryNote string
-	if keepStage && err == nil {
-		fmt.Fprintf(&ic.job.output, "旧目录保留在 %s；确认不再使用后可手动清理。\n", filepath.Join(stage.Name(), "old"))
-		recoveryNote = "旧目录已保留，位置见任务输出。"
-	}
-	close(ic.job.commitDone)
-	for _, tool := range []InstallTool{toolNode, toolNPM} {
-		ic.service.invalidateGlobalBinaryTool(tool)
-	}
 	if err != nil {
-		fmt.Fprintln(&ic.job.output, err)
 		return installFailed, err.Error()
 	}
 	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), scopedDetectionTimeout)
 	defer cancel()
 	result := inspectNodeBundle(probeCtx, workspace).result
-	if prepared == nil && result.Status == statusNotFound {
+	if stage.prepared == nil && result.Status == statusNotFound {
 		return installSucceeded, "已从工作区移除 Node.js 和 npm。" + recoveryNote
 	}
-	if prepared != nil && result.Status == statusAvailable && result.Version == next.Version {
+	if stage.prepared != nil && result.Status == statusAvailable && result.Version == next.Version {
 		return installSucceeded, fmt.Sprintf("工作区已安装 Node.js %s 和 npm %s。", next.Version, next.NPM) + recoveryNote
 	}
 	return installNotDetected, "目录操作已完成，复检未通过：" + result.Message + recoveryNote
 }
 
-func openNodeStoreForAction(ctx context.Context, workspace *os.Root, state nodeBundleState, create bool) (*os.Root, error) {
-	store, info, err := openNodeStore(ctx, workspace, create)
-	if err != nil {
-		return nil, err
+func prepareNodeBundle(ctx context.Context, stage, bundle *os.Root, download func(*os.File) error, record *nodeBundleRecord) error {
+	if err := withPrivateArchive(stage, func(archive *os.File) error {
+		if err := download(archive); err != nil {
+			return err
+		}
+		return unpackNodeRelease(ctx, bundle, archive, record.Asset)
+	}); err != nil {
+		return err
 	}
-	if state.store != nil && !os.SameFile(info, state.store) {
-		_ = store.Close()
-		return nil, errors.New("工作区运行时目录已变化，请重新检测")
-	}
-	return store, nil
-}
-
-func prepareNodeBundle(ctx context.Context, stage *os.Root, download func(*os.File) error, record *nodeBundleRecord) (fs.FileInfo, error) {
-	const archiveName = "archive"
-	archive, err := stage.OpenFile(archiveName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = archive.Close()
-		_ = stage.Remove(archiveName)
-	}()
-	if err := download(archive); err != nil {
-		return nil, err
-	}
-	if err := stage.Mkdir("new", 0755); err != nil {
-		return nil, err
-	}
-	bundle, info, err := openVerifiedChild(stage, "new")
-	if err != nil {
-		return nil, err
-	}
-	defer bundle.Close()
-	if err := unpackNodeRelease(ctx, bundle, archive, record.Asset); err != nil {
-		return info, err
-	}
+	var err error
 	record.NPM, err = readBundledNPMVersion(bundle)
 	if err != nil {
-		return info, err
+		return err
 	}
 	record.Entries, err = nodeEntryDigest(ctx, bundle)
 	if err != nil {
-		return info, err
+		return err
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, nodeTreeCheckTimeout)
+	checkCtx, cancel := context.WithTimeout(ctx, bundleTreeCheckTimeout)
 	defer cancel()
 	record.Tree, err = nodeTreeDigest(checkCtx, bundle)
-	return info, err
-}
-
-func verifyNodeTree(ctx context.Context, parent *os.Root, name string, expected fs.FileInfo, digest string) error {
-	ctx, cancel := context.WithTimeout(ctx, nodeTreeCheckTimeout)
-	defer cancel()
-	bundle, info, err := openVerifiedChild(parent, name)
-	if err != nil {
-		return err
-	}
-	defer bundle.Close()
-	if !os.SameFile(info, expected) {
-		return errors.New("工作区 Node.js 运行时目录已变化，请重新检测")
-	}
-	current, err := nodeTreeDigest(ctx, bundle)
-	if err != nil {
-		return fmt.Errorf("无法核对 Node.js 目录 %s：%w", bundle.Name(), err)
-	}
-	if current != digest {
-		return fmt.Errorf("Node.js 和 npm 安装目录含有新增或修改的文件。%s", nodeBundleRecoveryHint)
-	}
-	return projectdir.CheckLocationContext(ctx, bundle)
-}
-
-func publishNodeBundle(ctx context.Context, workspace, store, stage *os.Root, original nodeBundleState, prepared fs.FileInfo, next nodeBundleRecord) (bool, error) {
-	var old, published fs.FileInfo
-	rollback := func(cause error) (bool, error) {
-		var restoreErr error
-		if published != nil {
-			_, restoreErr = moveNodeDirectory(store, nodeBundleName, stage, "new", published)
-		}
-		if old != nil {
-			_, err := moveNodeDirectory(stage, "old", store, nodeBundleName, old)
-			restoreErr = errors.Join(restoreErr, err)
-		}
-		if restoreErr != nil {
-			return true, errors.Join(cause, restoreErr, fmt.Errorf("恢复未完成，保留目录：%s", stage.Name()))
-		}
-		if published != nil {
-			return true, errors.Join(cause, fmt.Errorf("已恢复原状态；曾发布的目录保留在 %s", filepath.Join(stage.Name(), "new")))
-		}
-		return false, cause
-	}
-	if original.entry != nil {
-		var err error
-		old, err = moveNodeDirectory(store, nodeBundleName, stage, "old", original.entry)
-		if err != nil {
-			return rollback(err)
-		}
-		if err := verifyNodeTree(ctx, stage, "old", old, original.record.Tree); err != nil {
-			return rollback(err)
-		}
-	}
-	if prepared != nil {
-		var err error
-		published, err = moveNodeDirectory(stage, "new", store, nodeBundleName, prepared)
-		if err != nil {
-			return rollback(err)
-		}
-	}
-	if err := errors.Join(projectdir.CheckLocationContext(ctx, workspace), projectdir.CheckLocationContext(ctx, store)); err != nil {
-		return rollback(err)
-	}
-	if prepared != nil {
-		if err := checkScopedBinaryDirectory(store, nodeBundleName, published); err != nil {
-			return rollback(err)
-		}
-		if err := configfile.Write(nodeRecordName(workspace), next); err != nil {
-			return rollback(err)
-		}
-	} else {
-		if _, err := store.Lstat(nodeBundleName); !errors.Is(err, fs.ErrNotExist) {
-			if err == nil {
-				err = errors.New("卸载期间出现了新的 Node.js 目录")
-			}
-			return rollback(err)
-		}
-		name, err := configfile.Path(nodeRecordName(workspace))
-		if err != nil {
-			return rollback(err)
-		}
-		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return rollback(err)
-		}
-	}
-	// Another process may still hold a handle or cwd in the old tree. Never
-	// recursively remove a tree once it has been visible at the public path.
-	return old != nil, nil
-}
-
-func moveNodeDirectory(from *os.Root, name string, to *os.Root, dest string, expected fs.FileInfo) (fs.FileInfo, error) {
-	child, info, err := openVerifiedChild(from, name)
-	if err != nil {
-		return nil, err
-	}
-	defer child.Close()
-	if !os.SameFile(info, expected) {
-		return nil, fmt.Errorf("目录 %s 已变化，未进行替换", child.Name())
-	}
-	if err := projectdir.RenameDirectoryNoReplace(from, name, to, dest); err != nil {
-		return nil, err
-	}
-	moved, err := child.Stat(".")
-	if err != nil {
-		return info, err
-	}
-	return moved, checkScopedBinaryDirectory(to, dest, moved)
-}
-
-func cleanNodeStage(store, stage *os.Root, name string, expected, prepared fs.FileInfo) error {
-	if err := checkScopedBinaryDirectory(store, name, expected); err != nil {
-		return err
-	}
-	if prepared != nil {
-		err := checkScopedBinaryDirectory(stage, "new", prepared)
-		if err == nil {
-			err = stage.RemoveAll("new")
-		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	if err := stage.Close(); err != nil {
-		return err
-	}
-	if err := checkScopedBinaryDirectory(store, name, expected); err != nil {
-		return err
-	}
-	return store.Remove(name)
+	return err
 }

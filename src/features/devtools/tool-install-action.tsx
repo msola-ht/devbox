@@ -261,6 +261,8 @@ function ManagedToolInstallDialog({
       ? operation
       : task?.action;
   const channelDescriptor = getChannelDescriptor(channel);
+  const workspaceCommands =
+    project && channelDescriptor.kind === "managed" ? channelDescriptor.workspaceCommands : undefined;
   const showsDownloadProgress = channelDescriptor.kind === "managed" && channelDescriptor.downloadProgress;
   const showProgress = Boolean(busy && showsDownloadProgress && activeAction !== "uninstall");
   const progressValue =
@@ -272,7 +274,7 @@ function ManagedToolInstallDialog({
       ? `正在下载 ${policy.target}`
       : message ?? `正在处理 ${policy.target}…`;
   const showOutput = Boolean(busy || task?.output);
-  const canCancel = active && task?.cancelable && operation === null;
+  const canCancel = task?.status === "running" && task.cancelable && operation === null;
   const canTriggerPrimary = project ? policy.canInstall : policy.canStart;
   const actionLabel =
     operation === "canceling" || task?.status === "canceling"
@@ -326,13 +328,13 @@ function ManagedToolInstallDialog({
 
   const dialogTitle =
     isNewInstall && !availableSummary ? `安装 ${dialogTarget}` : `管理 ${dialogTarget}`;
-  const nodeExecutable = project && tool === "node" ? availableSummary?.path : undefined;
-  const terminalPathSep = nodeExecutable
-    ? Math.max(nodeExecutable.lastIndexOf("/"), nodeExecutable.lastIndexOf("\\"))
+  const workspaceExecutable = workspaceCommands ? availableSummary?.path : undefined;
+  const terminalPathSep = workspaceExecutable
+    ? Math.max(workspaceExecutable.lastIndexOf("/"), workspaceExecutable.lastIndexOf("\\"))
     : -1;
   const terminalPath =
-    nodeExecutable && terminalPathSep > 0
-      ? nodeExecutable.slice(0, terminalPathSep)
+    workspaceExecutable && terminalPathSep > 0
+      ? workspaceExecutable.slice(0, terminalPathSep)
       : undefined;
 
   const uninstallBusy =
@@ -448,21 +450,23 @@ function ManagedToolInstallDialog({
           {terminalPath && (
             <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
               <p className="leading-relaxed">
-                将此目录放到当前终端 PATH 的最前面，即可使用这套 node、npm 和 npx。
+                将此目录放到当前终端 PATH 的最前面，即可优先使用这里的 {workspaceCommands}。
               </p>
               <TruncatedPath path={terminalPath} copyable copyLabel="复制终端 PATH 目录" />
-              <p className="leading-relaxed">
-                项目依赖用{" "}
-                <code className="rounded bg-muted px-1 py-0.5 text-foreground">npm install</code>
-                ，临时命令用{" "}
-                <code className="rounded bg-muted px-1 py-0.5 text-foreground">npx</code>。用{" "}
-                <code className="rounded bg-muted px-1 py-0.5 text-foreground">
-                  npm install -g
-                </code>{" "}
-                时，请用{" "}
-                <code className="rounded bg-muted px-1 py-0.5 text-foreground">--prefix</code>{" "}
-                指定其他目录，以免改动运行时并阻止更新或卸载。
-              </p>
+              {tool === "node" && (
+                <p className="leading-relaxed">
+                  项目依赖用{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">npm install</code>
+                  ，临时命令用{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">npx</code>。用{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">
+                    npm install -g
+                  </code>{" "}
+                  时，请用{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">--prefix</code>{" "}
+                  指定其他目录，以免改动运行时并阻止更新或卸载。
+                </p>
+              )}
             </div>
           )}
           {unverifiedSummary && (unverifiedSummary.path || unverifiedSummary.message) && (
@@ -540,8 +544,11 @@ function ManagedToolInstallDialog({
           {canRetryDetection && !busy && (
             <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
               <AlertCircleIcon aria-hidden />
-              <AlertDescription className="wrap-anywhere">
-                {requestFailed ? "无法读取当前检测结果。" : scopedDetectionIssue?.message}
+              <AlertDescription className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                <div>{requestFailed ? "无法读取当前检测结果。" : scopedDetectionIssue?.message}</div>
+                {ready && !requestFailed && scopedDetectionIssue?.path && (
+                  <TruncatedPath path={scopedDetectionIssue.path} copyable />
+                )}
               </AlertDescription>
               <AlertAction>
                 <Button
@@ -585,8 +592,8 @@ function ManagedToolInstallDialog({
             <Alert variant="destructive">
               <AlertCircleIcon aria-hidden />
               <AlertDescription>
-                {project && tool === "node"
-                  ? "将卸载工作区 Node.js 和 npm，旧目录会保留，位置见任务输出。不影响本机全局安装。"
+                {workspaceCommands
+                  ? `将卸载工作区 ${policy.target}，旧目录会保留，位置见任务输出。不影响本机全局安装。`
                   : project
                     ? `将从当前工作区目录移除 ${policy.target}，不会影响本机全局安装。`
                     : `确认卸载 ${name} 吗？`}

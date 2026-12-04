@@ -27,7 +27,7 @@ func (s *Service) DetectNPM(ctx context.Context, refresh bool) ([]ToolDetection,
 
 // DetectPNPM returns cached or newly detected pnpm installations.
 func (s *Service) DetectPNPM(ctx context.Context, refresh bool) ([]ToolDetection, error) {
-	return s.pnpm.Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
+	return s.globalBinaryCacheFor(toolPNPM).Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
 		location := s.homebrewPaths.location(toolPNPM)
 		paths := location.paths(macOSBinPaths("pnpm"))
 		if runtime.GOOS == "linux" {

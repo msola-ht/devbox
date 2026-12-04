@@ -9,6 +9,7 @@
 - **默认工作区**：`feat/default-workspace` 已完成前后端接入，并通过后端静态复核。用户可从作用范围菜单一键使用默认工作区，启动时不自动创建。
 - **jq / GitHub CLI**：`feat/default-workspace` 的工作区安装选项已包含 `jq` 和 `gh`；现有开发工具卡片按渠道自动接入。
 - **工作区 Node.js 和 npm**：`feat/default-workspace` 已完成前后端接入、问题修复和独立全量复审，用户已确认验收完成。见[复审与验收记录](../../BACKEND_REVIEW.md#工作区-nodejs-与-npm)。
+- **工作区 pnpm**：Go 渠道、生成绑定及前端接入已完成，[前端独立审查与后端复核](#工作区-pnpm-前端独立审查)已结项。待验收桌面交互及 Windows／Ubuntu 原生安装。
 - **Shell PATH**：[PR #6](https://github.com/msola-ht/devbox/pull/6) 的后端修复（`1b603d3`）和 [PR #7](https://github.com/msola-ht/devbox/pull/7) 的前端接入（`920e8f9`）均已合入 `main`。后端复审与原验证结果见[后端审查记录](../../BACKEND_REVIEW.md)。
 - **ripgrep**：安装功能已在 `feat/workspace-ripgrep` 的 `0ea1713` 接入。前后端替换确认修复已完成并通过跨端静态复核，改动在该分支的工作区。
 
@@ -28,6 +29,11 @@
 - `[已解决]` **使用默认工作区**。[作用范围菜单](../../src/features/workspace/scope-switcher.tsx)仅在用户点击时调用 `ProjectDialog.ensureDefaultDirectory.with({ signal })()`；已列为当前或最近目录时不重复显示入口。[作用范围状态](../../src/features/workspace/environment-scope.tsx)仅在请求仍有效时保存后端返回的规范绝对路径并切换；切回全局会取消请求并忽略迟到结果，失败时保留当前环境并提示。启动恢复仍只校验，不自动创建。后端已核对生成绑定、菜单、请求状态和保存路径；前端构建与验证范围见[前端记录](frontend.md#变更与交接说明)。
 - **jq / GitHub CLI 工作区安装**。`getScopedToolInstallOptions()` 在 macOS、Linux 和 Windows 的 amd64／arm64 返回 `jq`、`gh` 的 `github_release`。已核对现有卡片沿用工作区安装、替换确认、更新和卸载，切回全局后恢复原检测和渠道；工作区中只支持全局安装的工具会提示操作目标。GitHub CLI 安装只管理 `gh` 可执行文件，不改变其登录配置。见[全量复审与验证](../../BACKEND_REVIEW.md#jq-与-github-cli-工作区安装全量复审)。
 - **工作区 Node.js 和 npm**。`node_release` 在 macOS 13.5+、Windows 10+、Ubuntu 20.04+ 的 amd64／arm64 为两张卡片返回工作区能力；对同一工作区使用同一任务和修订号，前端从 Node.js 卡片提交。更新、卸载保留旧目录，位置见任务输出。生成绑定只扩展 `InstallChannel`；全局调用语义不变。详情见[行为契约](../../ARCHITECTURE.md#工作区-nodejs-和-npm)及[复审与验证](../../BACKEND_REVIEW.md#工作区-nodejs-与-npm)。
+
+## 工作区 pnpm 前端独立审查
+
+- `[已解决]` **工作区 pnpm 前端独立审查**。`feat/workspace-pnpm` 已完成前端独立审查及后端复核。取消按钮遵循任务的运行状态及后端可取消标记；卡片和弹窗仅在当前检测已返回且提供核验后的原目录路径时允许复制。刷新中或检测调用失败时保留上次结果，但隐藏恢复路径的复制操作。见[前端记录](frontend.md#变更与交接说明)和[复审与验证](../../BACKEND_REVIEW.md#工作区-pnpm-与共用目录发布)。
+- **接口和任务**：[生成绑定](../../src/mygo.ts)只给 `InstallChannel` 新增 `pnpm_release`，现有方法签名不变。前端通过现有的[开发工具页](../../src/features/devtools/dev-tools-page.tsx)、[卡片](../../src/features/devtools/tool-card.tsx)和[任务弹窗](../../src/features/devtools/tool-install-action.tsx)处理安装与维护。任务按工具与目录隔离，提交时使用对应的 `projectRevision`。两段下载显示阶段文案，关闭弹窗不取消任务；卸载保留旧目录，位置见任务输出。
 
 ## ripgrep 工作区安装
 

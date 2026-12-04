@@ -25,7 +25,6 @@ type Service struct {
 	git            readcache.Cache[[]ToolDetection]
 	homebrew       readcache.Cache[[]ToolDetection]
 	homebrewPaths  homebrewEntries
-	pnpm           readcache.Cache[[]ToolDetection]
 	pwsh           readcache.Cache[[]ToolDetection]
 	python         readcache.Cache[[]ToolDetection]
 	winget         readcache.Cache[[]ToolDetection]

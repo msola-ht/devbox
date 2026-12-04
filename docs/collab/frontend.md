@@ -27,7 +27,11 @@
   - 已完成 `feat/default-workspace` 分支的 **工作区 Node.js 和 npm** 前端接入与独立双维度复审修复，用户已确认验收完成：
     - **成套管理与共享刷新**：`src/features/devtools/install-policy.ts`、`dev-tools-page.tsx`、`tool-card.tsx` 与 `tool-install-action.tsx` 接入 `node_release` 渠道，从 Node.js 卡片成套安装、更新与卸载；npm 卡片保留独立版本和路径展示，在 `not_found` 态提示随工作区 Node.js 一并安装，在 `available`/`execution_blocked` 态提示随工作区 Node.js 一并管理；两张卡片按 `tool\0project` 隔离重读并共享一次刷新，读取失败时保留已有结果并按有无历史结果区分错误提示。
     - **终端提示与进度/无障碍修复**：管理弹窗展示可复制的终端 PATH 目录（防御无分隔符异常路径）与 `npm install -g --prefix` 用法提示；卸载确认明确说明旧目录会保留且位置见任务输出；`src/components/ui/progress.tsx` 与 `src/style.css` 补齐不确定态（`value={null}`）滑动进度条样式（兼容 `motion-reduce`）与中文 `getAriaValueText`，避免下载后进入校验/发布阶段时进度条归零变空或输出英文无障碍文本；统一 `triggerTooltip` 与 `TruncatedPath` 已复制态 `aria-label` 文案。
-  - 已通过 `bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 静态验证；当前分支后端仅扩展 `InstallChannel` 的 `"node_release"`，未改变现有绑定签名。
+  - 已完成 `feat/workspace-pnpm` 分支的 **工作区 pnpm 前端独立审查、UI/UX 修复与二次独立复审**：
+    - 全量审查工作区与全局切换、两段下载不定进度、取消与终态、卸载保留提示、恢复路径复制及对 Node.js/npm、单文件工具和全局渠道的影响，确认无跨端契约阻断、无回归、未增加不必要复杂度。
+    - 从用户体验与 shadcn/ui 组件规范修复 2 项 P2 与 1 项文案细节：在 `src/features/devtools/tool-install-action.tsx` 的工作区检测失败弹窗 Alert 中，当 `!requestFailed && scopedDetectionIssue?.path` 时复用 `<TruncatedPath copyable />` 提供恢复路径复制（配合 `flex min-w-0 flex-col gap-1 wrap-anywhere` 避免截断溢出或与「重新检测」按钮重叠）；将 `canCancel` 收紧为 `task?.status === "running" && task.cancelable && operation === null` 使前端取消按钮状态机自洽；统一终端 PATH 提示文案为「即可优先使用这里的 {workspaceCommands}。」并同步 `src/features/devtools/tool-results.tsx` 中 `AlertDescription` 的 `flex min-w-0 flex-col gap-1` 间距。
+    - 已通过修复后的独立只读复审（无 P0/P1/P2），并通过 `bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 静态验证；未修改 `src/mygo.ts` 或后端契约，未提交/推送。
+  - 已通过 `bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 静态验证；当前分支后端仅扩展 `InstallChannel` 的 `"pnpm_release"`，未改变现有绑定签名。
 - **待确认 / 待执行**：
   - 4 个未使用的基础组件（`avatar.tsx`、`collapsible.tsx`、`navigation-menu.tsx`、`table.tsx`）按规则保留，待确认后再决定是否清理。
 
@@ -40,6 +44,7 @@
 
 ## 变更与交接说明
 
+- 2026-12-04：**工作区 pnpm**（`feat/workspace-pnpm`）：响应 [backend.md](backend.md#工作区-pnpm-前端独立审查) 完成全量只读审查、UI/UX 规范修复（见 `src/features/devtools/tool-install-action.tsx`、`src/features/devtools/tool-results.tsx`：弹窗检测失败补齐可复制恢复路径、收紧 `canCancel` 状态机、统一失败提示间距与终端目录文案）及修复后独立只读复审（无 P0/P1/P2）。已在当前工作区通过 `bun run build:web`（含 `tsc --noEmit`）与 `git diff --check` 静态验证（未启动应用或执行实机安装，未提交/推送）；未发现需后端调整的跨端契约问题，请后端按需结项。
 - 2026-12-04：**工作区 Node.js 和 npm**（`feat/default-workspace`）：完成跨端契约与 UI/文档两项独立复审，修复不定进度的空轨和英文无障碍提示、首次共享检测失败文案、npm 随附管理提示、终端路径边界及按钮提示。用户已确认验收完成。见[方案](../../WORKSPACE_NODE_DESIGN.md)和[复审与验收记录](../../BACKEND_REVIEW.md#工作区-nodejs-与-npm)。
 - 2026-12-03：完成前端 UI 审查并生成 [FRONTEND_UI_REVIEW.md](../../FRONTEND_UI_REVIEW.md)，绝大多数改动为纯前端范围，不依赖后端接口变更。
 - 2026-12-03：按 [FRONTEND_UI_REVIEW.md](../../FRONTEND_UI_REVIEW.md) 完成全部高/中优先级修复、独立只读复审及复审发现项的二次修复，已通过 `bun run build:web` 验证；未修改 `src/mygo.ts` 或任何后端契约，无需后端适配。

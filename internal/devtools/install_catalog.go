@@ -47,6 +47,7 @@ const (
 	channelNPM           InstallChannel = "npm"
 	channelGitHubRelease InstallChannel = "github_release"
 	channelNodeRelease   InstallChannel = "node_release"
+	channelPNPMRelease   InstallChannel = "pnpm_release"
 )
 
 // ToolInstallOption is the installation option exposed on this machine.
@@ -225,13 +226,17 @@ var installRecipes = map[InstallTool]installRecipe{
 		},
 	},
 	toolPNPM: {
-		name:   "pnpm",
-		bin:    "pnpm",
-		detect: (*Service).DetectPNPM,
+		name:         "pnpm",
+		bin:          "pnpm",
+		detect:       (*Service).DetectPNPM,
+		detectScoped: inspectPNPMBundle,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "pnpm"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "pnpm.pnpm"},
 			{channel: channelNPM, platforms: []string{"ubuntu"}, packageID: "pnpm@12", minNodeMajor: 18},
+		},
+		scopedSpecs: []installSpec{
+			{channel: channelPNPMRelease, platforms: []string{"darwin", "windows", "ubuntu"}, arches: []string{"amd64", "arm64"}, compatible: pnpmReleaseSupported},
 		},
 	},
 	toolZsh: {
@@ -257,6 +262,14 @@ type hostPlatform struct {
 	goarch        string
 	distroID      string
 	distroVersion string
+}
+
+func platformVersionAtLeast(version string, minMajor, minMinor int) bool {
+	majorPart, rest, _ := strings.Cut(version, ".")
+	minorPart, _, _ := strings.Cut(rest, ".")
+	major, majorErr := strconv.Atoi(majorPart)
+	minor, minorErr := strconv.Atoi(minorPart)
+	return majorErr == nil && minorErr == nil && (major > minMajor || (major == minMajor && minor >= minMinor))
 }
 
 var detectHostPlatform = sync.OnceValue(func() hostPlatform {
