@@ -1,10 +1,17 @@
 package projectdir
 
-import "golang.org/x/sys/unix"
+import (
+	"os"
+
+	"golang.org/x/sys/unix"
+)
 
 const fileCheckFlags = unix.O_NONBLOCK
 
-func renameNoReplace(from uintptr, oldName string, to uintptr, newName string) error {
+// A 0700 mode clears the group-class mask for any inherited POSIX access ACL.
+func checkPrivateDirectoryACL(*os.Root) error { return nil }
+
+func renameNoReplace(from uintptr, oldName string, to uintptr, newName string, _ bool) error {
 	return unix.Renameat2(int(from), oldName, int(to), newName, unix.RENAME_NOREPLACE)
 }
 

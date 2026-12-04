@@ -10,9 +10,10 @@ interface TruncatedPathProps {
   path: string;
   className?: string;
   copyable?: boolean;
+  copyLabel?: string;
 }
 
-export function TruncatedPath({ path, className, copyable = false }: TruncatedPathProps) {
+export function TruncatedPath({ path, className, copyable = false, copyLabel = "复制路径" }: TruncatedPathProps) {
   const { copied, copy } = useCopyText("复制路径失败");
   const displayPath = formatPathForDisplay(path);
   const singleLinePath = displayPath.replace(/\r?\n/g, " ");
@@ -74,14 +75,14 @@ export function TruncatedPath({ path, className, copyable = false }: TruncatedPa
               variant="ghost"
               size="icon-xs"
               className="shrink-0"
-              aria-label={copied ? "已复制路径" : "复制路径"}
+              aria-label={copied ? "已复制" : copyLabel}
               onClick={() => void copy(path)}
             />
           }
         >
           {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
         </TooltipTrigger>
-        <TooltipContent>{copied ? "已复制" : "复制路径"}</TooltipContent>
+        <TooltipContent>{copied ? "已复制" : copyLabel}</TooltipContent>
       </Tooltip>
     </div>
   );

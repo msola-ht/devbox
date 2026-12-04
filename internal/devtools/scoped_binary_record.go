@@ -58,7 +58,11 @@ type scopedBinaryTool struct {
 }
 
 func (tool scopedBinaryTool) recordName(root *os.Root) string {
-	return filepath.Join("scoped-"+string(tool.id), fmt.Sprintf("%x.json", sha256.Sum256([]byte(root.Name()))))
+	return scopedRecordName(tool.id, root)
+}
+
+func scopedRecordName(tool InstallTool, root *os.Root) string {
+	return filepath.Join("scoped-"+string(tool), fmt.Sprintf("%x.json", sha256.Sum256([]byte(root.Name()))))
 }
 
 func (tool scopedBinaryTool) inspect(ctx context.Context, root *os.Root) scopedToolInspection {

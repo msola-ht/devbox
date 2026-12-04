@@ -23,8 +23,12 @@
 - [user_uv_install.go](user_uv_install.go) 实现 Astral uv 渠道引擎及 Linux 用户目录安装。
 - [scoped_binary_install.go](scoped_binary_install.go) 管理工作区二进制文件的安装、替换、更新、卸载和失败恢复。
 - [scoped_binary_record.go](scoped_binary_record.go) 定义工作区工具入口，检查目录和安装记录，并核验文件摘要。
-- [binary_release.go](binary_release.go) 共用官方发行文件的下载、校验与提取流程。
+- [binary_release.go](binary_release.go) 提供共用的 HTTPS 下载客户端和校验清单读取，管理独立二进制的下载与提取。
 - [binary_release_sources.go](binary_release_sources.go) 定义 uv、ripgrep、jq 和 GitHub CLI 的官方文件名、校验文件和包内入口。
+- [node_release.go](node_release.go) 从 Node.js 24 LTS 官方清单选择平台发行包，在同一私有暂存文件上下载、校验并解包。
+- [node_platform_darwin.go](node_platform_darwin.go)、[node_platform_windows.go](node_platform_windows.go)、[node_platform_other.go](node_platform_other.go) 核对官方 Node.js 渠道支持的最低系统版本。
+- [scoped_node_record.go](scoped_node_record.go) 校验工作区 Node.js 和 npm 的入口与安装记录，提供整目录摘要。
+- [scoped_node_install.go](scoped_node_install.go) 按同一任务安装、更新或卸载 Node.js 和 npm，整目录发布并在失败时恢复。
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。
 - [apple_tools.go](apple_tools.go) 为 Git 和 Python 定位 Apple 开发工具目录中的实际命令。

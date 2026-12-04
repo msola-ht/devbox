@@ -24,7 +24,10 @@
     - **使用默认工作区**：`src/features/workspace/environment-scope.tsx` 新增 `selectDefaultDirectory` 与已确认默认目录记录（`defaultDirectory`，并在已有历史包含 `.heforge-devbox` 且尚未记录时通过只读缓存接口 `EnvironmentService.get(false)` 核对 `<homeDir>/.heforge-devbox` 自动识别），仅在用户点击作用范围菜单「使用默认工作区」（位于 `src/features/workspace/scope-switcher.tsx` 中「选择工作区目录…」上方）时调用 `ProjectDialog.ensureDefaultDirectory.with({ signal })()`；仅当前请求仍有效时通过 `persistDirectory` / `persistMode` 保存规范绝对路径并切入工作区模式，不走 `switchToProject` 的二次校验与失效目录清理；已识别的默认工作区在切换器与菜单中统一展示为「默认工作区」（副标题与提示保留完整路径），已在当前目录或最近目录列表中时隐藏底部「使用默认工作区」避免重复，移出列表或失效移除后自动恢复显示；失败时保留当前环境并提示错误；启动恢复继续只校验不自动建目录。同步更新 `ARCHITECTURE.md#工作区与作用范围` 与 `src/features/workspace/index.md`。
     - **jq / GitHub CLI 工作区安装与全局卡片目标提示**：核对 `dev-tools-page.tsx`、`tool-card.tsx`、`install-policy.ts` 与 `tool-install-action.tsx`：`jq` 与 `gh` 随 `getScopedToolInstallOptions()` 自动启用工作区检测、安装、替换确认（默认替换提示分别指向 `jq` 与 `gh`）、更新与卸载，切回全局后按 `tool.id + scopedProject` 独立重建并恢复全局检测与渠道；为工作区模式下只支持全局安装的卡片按钮与引导类外链按钮补充「（本机全局）」Tooltip/`aria-label`，在安装/管理弹窗内常驻本机全局环境提示（非纯前置依赖态）并确保用户在提交前看清目标。
     - **安装弹窗防连续跳动与独立复审修复**：`tool-install-output.tsx` 改为固定高度 `h-48`，进入执行态时提前占位展示「等待输出…」并禁用无输出时的复制按钮；`tool-install-action.tsx` 将下载进度条与阶段提示合并为统一进度区域，带下载进度的渠道在执行全流程中保持稳定高度不中途插拔，同时补充 `DialogDescription` 的 `wrap-anywhere`、滚动正文 `tabIndex={0}` 与 `tool-card.tsx` 刷新失败 Alert 的 `pr-24` 右内边距；`environment-scope.tsx` 统一 `busyRef` 防同帧重入与 `generationRef`/`mounted` 守卫、移除 React state updater 内 `localStorage` 写入副作用并在手动选中默认目录时同步识别消除闪烁。已完成两项独立只读复审（均无 P0/P1）并完成全部 P2 及低优先级建议修复。
-  - 已通过 `bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 静态验证，无后端接口变更；真实安装与界面交互流程待运行验证。
+  - 已完成 `feat/default-workspace` 分支的 **工作区 Node.js 和 npm** 前端接入与独立双维度复审修复，用户已确认验收完成：
+    - **成套管理与共享刷新**：`src/features/devtools/install-policy.ts`、`dev-tools-page.tsx`、`tool-card.tsx` 与 `tool-install-action.tsx` 接入 `node_release` 渠道，从 Node.js 卡片成套安装、更新与卸载；npm 卡片保留独立版本和路径展示，在 `not_found` 态提示随工作区 Node.js 一并安装，在 `available`/`execution_blocked` 态提示随工作区 Node.js 一并管理；两张卡片按 `tool\0project` 隔离重读并共享一次刷新，读取失败时保留已有结果并按有无历史结果区分错误提示。
+    - **终端提示与进度/无障碍修复**：管理弹窗展示可复制的终端 PATH 目录（防御无分隔符异常路径）与 `npm install -g --prefix` 用法提示；卸载确认明确说明旧目录会保留且位置见任务输出；`src/components/ui/progress.tsx` 与 `src/style.css` 补齐不确定态（`value={null}`）滑动进度条样式（兼容 `motion-reduce`）与中文 `getAriaValueText`，避免下载后进入校验/发布阶段时进度条归零变空或输出英文无障碍文本；统一 `triggerTooltip` 与 `TruncatedPath` 已复制态 `aria-label` 文案。
+  - 已通过 `bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 静态验证；当前分支后端仅扩展 `InstallChannel` 的 `"node_release"`，未改变现有绑定签名。
 - **待确认 / 待执行**：
   - 4 个未使用的基础组件（`avatar.tsx`、`collapsible.tsx`、`navigation-menu.tsx`、`table.tsx`）按规则保留，待确认后再决定是否清理。
 
@@ -37,6 +40,7 @@
 
 ## 变更与交接说明
 
+- 2026-12-04：**工作区 Node.js 和 npm**（`feat/default-workspace`）：完成跨端契约与 UI/文档两项独立复审，修复不定进度的空轨和英文无障碍提示、首次共享检测失败文案、npm 随附管理提示、终端路径边界及按钮提示。用户已确认验收完成。见[方案](../../WORKSPACE_NODE_DESIGN.md)和[复审与验收记录](../../BACKEND_REVIEW.md#工作区-nodejs-与-npm)。
 - 2026-12-03：完成前端 UI 审查并生成 [FRONTEND_UI_REVIEW.md](../../FRONTEND_UI_REVIEW.md)，绝大多数改动为纯前端范围，不依赖后端接口变更。
 - 2026-12-03：按 [FRONTEND_UI_REVIEW.md](../../FRONTEND_UI_REVIEW.md) 完成全部高/中优先级修复、独立只读复审及复审发现项的二次修复，已通过 `bun run build:web` 验证；未修改 `src/mygo.ts` 或任何后端契约，无需后端适配。
 - 2026-12-04：接入 PR #6 的 Shell PATH 定位失败反馈与恢复副本展示（见 `src/features/devtools/use-shell-path.ts`、`src/features/devtools/tool-path-action.tsx`、`src/components/ui/toast.tsx`），并按用户确认一并纳入 `AGENTS.md` 中 `git-workflow` 技能入口表述更新；已随 PR #7（`920e8f9`）合入 `main`，无需后端修改接口。

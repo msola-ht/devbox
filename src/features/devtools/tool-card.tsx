@@ -37,7 +37,7 @@ interface ToolCardProps {
   channels: readonly InstallChannel[];
   recheckRevision: number;
   refreshAllRevision: number;
-  onInstallSettled: (tool: InstallTool) => void;
+  onCompanionRecheck: (tool: InstallTool, project: string) => void;
   prerequisiteMissing: boolean;
   onAvailabilityChange?: (tool: InstallTool, available: boolean) => void;
   onDetectingChange?: (tool: InstallTool, detecting: boolean) => void;
@@ -53,7 +53,7 @@ export function ToolCard({
   channels,
   recheckRevision,
   refreshAllRevision,
-  onInstallSettled,
+  onCompanionRecheck,
   prerequisiteMissing,
   onAvailabilityChange,
   onDetectingChange,
@@ -78,10 +78,17 @@ export function ToolCard({
   const version = summary?.status === "available" ? summary.version : "";
   const shortVersion = version.replace(/\s+\([^()]*\)$/, "");
   const available = summary?.status === "available";
+  const bundledNPM = Boolean(scopedProject) && id === "npm";
+  const sharedRuntime = bundledNPM || (Boolean(scopedProject) && id === "node");
+  const refreshResults = useCallback(async () => {
+    const completed = await refresh();
+    if (completed && scopedProject) onCompanionRecheck(id, scopedProject);
+    return completed;
+  }, [id, onCompanionRecheck, refresh, scopedProject]);
   const reloadAfterInstall = useCallback(async () => {
-    if (!scopedProject) onInstallSettled(id);
+    if (!scopedProject) onCompanionRecheck(id, "");
     await reload(Boolean(scopedProject));
-  }, [id, onInstallSettled, reload, scopedProject]);
+  }, [id, onCompanionRecheck, reload, scopedProject]);
 
   const lastRecheckRef = useRef(recheckRevision);
   const lastRefreshAllRef = useRef(refreshAllRevision);
@@ -103,9 +110,10 @@ export function ToolCard({
   useEffect(() => {
     if (refreshAllRevision !== lastRefreshAllRef.current) {
       lastRefreshAllRef.current = refreshAllRevision;
-      void refresh();
+      // Node.js refreshes the shared snapshot; npm then reads that result.
+      if (!bundledNPM) void refreshResults();
     }
-  }, [refreshAllRevision, refresh]);
+  }, [bundledNPM, refreshAllRevision, refreshResults]);
 
   useEffect(() => {
     onAvailabilityChange?.(id, available);
@@ -165,7 +173,7 @@ export function ToolCard({
             {results.length > 1 && (
               <ToolResultsDialog name={name} results={results} />
             )}
-            {channels.length > 0 && (
+            {channels.length > 0 && !bundledNPM && (
               <ToolInstallAction
                 tool={id}
                 project={scopedProject}
@@ -177,7 +185,7 @@ export function ToolCard({
                 ready={!detecting}
                 requestFailed={requestFailed}
                 reload={reloadAfterInstall}
-                refresh={refresh}
+                refresh={refreshResults}
               />
             )}
             <Tooltip>
@@ -190,7 +198,7 @@ export function ToolCard({
                     aria-label={refreshLabel}
                     disabled={detecting}
                     focusableWhenDisabled
-                    onClick={() => void refresh()}
+                    onClick={() => void refreshResults()}
                   />
                 }
               >
@@ -209,9 +217,13 @@ export function ToolCard({
           <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-24">
             <AlertCircleIcon aria-hidden />
             <AlertDescription>
-              {summary
-                ? "刷新失败，当前显示上次检测结果。"
-                : "暂时无法读取检测结果。"}
+              {sharedRuntime
+                ? summary
+                  ? "无法读取工作区 Node.js 和 npm 的共享检测结果，已有结果仍可查看。"
+                  : "暂时无法读取工作区 Node.js 和 npm 的共享检测结果。"
+                : summary
+                  ? "刷新失败，当前显示上次检测结果。"
+                  : "暂时无法读取检测结果。"}
             </AlertDescription>
             <AlertAction>
               <Button
@@ -220,7 +232,7 @@ export function ToolCard({
                 variant="outline"
                 disabled={detecting}
                 focusableWhenDisabled
-                onClick={() => void refresh()}
+                onClick={() => void refreshResults()}
               >
                 {detecting && <Spinner data-icon="inline-start" aria-hidden />}
                 重试
@@ -229,6 +241,13 @@ export function ToolCard({
           </Alert>
         )}
         {summary && <ToolResult result={summary} compact />}
+        {bundledNPM && summary?.status === "not_found" && (
+          <p className="text-xs text-muted-foreground">随工作区 Node.js 一并安装。</p>
+        )}
+        {bundledNPM &&
+          (summary?.status === "available" || summary?.status === "execution_blocked") && (
+            <p className="text-xs text-muted-foreground">随工作区 Node.js 一并管理。</p>
+          )}
         {detecting && !summary && (
           <div role="status" className="flex items-center">
             <Skeleton className="h-4 w-3/4" />

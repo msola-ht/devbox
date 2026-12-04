@@ -46,6 +46,7 @@ const (
 	channelAstral        InstallChannel = "astral"
 	channelNPM           InstallChannel = "npm"
 	channelGitHubRelease InstallChannel = "github_release"
+	channelNodeRelease   InstallChannel = "node_release"
 )
 
 // ToolInstallOption is the installation option exposed on this machine.
@@ -67,6 +68,7 @@ type installSpec struct {
 	companion       InstallTool
 	verifyCompanion bool
 	scopedRelease   *scopedGitHubRelease
+	compatible      func(hostPlatform) bool
 }
 
 type installRecipe struct {
@@ -74,6 +76,7 @@ type installRecipe struct {
 	bin          string
 	detect       func(*Service, context.Context, bool) ([]ToolDetection, error)
 	detectScoped func(context.Context, *os.Root) scopedToolInspection
+	scopedOwner  InstallTool
 	specs        []installSpec
 	scopedSpecs  []installSpec
 }
@@ -197,19 +200,24 @@ var installRecipes = map[InstallTool]installRecipe{
 		},
 	},
 	toolNode: {
-		name:   "Node.js",
-		bin:    "node",
-		detect: (*Service).DetectNode,
+		name:         "Node.js",
+		bin:          "node",
+		detect:       (*Service).DetectNode,
+		detectScoped: inspectNodeBundle,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "node@24", kegOnly: true, companion: toolNPM, verifyCompanion: true},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "OpenJS.NodeJS.LTS", installerType: "wix", companion: toolNPM, verifyCompanion: true},
 			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"nodejs", "npm"}, companion: toolNPM, verifyCompanion: true},
 		},
+		scopedSpecs: []installSpec{
+			{channel: channelNodeRelease, platforms: []string{"darwin", "windows", "ubuntu"}, arches: []string{"amd64", "arm64"}, compatible: nodeReleaseSupported},
+		},
 	},
 	toolNPM: {
-		name:   "npm",
-		bin:    "npm",
-		detect: (*Service).DetectNPM,
+		name:        "npm",
+		bin:         "npm",
+		detect:      (*Service).DetectNPM,
+		scopedOwner: toolNode,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "node@24", kegOnly: true, companion: toolNode, verifyCompanion: true},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "OpenJS.NodeJS.LTS", installerType: "wix", companion: toolNode, verifyCompanion: true},
@@ -245,9 +253,10 @@ var installRecipes = map[InstallTool]installRecipe{
 }
 
 type hostPlatform struct {
-	goos     string
-	goarch   string
-	distroID string
+	goos          string
+	goarch        string
+	distroID      string
+	distroVersion string
 }
 
 var detectHostPlatform = sync.OnceValue(func() hostPlatform {
@@ -260,9 +269,12 @@ var detectHostPlatform = sync.OnceValue(func() hostPlatform {
 		return platform
 	}
 	for line := range bytes.SplitSeq(data, []byte("\n")) {
-		if id, ok := strings.CutPrefix(string(line), "ID="); ok {
-			platform.distroID = strings.Trim(strings.TrimSpace(id), "\"'")
-			break
+		key, value, _ := strings.Cut(string(line), "=")
+		switch key {
+		case "ID":
+			platform.distroID = strings.Trim(strings.TrimSpace(value), "\"'")
+		case "VERSION_ID":
+			platform.distroVersion = strings.Trim(strings.TrimSpace(value), "\"'")
 		}
 	}
 	return platform
@@ -273,11 +285,8 @@ func (spec installSpec) matches(platform hostPlatform) bool {
 		return false
 	}
 	for _, candidate := range spec.platforms {
-		if candidate == platform.goos {
-			return true
-		}
-		if platform.goos == "linux" && candidate == platform.distroID {
-			return true
+		if candidate == platform.goos || (platform.goos == "linux" && candidate == platform.distroID) {
+			return spec.compatible == nil || spec.compatible(platform)
 		}
 	}
 	return false
@@ -321,12 +330,35 @@ func (s *Service) GetScopedToolInstallOptions() []ToolInstallOption {
 	platform := detectHostPlatform()
 	options := make([]ToolInstallOption, 0, len(installToolOrder))
 	for _, tool := range installToolOrder {
-		recipe := installRecipes[tool]
+		recipe := installRecipes[scopedOwner(tool)]
 		for _, spec := range recipe.matchingScopedSpecs(platform) {
 			options = append(options, ToolInstallOption{Tool: tool, Channel: spec.channel})
 		}
 	}
 	return options
+}
+
+func scopedOwner(tool InstallTool) InstallTool {
+	if owner := installRecipes[tool].scopedOwner; owner != "" {
+		return owner
+	}
+	return tool
+}
+
+func scopedCompanion(owner InstallTool) InstallTool {
+	for _, tool := range installToolOrder {
+		if installRecipes[tool].scopedOwner == owner {
+			return tool
+		}
+	}
+	return ""
+}
+
+func scopedInstallTarget(tool InstallTool, project string) installTarget {
+	if project != "" {
+		tool = scopedOwner(tool)
+	}
+	return installTarget{tool: tool, project: project}
 }
 
 // DetectScopedTool detects a tool within a scoped home directory, falling back to
@@ -336,8 +368,19 @@ func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, projec
 	if !ok {
 		return nil, errors.New("未知的工具类型。")
 	}
-	if project != "" && recipe.detectScoped != nil && len(recipe.matchingScopedSpecs(detectHostPlatform())) > 0 {
-		return s.detectInDirectory(ctx, installTarget{tool: tool, project: project}, refresh, recipe.detectScoped)
+	if project != "" {
+		target := scopedInstallTarget(tool, project)
+		owner := installRecipes[target.tool]
+		if owner.detectScoped != nil && len(owner.matchingScopedSpecs(detectHostPlatform())) > 0 {
+			observed, err := s.detectInDirectory(ctx, target, refresh, owner.detectScoped)
+			if err != nil {
+				return nil, err
+			}
+			if target.tool != tool && observed.companion.Status != "" {
+				return []ToolDetection{observed.companion}, nil
+			}
+			return []ToolDetection{observed.result}, nil
+		}
 	}
 	return recipe.detect(s, ctx, refresh)
 }
@@ -352,6 +395,8 @@ func (s *Service) StartScopedToolAction(
 	action ToolInstallAction,
 	projectRevision int,
 ) (ToolInstallTask, error) {
+	target := scopedInstallTarget(tool, project)
+	tool = target.tool
 	recipe, ok := installRecipes[tool]
 	if !ok {
 		return ToolInstallTask{}, errors.New("当前平台没有适用的安装渠道。")
@@ -392,24 +437,31 @@ func (s *Service) StartScopedToolAction(
 		return ToolInstallTask{}, errors.New("该安装渠道暂不支持直接执行。")
 	}
 
-	initialMessage := fmt.Sprintf("正在检查 %s 安装位置…", recipe.name)
+	name := recipe.name
+	var companion InstallTool
+	if project != "" {
+		companion = scopedCompanion(tool)
+		if companion != "" {
+			name += " 和 " + installRecipes[companion].name
+		}
+	}
+	initialMessage := fmt.Sprintf("正在检查 %s 安装位置…", name)
 	cancelMessage := engine.cancelMessage(recipe)
 	if project != "" {
-		cancelMessage = fmt.Sprintf("已取消 %s 安装。", recipe.name)
+		cancelMessage = fmt.Sprintf("已取消 %s 安装。", name)
 	}
 	switch action {
 	case updateAction:
-		initialMessage = fmt.Sprintf("正在检查 %s 更新…", recipe.name)
-		cancelMessage = fmt.Sprintf("已取消 %s 更新。", recipe.name)
+		initialMessage = fmt.Sprintf("正在检查 %s 更新…", name)
+		cancelMessage = fmt.Sprintf("已取消 %s 更新。", name)
 	case uninstallAction:
-		initialMessage = fmt.Sprintf("正在准备移除 %s…", recipe.name)
-		cancelMessage = fmt.Sprintf("已取消 %s 卸载。", recipe.name)
+		initialMessage = fmt.Sprintf("正在准备移除 %s…", name)
+		cancelMessage = fmt.Sprintf("已取消 %s 卸载。", name)
 	case replaceAction:
-		initialMessage = fmt.Sprintf("正在准备替换 %s…", recipe.name)
-		cancelMessage = fmt.Sprintf("已取消 %s 替换。", recipe.name)
+		initialMessage = fmt.Sprintf("正在准备替换 %s…", name)
+		cancelMessage = fmt.Sprintf("已取消 %s 替换。", name)
 	}
 
-	target := installTarget{tool: tool, project: project}
 	var observed scopedToolDetection
 	if project != "" {
 		observed = s.scopedDetectionForRevision(target, projectRevision)
@@ -419,7 +471,13 @@ func (s *Service) StartScopedToolAction(
 	}
 	return s.installation.start(ctx, target, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
 		if project != "" {
-			defer s.invalidateScopedDetection(target)
+			defer func() {
+				s.invalidateScopedDetection(target)
+				if companion != "" {
+					s.onToolEntriesChanged(ToolEntriesChange{Tool: tool, Project: project})
+					s.onToolEntriesChanged(ToolEntriesChange{Tool: companion, Project: project})
+				}
+			}()
 		}
 		return engine.run(ctx, installContext{
 			service:  s,
@@ -436,12 +494,12 @@ func (s *Service) StartScopedToolAction(
 
 // GetScopedToolInstall reads the most recent task for a tool in the given scope.
 func (s *Service) GetScopedToolInstall(tool InstallTool, project string) *ToolInstallTask {
-	return s.installation.get(installTarget{tool: tool, project: project})
+	return s.installation.get(scopedInstallTarget(tool, project))
 }
 
 // CancelScopedToolInstall requests cancellation of a scoped tool task.
 func (s *Service) CancelScopedToolInstall(tool InstallTool, project string, id int) *ToolInstallTask {
-	return s.installation.cancel(installTarget{tool: tool, project: project}, id)
+	return s.installation.cancel(scopedInstallTarget(tool, project), id)
 }
 
 func availableForInstall(tool InstallTool, result ToolDetection) bool {

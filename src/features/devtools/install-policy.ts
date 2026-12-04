@@ -15,6 +15,7 @@ type ChannelDescriptor =
       kind: "managed";
       label: string;
       help?: InstallHelpLink;
+      downloadProgress?: boolean;
     };
 
 const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
@@ -60,6 +61,7 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
   astral: {
     kind: "managed",
     label: "安装到用户工具目录",
+    downloadProgress: true,
   },
   npm: {
     kind: "managed",
@@ -68,6 +70,12 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
   github_release: {
     kind: "managed",
     label: "从官方发行包安装",
+    downloadProgress: true,
+  },
+  node_release: {
+    kind: "managed",
+    label: "从 Node.js 官方发行包安装",
+    downloadProgress: true,
   },
 };
 
@@ -199,6 +207,7 @@ export function deriveInstallPolicy(params: {
   const available = isToolAvailableForInstall(tool, results);
 
   if (scoped) {
+    const target = descriptor?.targetName?.(name, channel) ?? name;
     const projectUnavailable = results.some(({ status }) => status === "project_unavailable");
     const hasUnverifiedInstallation = results.some(({ status }) => status === "unverified");
     const canInstall =
@@ -209,28 +218,30 @@ export function deriveInstallPolicy(params: {
     const canUninstall =
       !projectUnavailable && (available || results.some(({ status }) => status === "execution_blocked"));
     return {
-      target: name,
-      installLabel: hasUnverifiedInstallation ? "用官方版本替换" : "安装到当前目录",
+      target,
+      installLabel: hasUnverifiedInstallation
+        ? "用官方版本替换"
+        : target === name ? "安装到当前目录" : `安装 ${target}`,
       replaceDescription: hasUnverifiedInstallation
         ? (descriptor?.scopedReplaceDescription ??
           `已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 ${name}。`)
         : undefined,
       startingInstallMessage: hasUnverifiedInstallation
-        ? `正在准备替换 ${name}…`
-        : `正在启动 ${name} 目录安装…`,
-      startingUpdateMessage: `正在检查 ${name} 更新…`,
-      startingUninstallMessage: `正在移除 ${name}…`,
+        ? `正在准备替换 ${target}…`
+        : `正在启动 ${target} 目录安装…`,
+      startingUpdateMessage: `正在检查 ${target} 更新…`,
+      startingUninstallMessage: `正在移除 ${target}…`,
       busyLabel: "处理中",
       resultPrefix: "上次操作结果",
-      updateLabel: "更新",
-      uninstallLabel: "卸载",
+      updateLabel: target === name ? "更新" : `更新 ${target}`,
+      uninstallLabel: target === name ? "卸载" : `卸载 ${target}`,
       canInstall,
       canUpdate,
       canUninstall,
       canStart: canInstall || canUpdate || canUninstall,
       showHelpWithoutAction: false,
       showHelpOnFailure: false,
-      explicitAriaLabel: false,
+      explicitAriaLabel: target !== name,
     };
   }
 

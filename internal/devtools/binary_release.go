@@ -82,28 +82,36 @@ func fetchAssetSHA256(ctx context.Context, client *http.Client, downloadURL stri
 	if checksumFile == "" {
 		checksumFile = asset.name + ".sha256"
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, downloadURL+url.PathEscape(checksumFile), nil)
+	body, err := fetchChecksumList(ctx, client, downloadURL+url.PathEscape(checksumFile))
 	if err != nil {
 		return nil, err
+	}
+	return parseAssetSHA256(body, asset)
+}
+
+func fetchChecksumList(ctx context.Context, client *http.Client, checksumURL string) (string, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, checksumURL, nil)
+	if err != nil {
+		return "", err
 	}
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub 返回 HTTP %d", response.StatusCode)
+		return "", fmt.Errorf("发行服务返回 HTTP %d", response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxChecksumBytes+1))
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if len(body) > maxChecksumBytes {
-		return nil, errors.New("发行包校验文件超出允许大小")
+		return "", errors.New("发行包校验文件超出允许大小")
 	}
-	return parseAssetSHA256(string(body), asset)
+	return string(body), nil
 }
 
 func parseAssetSHA256(body string, asset githubBinaryAsset) ([]byte, error) {
@@ -129,6 +137,10 @@ func parseAssetSHA256(body string, asset githubBinaryAsset) ([]byte, error) {
 			value = fields[0]
 		}
 	}
+	return decodeReleaseSHA256(value)
+}
+
+func decodeReleaseSHA256(value string) ([]byte, error) {
 	sum, err := hex.DecodeString(value)
 	if err != nil || len(sum) != sha256.Size {
 		return nil, errors.New("发行包缺少有效的 SHA-256 校验值")
@@ -144,16 +156,10 @@ type binaryRelease struct {
 
 // An empty archive means the target already has the latest release and asset.
 func (i *toolInstallation) downloadBinaryRelease(ctx context.Context, client *http.Client, source githubBinarySource, directory, currentVersion, currentAsset string, job *toolInstallJob) (binaryRelease, error) {
-	downloadClient := *client
-	downloadClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != "https" || len(via) >= 10 {
-			return errors.New("发行包下载的重定向无效")
-		}
-		return nil
-	}
+	downloadClient := releaseHTTPClient(client)
 	baseURL := "https://github.com/" + source.repo + "/releases/"
 	i.updateMessage(job, fmt.Sprintf("正在查询 %s 最新版本…", source.name))
-	tag, err := resolveGitHubLatestTag(ctx, &downloadClient, baseURL+"latest", 15*time.Second)
+	tag, err := resolveGitHubLatestTag(ctx, downloadClient, baseURL+"latest", 15*time.Second)
 	if err != nil {
 		return binaryRelease{}, fmt.Errorf("无法查询 %s 最新版本：%w", source.name, err)
 	}
@@ -168,7 +174,7 @@ func (i *toolInstallation) downloadBinaryRelease(ctx context.Context, client *ht
 	}
 
 	downloadURL := baseURL + "download/" + url.PathEscape(tag) + "/"
-	sum, err := fetchAssetSHA256(ctx, &downloadClient, downloadURL, asset)
+	sum, err := fetchAssetSHA256(ctx, downloadClient, downloadURL, asset)
 	if err != nil {
 		return binaryRelease{}, fmt.Errorf("无法获取 %s 校验文件：%w", source.name, err)
 	}
@@ -185,7 +191,7 @@ func (i *toolInstallation) downloadBinaryRelease(ctx context.Context, client *ht
 		return nil
 	}
 	downloader := grab.NewClient()
-	downloader.HTTPClient = &downloadClient
+	downloader.HTTPClient = downloadClient
 	downloadCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
@@ -211,6 +217,17 @@ func (i *toolInstallation) downloadBinaryRelease(ctx context.Context, client *ht
 			}
 		}
 	}
+}
+
+func releaseHTTPClient(client *http.Client) *http.Client {
+	copy := *client
+	copy.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" || len(via) >= 10 {
+			return errors.New("发行包下载的重定向无效")
+		}
+		return nil
+	}
+	return &copy
 }
 
 func extractBinaryRelease(ctx context.Context, release binaryRelease, bin string, names []string) error {

@@ -31,15 +31,16 @@ const toolRow =
   "flex flex-wrap gap-4 *:flex-1 *:min-w-[min(100%,max(14rem,calc((100%_-_3rem)/4)))]";
 
 const emptyChannels: readonly InstallChannel[] = [];
+const toolScopeKey = (tool: InstallTool, project: string) => `${tool}\0${project}`;
 
 interface ToolGroupProps extends ToolGroupDefinition {
   activeProject: string;
   channels: ReadonlyMap<InstallTool, readonly InstallChannel[]>;
   scopedChannels: ReadonlyMap<InstallTool, readonly InstallChannel[]>;
-  recheckRevisions: ReadonlyMap<InstallTool, number>;
+  recheckRevisions: ReadonlyMap<string, number>;
   refreshAllRevision: number;
   availableTools: ReadonlySet<InstallTool>;
-  onInstallSettled: (tool: InstallTool) => void;
+  onCompanionRecheck: (tool: InstallTool, project: string) => void;
   onAvailabilityChange: (tool: InstallTool, available: boolean) => void;
   onDetectingChange: (tool: InstallTool, detecting: boolean) => void;
 }
@@ -54,7 +55,7 @@ function ToolGroup({
   recheckRevisions,
   refreshAllRevision,
   availableTools,
-  onInstallSettled,
+  onCompanionRecheck,
   onAvailabilityChange,
   onDetectingChange,
 }: ToolGroupProps) {
@@ -69,20 +70,21 @@ function ToolGroup({
           const toolScopedChannels = scopedChannels.get(tool.id);
           const useScoped = Boolean(activeProject && toolScopedChannels && toolScopedChannels.length > 0);
           const scopedProject = useScoped ? activeProject : "";
+          const key = toolScopeKey(tool.id, scopedProject);
           return (
             <ToolCard
-              key={`${tool.id}\0${scopedProject}`}
+              key={key}
               {...tool}
               scopedProject={scopedProject}
               inProjectScope={Boolean(activeProject)}
               channels={useScoped ? toolScopedChannels! : (channels.get(tool.id) ?? emptyChannels)}
-              onInstallSettled={onInstallSettled}
+              onCompanionRecheck={onCompanionRecheck}
               prerequisiteMissing={
                 !useScoped && prerequisite !== undefined && !availableTools.has(prerequisite.tool)
               }
               onAvailabilityChange={onAvailabilityChange}
               onDetectingChange={onDetectingChange}
-              recheckRevision={recheckRevisions.get(tool.id) ?? 0}
+              recheckRevision={recheckRevisions.get(key) ?? 0}
               refreshAllRevision={refreshAllRevision}
             />
           );
@@ -105,7 +107,7 @@ export function DevToolsPage() {
   const [installOptionsFailed, setInstallOptionsFailed] = useState(false);
   const [loadingInstallOptions, setLoadingInstallOptions] = useState(() => Boolean(platform));
   const [optionsResolved, setOptionsResolved] = useState(() => !platform);
-  const [recheckRevisions, setRecheckRevisions] = useState<ReadonlyMap<InstallTool, number>>(
+  const [recheckRevisions, setRecheckRevisions] = useState<ReadonlyMap<string, number>>(
     () => new Map(),
   );
   const [refreshAllRevision, setRefreshAllRevision] = useState(0);
@@ -149,12 +151,13 @@ export function DevToolsPage() {
     loadInstallOptions();
   }, [loadInstallOptions]);
 
-  const onInstallSettled = useCallback((tool: InstallTool) => {
+  const onCompanionRecheck = useCallback((tool: InstallTool, project: string) => {
     const companion = getCompanionTool(tool);
     if (!companion) return;
+    const key = toolScopeKey(companion, project);
     setRecheckRevisions((current) => {
       const next = new Map(current);
-      next.set(companion, (next.get(companion) ?? 0) + 1);
+      next.set(key, (next.get(key) ?? 0) + 1);
       return next;
     });
   }, []);
@@ -206,7 +209,7 @@ export function DevToolsPage() {
     recheckRevisions,
     refreshAllRevision,
     availableTools,
-    onInstallSettled,
+    onCompanionRecheck,
     onAvailabilityChange,
     onDetectingChange,
   };
