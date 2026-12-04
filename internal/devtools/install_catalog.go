@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"runtime"
 	"slices"
@@ -46,6 +45,7 @@ const (
 	channelAPT           InstallChannel = "apt"
 	channelAstral        InstallChannel = "astral"
 	channelNPM           InstallChannel = "npm"
+	channelGitHubRelease InstallChannel = "github_release"
 )
 
 // ToolInstallOption is the installation option exposed on this machine.
@@ -66,13 +66,14 @@ type installSpec struct {
 	supportsUpdate  bool     // supports in-place update in global scope
 	companion       InstallTool
 	verifyCompanion bool
+	scopedRelease   *scopedGitHubRelease
 }
 
 type installRecipe struct {
 	name         string
 	bin          string
 	detect       func(*Service, context.Context, bool) ([]ToolDetection, error)
-	detectScoped func(context.Context, *os.Root) ToolDetection
+	detectScoped func(context.Context, *os.Root) scopedToolInspection
 	specs        []installSpec
 	scopedSpecs  []installSpec
 }
@@ -123,7 +124,7 @@ var installRecipes = map[InstallTool]installRecipe{
 		name:         "uv",
 		bin:          "uv",
 		detect:       (*Service).DetectUV,
-		detectScoped: inspectScopedUV,
+		detectScoped: scopedUV.inspect,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "uv"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "astral-sh.uv"},
@@ -134,13 +135,17 @@ var installRecipes = map[InstallTool]installRecipe{
 		},
 	},
 	toolRG: {
-		name:   "ripgrep",
-		bin:    "rg",
-		detect: (*Service).DetectRG,
+		name:         "ripgrep",
+		bin:          "rg",
+		detect:       (*Service).DetectRG,
+		detectScoped: scopedRipgrep.inspect,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "ripgrep"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "BurntSushi.ripgrep.MSVC"},
 			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"ripgrep"}},
+		},
+		scopedSpecs: []installSpec{
+			{channel: channelGitHubRelease, platforms: []string{"darwin", "linux", "windows"}, arches: []string{"amd64", "arm64"}, scopedRelease: &ripgrepWorkspaceRelease},
 		},
 	},
 	toolJQ: {
@@ -323,7 +328,7 @@ func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, projec
 	if !ok {
 		return nil, errors.New("未知的工具类型。")
 	}
-	if project != "" && recipe.detectScoped != nil {
+	if project != "" && recipe.detectScoped != nil && len(recipe.matchingScopedSpecs(detectHostPlatform())) > 0 {
 		return s.detectInDirectory(ctx, installTarget{tool: tool, project: project}, refresh, recipe.detectScoped)
 	}
 	return recipe.detect(s, ctx, refresh)
@@ -397,10 +402,10 @@ func (s *Service) StartScopedToolAction(
 	}
 
 	target := installTarget{tool: tool, project: project}
-	var projectInfo fs.FileInfo
+	var observed scopedToolDetection
 	if project != "" {
-		projectInfo = s.scopedDirectory(target, projectRevision)
-		if projectInfo == nil {
+		observed = s.scopedDetectionForRevision(target, projectRevision)
+		if observed.directory == nil || (action == replaceAction && observed.result.Status != statusUnverified) {
 			return ToolInstallTask{}, errors.New("工作区检测结果已更新，请重新检测后再操作。")
 		}
 	}
@@ -409,14 +414,14 @@ func (s *Service) StartScopedToolAction(
 			defer s.invalidateScopedDetection(target)
 		}
 		return engine.run(ctx, installContext{
-			service:     s,
-			tool:        tool,
-			project:     project,
-			projectInfo: projectInfo,
-			action:      action,
-			recipe:      recipe,
-			spec:        selected,
-			job:         job,
+			service:  s,
+			tool:     tool,
+			project:  project,
+			observed: observed,
+			action:   action,
+			recipe:   recipe,
+			spec:     selected,
+			job:      job,
 		})
 	})
 }

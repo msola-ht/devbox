@@ -26,7 +26,7 @@ func (astralUVEngine) cancelMessage(recipe installRecipe) string {
 
 func (astralUVEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
 	if ic.project != "" {
-		return runScopedUV(ctx, ic)
+		return uvWorkspaceRelease.run(ctx, ic)
 	}
 	return runGlobalUserUV(ctx, ic)
 }
@@ -77,13 +77,13 @@ func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus,
 		return installFailed, fmt.Sprintf("无法准备 uv 下载（%v）。", err)
 	}
 	defer client.CloseIdleConnections()
-	release, err := install.downloadUVRelease(ctx, client, temp, "", "", job)
+	release, err := install.downloadBinaryRelease(ctx, client, uvReleaseSource, temp, "", "", job)
 	if err != nil {
 		return installFailed, err.Error()
 	}
 	stage := filepath.Join(temp, "bin")
 	install.updateMessage(job, "正在解包并检查 uv…")
-	if err := extractUVRelease(ctx, release.archive, stage); err != nil {
+	if err := extractBinaryRelease(ctx, release.archive, stage, uvBinaries, uvReleaseSource.zipMatchBasename); err != nil {
 		return installFailed, err.Error()
 	}
 	if result := detectVersion(ctx, filepath.Join(stage, "uv"), "uv "); result.Status != statusAvailable {
@@ -99,10 +99,10 @@ func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus,
 		return installFailed, fmt.Sprintf("无法安装 uvx（%v）。", err)
 	}
 	project := filepath.Dir(filepath.Dir(bin))
-	if filepath.Join(project, scopedUVBin) == bin {
+	if filepath.Join(project, scopedBinaryBin) == bin {
 		defer func() {
 			s.invalidateScopedDetection(installTarget{tool: toolUV, project: project})
-			s.onUVEntriesChanged(project)
+			s.onToolEntriesChanged(ToolEntriesChange{Tool: toolUV, Project: project})
 		}()
 	}
 	if err := os.Link(filepath.Join(stage, "uv"), filepath.Join(bin, "uv")); err != nil {

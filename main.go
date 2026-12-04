@@ -15,6 +15,7 @@ import (
 )
 
 var uvEntriesChanged = mygo.NewEvent[string]("uvEntriesChanged")
+var toolEntriesChanged = mygo.NewEvent[devtools.ToolEntriesChange]("toolEntriesChanged")
 
 func main() {
 	if handled, err := proxy.HandleSystemRouteCommand(os.Args); handled {
@@ -26,9 +27,12 @@ func main() {
 
 	proxyService := &proxy.Service{}
 	proxyRuntime := proxy.NewRuntime(proxyService)
-	toolsService, stopTools := devtools.NewService(proxyRuntime, func(project string) {
+	toolsService, stopTools := devtools.NewService(proxyRuntime, func(change devtools.ToolEntriesChange) {
 		for _, window := range mygo.Windows() {
-			_ = uvEntriesChanged.Emit(window, project)
+			_ = toolEntriesChanged.Emit(window, change)
+			if change.Tool == "uv" {
+				_ = uvEntriesChanged.Emit(window, change.Project)
+			}
 		}
 	})
 	envService := &runtimeenv.Service{}

@@ -73,7 +73,7 @@ export function TruncatedPath({ path, className, copyable = false }: TruncatedPa
               type="button"
               variant="ghost"
               size="icon-xs"
-              className="relative shrink-0 after:absolute after:-inset-1.5 after:content-['']"
+              className="shrink-0"
               aria-label={copied ? "已复制路径" : "复制路径"}
               onClick={() => void copy(path)}
             />

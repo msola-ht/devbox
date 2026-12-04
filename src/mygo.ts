@@ -16,7 +16,7 @@ export interface GPUInfo {
 }
 
 /** InstallChannel identifies the platform installer used by a tool card. */
-export type InstallChannel = "homebrew" | "homebrew_setup" | "winget" | "app_installer" | "chocolatey" | "apt" | "astral" | "npm";
+export type InstallChannel = "homebrew" | "homebrew_setup" | "winget" | "app_installer" | "chocolatey" | "apt" | "astral" | "npm" | "github_release";
 
 /** InstallTool is the fixed identifier of a tool Devbox can install. */
 export type InstallTool = "homebrew" | "winget" | "chocolatey" | "uv" | "ripgrep" | "jq" | "git" | "gh" | "python" | "node" | "npm" | "pnpm" | "zsh" | "powershell";
@@ -101,6 +101,15 @@ export interface ToolDetection {
   source: ToolSource;
   message: string;
   projectRevision?: number;
+}
+
+/**
+ * ToolEntriesChange identifies the tool and scope whose cached entries changed.
+ * An empty project identifies the global scope.
+ */
+export interface ToolEntriesChange {
+  tool: InstallTool;
+  project: string;
 }
 
 /** ToolInstallAction identifies the operation performed by an installation task. */
@@ -234,4 +243,5 @@ export const ProjectDialog = {
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
   uvEntriesChanged: event<string>("uvEntriesChanged"),
+  toolEntriesChanged: event<ToolEntriesChange>("toolEntriesChanged"),
 } as const;

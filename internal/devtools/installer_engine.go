@@ -3,20 +3,19 @@ package devtools
 import (
 	"context"
 	"fmt"
-	"io/fs"
 )
 
 const windowsPkgLockKey = "windows_pkg"
 
 type installContext struct {
-	service     *Service
-	tool        InstallTool
-	project     string
-	projectInfo fs.FileInfo
-	action      ToolInstallAction
-	recipe      installRecipe
-	spec        installSpec
-	job         *toolInstallJob
+	service  *Service
+	tool     InstallTool
+	project  string
+	observed scopedToolDetection
+	action   ToolInstallAction
+	recipe   installRecipe
+	spec     installSpec
+	job      *toolInstallJob
 }
 
 // installerEngine encapsulates one installation channel's lifecycle.
@@ -26,13 +25,24 @@ type installerEngine interface {
 }
 
 var channelEngines = map[InstallChannel]installerEngine{
-	channelHomebrew:     homebrewEngine{},
-	channelWinGet:       winGetEngine{},
-	channelAPT:          aptEngine{},
-	channelNPM:          npmEngine{},
-	channelAstral:       astralUVEngine{},
-	channelAppInstaller: winGetMaintenanceEngine{},
-	channelChocolatey:   chocolateyEngine{},
+	channelHomebrew:      homebrewEngine{},
+	channelWinGet:        winGetEngine{},
+	channelAPT:           aptEngine{},
+	channelNPM:           npmEngine{},
+	channelAstral:        astralUVEngine{},
+	channelAppInstaller:  winGetMaintenanceEngine{},
+	channelChocolatey:    chocolateyEngine{},
+	channelGitHubRelease: githubReleaseEngine{},
+}
+
+type githubReleaseEngine struct{}
+
+func (githubReleaseEngine) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
+	return ic.spec.scopedRelease.run(ctx, ic)
+}
+
+func (githubReleaseEngine) cancelMessage(recipe installRecipe) string {
+	return defaultInstallCancelMessage(recipe)
 }
 
 func defaultInstallCancelMessage(recipe installRecipe) string {
