@@ -12,7 +12,7 @@ import (
 
 // DetectNode returns cached or newly detected Node.js installations.
 func (s *Service) DetectNode(ctx context.Context, refresh bool) ([]ToolDetection, error) {
-	return s.node.Read(ctx, refresh, 0, s.detectNode)
+	return s.globalBinaryCacheFor(toolNode).Read(ctx, refresh, 0, s.detectNode)
 }
 
 func (s *Service) detectNode(ctx context.Context) ([]ToolDetection, error) {

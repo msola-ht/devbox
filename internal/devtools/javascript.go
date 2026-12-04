@@ -16,7 +16,7 @@ var javascriptVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-
 
 // DetectNPM returns cached or newly detected npm installations.
 func (s *Service) DetectNPM(ctx context.Context, refresh bool) ([]ToolDetection, error) {
-	return s.npm.Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
+	return s.globalBinaryCacheFor(toolNPM).Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
 		location := s.homebrewPaths.location(toolNPM)
 		return detectNodeTool(ctx, "npm", "在已检查的路径中没有找到 npm。",
 			location.probe(func(ctx context.Context, path string) ToolDetection {

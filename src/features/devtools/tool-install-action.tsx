@@ -45,6 +45,7 @@ import { toolInstallActionLabels, useToolInstall } from "./use-tool-install";
 interface ToolInstallActionProps {
   tool: InstallTool;
   project?: string;
+  inProjectScope?: boolean;
   channels: readonly InstallChannel[];
   name: string;
   results: ToolDetection[];
@@ -77,6 +78,10 @@ export function ToolInstallAction(props: ToolInstallActionProps) {
     ) {
       return null;
     }
+    const guideLabel =
+      props.inProjectScope && !props.project
+        ? `${descriptor.help.label}（本机全局）`
+        : descriptor.help.label;
     return (
       <Tooltip>
         <TooltipTrigger
@@ -85,14 +90,14 @@ export function ToolInstallAction(props: ToolInstallActionProps) {
               size="icon-sm"
               variant="outline"
               nativeButton={false}
-              aria-label={descriptor.help.label}
+              aria-label={guideLabel}
               render={<a href={descriptor.help.href} target="_blank" rel="noreferrer" />}
             />
           }
         >
           <ExternalLinkIcon aria-hidden />
         </TooltipTrigger>
-        <TooltipContent>{descriptor.help.label}</TooltipContent>
+        <TooltipContent>{guideLabel}</TooltipContent>
       </Tooltip>
     );
   }
@@ -109,6 +114,7 @@ export function ToolInstallAction(props: ToolInstallActionProps) {
 function ManagedToolInstallDialog({
   tool,
   project = "",
+  inProjectScope = false,
   managedChannels,
   guideChannels,
   name,
@@ -250,6 +256,22 @@ function ManagedToolInstallDialog({
               : taskMessage;
   const downloadPercent =
     active && task?.status === "running" ? task.downloadPercent : null;
+  const activeAction =
+    operation === "install" || operation === "update" || operation === "uninstall"
+      ? operation
+      : task?.action;
+  const channelDescriptor = getChannelDescriptor(channel);
+  const showsDownloadProgress = channelDescriptor.kind === "managed" && channelDescriptor.downloadProgress;
+  const showProgress = Boolean(busy && showsDownloadProgress && activeAction !== "uninstall");
+  const progressValue =
+    operation !== "canceling" && downloadPercent != null && downloadPercent < 100
+      ? downloadPercent
+      : null;
+  const progressLabel =
+    progressValue != null
+      ? `正在下载 ${policy.target}`
+      : message ?? `正在处理 ${policy.target}…`;
+  const showOutput = Boolean(busy || task?.output);
   const canCancel = active && task?.cancelable && operation === null;
   const canTriggerPrimary = project ? policy.canInstall : policy.canStart;
   const actionLabel =
@@ -288,20 +310,30 @@ function ManagedToolInstallDialog({
     !showFooter &&
     !task?.output;
 
+  const globalScopeSuffix = !project && inProjectScope ? "（本机全局）" : "";
+  const dialogTarget = project ? policy.target : name;
   const triggerTooltip = busy
-    ? `查看 ${name} 操作进度`
+    ? `查看 ${dialogTarget} 操作进度`
     : failed
-      ? `${name} 操作失败，点击查看详情`
+      ? `${dialogTarget} 操作失败，点击查看详情`
       : readFailed
-        ? `无法读取 ${name} 任务状态，点击重试`
+        ? `无法读取 ${dialogTarget} 任务状态，点击重试`
         : prerequisiteOnly
           ? `${name}：${policy.prerequisiteHint}`
           : showInstallTrigger
-            ? `安装 ${name}`
-            : `管理 ${name}`;
+            ? `安装 ${dialogTarget}${globalScopeSuffix}`
+            : `管理 ${dialogTarget}${globalScopeSuffix}`;
 
   const dialogTitle =
-    isNewInstall && !availableSummary ? `安装 ${name}` : `管理 ${name}`;
+    isNewInstall && !availableSummary ? `安装 ${dialogTarget}` : `管理 ${dialogTarget}`;
+  const nodeExecutable = project && tool === "node" ? availableSummary?.path : undefined;
+  const terminalPathSep = nodeExecutable
+    ? Math.max(nodeExecutable.lastIndexOf("/"), nodeExecutable.lastIndexOf("\\"))
+    : -1;
+  const terminalPath =
+    nodeExecutable && terminalPathSep > 0
+      ? nodeExecutable.slice(0, terminalPathSep)
+      : undefined;
 
   const uninstallBusy =
     operation === "uninstall" || (active && task?.action === "uninstall");
@@ -312,6 +344,7 @@ function ManagedToolInstallDialog({
     task?.status === "canceling" ||
     (busy && !canCancel);
 
+  const showGlobalTargetAlert = Boolean(!project && inProjectScope && !prerequisiteOnly);
   const showPrerequisiteAlert = Boolean(policy.prerequisiteHint && !busy && !task && !readFailed);
   const showConfirmUninstallAlert = confirmingUninstall && showUninstallButton && !busy;
   const showHelpLink = Boolean(
@@ -322,7 +355,8 @@ function ManagedToolInstallDialog({
   );
   const hasBodyContent = Boolean(
     project ||
-      downloadPercent != null ||
+      showGlobalTargetAlert ||
+      showProgress ||
       message ||
       showPrerequisiteAlert ||
       failed ||
@@ -330,7 +364,7 @@ function ManagedToolInstallDialog({
       (canRetryDetection && !busy) ||
       readFailed ||
       showConfirmUninstallAlert ||
-      task?.output ||
+      showOutput ||
       showHelpLink,
   );
 
@@ -379,7 +413,7 @@ function ManagedToolInstallDialog({
       >
         <DialogHeader className="pr-8">
           <DialogTitle>{dialogTitle}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="wrap-anywhere">
             {project
               ? replacesExisting
                 ? policy.replaceDescription
@@ -393,11 +427,42 @@ function ManagedToolInstallDialog({
         </DialogHeader>
 
         {hasBodyContent && (
-          <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
+          <div
+            tabIndex={0}
+            className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
           {project && (
             <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               <span className="shrink-0">目标目录</span>
               <TruncatedPath path={project} copyable />
+            </div>
+          )}
+          {showGlobalTargetAlert && (
+            <Alert>
+              <InfoIcon aria-hidden />
+              <AlertDescription>
+                该工具暂不支持工作区目录隔离，操作将作用于本机全局环境。
+              </AlertDescription>
+            </Alert>
+          )}
+          {terminalPath && (
+            <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              <p className="leading-relaxed">
+                将此目录放到当前终端 PATH 的最前面，即可使用这套 node、npm 和 npx。
+              </p>
+              <TruncatedPath path={terminalPath} copyable copyLabel="复制终端 PATH 目录" />
+              <p className="leading-relaxed">
+                项目依赖用{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-foreground">npm install</code>
+                ，临时命令用{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-foreground">npx</code>。用{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-foreground">
+                  npm install -g
+                </code>{" "}
+                时，请用{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-foreground">--prefix</code>{" "}
+                指定其他目录，以免改动运行时并阻止更新或卸载。
+              </p>
             </div>
           )}
           {unverifiedSummary && (unverifiedSummary.path || unverifiedSummary.message) && (
@@ -413,24 +478,30 @@ function ManagedToolInstallDialog({
               )}
             </div>
           )}
-          {downloadPercent != null && (
-            <Progress value={downloadPercent}>
-              <ProgressLabel>
-                {downloadPercent < 100
-                  ? `正在下载 ${policy.target}`
-                  : `正在校验与安装 ${policy.target}`}
-              </ProgressLabel>
-              <ProgressValue />
-            </Progress>
-          )}
-          {message && (
-            <div
-              role="status"
-              className="flex items-center gap-2 text-xs text-muted-foreground wrap-anywhere"
+          {showProgress ? (
+            <Progress
+              value={progressValue}
+              getAriaValueText={(formattedValue, currentValue) =>
+                currentValue == null ? progressLabel : formattedValue
+              }
+              className="gap-2"
             >
-              {busy && <Spinner className="shrink-0 motion-reduce:animate-none" aria-hidden />}
-              <span>{message}</span>
-            </div>
+              <ProgressLabel className="flex min-w-0 items-center gap-2 text-xs font-normal text-muted-foreground wrap-anywhere">
+                <Spinner className="shrink-0 motion-reduce:animate-none" aria-hidden />
+                <span>{progressLabel}</span>
+              </ProgressLabel>
+              {progressValue != null && <ProgressValue className="text-xs" />}
+            </Progress>
+          ) : (
+            message && (
+              <div
+                role="status"
+                className="flex items-center gap-2 text-xs text-muted-foreground wrap-anywhere"
+              >
+                {busy && <Spinner className="shrink-0 motion-reduce:animate-none" aria-hidden />}
+                <span>{message}</span>
+              </div>
+            )
           )}
           {showPrerequisiteAlert && (
             <Alert>
@@ -514,17 +585,19 @@ function ManagedToolInstallDialog({
             <Alert variant="destructive">
               <AlertCircleIcon aria-hidden />
               <AlertDescription>
-                {project
-                  ? `将从当前工作区目录移除 ${name}，不会影响本机全局安装。`
-                  : `确认卸载 ${name} 吗？`}
+                {project && tool === "node"
+                  ? "将卸载工作区 Node.js 和 npm，旧目录会保留，位置见任务输出。不影响本机全局安装。"
+                  : project
+                    ? `将从当前工作区目录移除 ${policy.target}，不会影响本机全局安装。`
+                    : `确认卸载 ${name} 吗？`}
               </AlertDescription>
             </Alert>
           )}
-          {task?.output && (
+          {showOutput && (
             <ToolInstallOutput
-              output={task.output}
+              output={task?.output ?? ""}
               active={active}
-              taskId={task.id}
+              taskId={task?.id}
             />
           )}
           {showHelpLink && policy.help && (

@@ -7,6 +7,37 @@ import (
 	"path/filepath"
 )
 
+// ensureDefaultDirectory prepares the default workspace after an explicit request.
+func ensureDefaultDirectory(ctx context.Context) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(home) {
+		return "", errors.New("无法确定用户主目录的绝对路径。")
+	}
+
+	path := filepath.Join(home, ".heforge-devbox")
+	resolved, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+		resolved, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		return "", err
+	}
+	root, err := OpenContext(ctx, resolved)
+	if err != nil {
+		return "", err
+	}
+	return resolved, root.Close()
+}
+
 // Open opens a confirmed, canonical workspace directory.
 func Open(project string) (*os.Root, error) {
 	return OpenContext(context.Background(), project)

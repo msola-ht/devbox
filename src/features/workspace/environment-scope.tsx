@@ -14,9 +14,10 @@ import { toast } from "@/components/ui/toast";
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { getStoredValue, setStoredValue } from "@/lib/storage";
 import { getErrorMessage } from "@/lib/utils";
-import { ProjectDialog } from "@/mygo";
+import { EnvironmentService, ProjectDialog } from "@/mygo";
 
 const directoryStorageKey = "devbox:tool-project";
+const defaultDirectoryStorageKey = "devbox:default-project";
 const modeStorageKey = "devbox:env-scope-mode";
 const recentStorageKey = "devbox:recent-projects";
 const maxRecentDirectories = 5;
@@ -28,6 +29,8 @@ export interface EnvironmentScopeValue {
   mode: ScopeMode;
   /** 最近确认过的工作区目录，切回全局后仍保留 */
   directory: string;
+  /** 本机已确认过的默认工作区目录 */
+  defaultDirectory: string;
   /** 当前生效的工作区目录，全局模式为空字符串 */
   activeProject: string;
   /** 最近确认过的工作区目录列表（最多 5 条） */
@@ -36,6 +39,7 @@ export interface EnvironmentScopeValue {
   busy: boolean;
   switchToGlobal: () => void;
   switchToProject: (path?: string) => Promise<boolean>;
+  selectDefaultDirectory: () => Promise<boolean>;
   selectDirectory: () => Promise<boolean>;
   openDirectory: () => Promise<boolean>;
 }
@@ -70,15 +74,6 @@ function readStoredRecents(currentDirectory: string): string[] {
   return parsed.slice(0, maxRecentDirectories);
 }
 
-function mergeRecentDirectories(current: readonly string[], nextPath: string): string[] {
-  const merged = [nextPath, ...current.filter((item) => item !== nextPath)].slice(
-    0,
-    maxRecentDirectories,
-  );
-  setStoredValue(recentStorageKey, JSON.stringify(merged));
-  return merged;
-}
-
 export function getDirectoryDisplayName(path: string): string {
   const normalized = path.replace(/[\\/]+$/, "");
   if (!normalized) return path;
@@ -86,18 +81,41 @@ export function getDirectoryDisplayName(path: string): string {
   return parts[parts.length - 1] || normalized;
 }
 
+const defaultWorkspaceDirName = ".heforge-devbox";
+
+function normalizePathForCompare(path: string): string {
+  return path.replace(/[\\/]+$/, "").replace(/\\/g, "/");
+}
+
+function isDefaultWorkspaceCandidate(path: string): boolean {
+  return getDirectoryDisplayName(path) === defaultWorkspaceDirName;
+}
+
+function matchesHomeDefaultDirectory(path: string, homeDir: string): boolean {
+  if (!path || !homeDir) return false;
+  const normalizedPath = normalizePathForCompare(path);
+  const expected = `${normalizePathForCompare(homeDir)}/${defaultWorkspaceDirName}`;
+  if (normalizedPath === expected) return true;
+  return path.includes("\\") && normalizedPath.toLowerCase() === expected.toLowerCase();
+}
+
 export function EnvironmentScopeProvider({ children }: { children: ReactNode }) {
   const initialDirectory = getStoredValue(directoryStorageKey) ?? "";
+  const initialRecents = readStoredRecents(initialDirectory);
   const [directory, setDirectory] = useState(initialDirectory);
-  const [mode, setMode] = useState<ScopeMode>(() => readStoredMode(Boolean(initialDirectory)));
-  const [recentDirectories, setRecentDirectories] = useState<string[]>(() =>
-    readStoredRecents(initialDirectory),
+  const [defaultDirectory, setDefaultDirectory] = useState(
+    () => getStoredValue(defaultDirectoryStorageKey) ?? "",
   );
+  const [mode, setMode] = useState<ScopeMode>(() => readStoredMode(Boolean(initialDirectory)));
+  const [recentDirectories, setRecentDirectories] = useState<string[]>(initialRecents);
   const [operation, setOperation] = useState<DirectoryOperation | null>(null);
 
   const directoryRequest = useLatestRequest();
   const mounted = useRef(true);
   const generationRef = useRef(0);
+  const busyRef = useRef(false);
+  const directoryRef = useRef(initialDirectory);
+  const recentDirectoriesRef = useRef(initialRecents);
   const busy = operation !== null;
 
   useEffect(() => {
@@ -107,10 +125,27 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     };
   }, []);
 
+  const updateOperation = useCallback((next: DirectoryOperation | null) => {
+    busyRef.current = next !== null;
+    setOperation(next);
+  }, []);
+
+  const persistDefaultDirectory = useCallback((path: string) => {
+    setStoredValue(defaultDirectoryStorageKey, path);
+    setDefaultDirectory(path);
+  }, []);
+
   const persistDirectory = useCallback((path: string) => {
+    const nextRecents = [
+      path,
+      ...recentDirectoriesRef.current.filter((item) => item !== path),
+    ].slice(0, maxRecentDirectories);
+    directoryRef.current = path;
+    recentDirectoriesRef.current = nextRecents;
     setStoredValue(directoryStorageKey, path);
+    setStoredValue(recentStorageKey, JSON.stringify(nextRecents));
     setDirectory(path);
-    setRecentDirectories((current) => mergeRecentDirectories(current, path));
+    setRecentDirectories(nextRecents);
   }, []);
 
   const persistMode = useCallback((nextMode: ScopeMode) => {
@@ -119,17 +154,42 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   }, []);
 
   const removeInvalidDirectory = useCallback((invalidPath: string) => {
-    setRecentDirectories((current) => {
-      const next = current.filter((item) => item !== invalidPath);
-      setStoredValue(recentStorageKey, JSON.stringify(next));
-      return next;
-    });
-    setDirectory((current) => {
-      if (current !== invalidPath) return current;
+    const nextRecents = recentDirectoriesRef.current.filter((item) => item !== invalidPath);
+    recentDirectoriesRef.current = nextRecents;
+    setStoredValue(recentStorageKey, JSON.stringify(nextRecents));
+    setRecentDirectories(nextRecents);
+    if (directoryRef.current === invalidPath) {
+      directoryRef.current = "";
       setStoredValue(directoryStorageKey, "");
-      return "";
-    });
+      setDirectory("");
+    }
   }, []);
+
+  // Identify an already stored default workspace without creating any directory.
+  // Note: if HOME itself traverses a symlink, a legacy canonical path may not match
+  // EnvironmentService's raw homeDir until the user clicks "使用默认工作区" once.
+  useEffect(() => {
+    if (!isMyGo() || defaultDirectory) return;
+    const candidates = [directory, ...recentDirectories].filter(
+      (item): item is string => Boolean(item) && isDefaultWorkspaceCandidate(item),
+    );
+    if (candidates.length === 0) return;
+
+    const controller = new AbortController();
+    void EnvironmentService.get
+      .with({ signal: controller.signal })(false)
+      .then((info) => {
+        if (controller.signal.aborted || !info.homeDir) return;
+        const matched = candidates.find((item) => matchesHomeDefaultDirectory(item, info.homeDir));
+        if (!matched) return;
+        persistDefaultDirectory(matched);
+      })
+      .catch(() => {});
+
+    return () => {
+      controller.abort();
+    };
+  }, [defaultDirectory, directory, persistDefaultDirectory, recentDirectories]);
 
   // Verify restored project directory on startup so deleted folders fall back cleanly.
   useEffect(() => {
@@ -155,22 +215,69 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   const switchToGlobal = useCallback(() => {
     generationRef.current += 1;
     directoryRequest.abort();
-    setOperation(null);
+    updateOperation(null);
     persistMode("global");
-  }, [directoryRequest.abort, persistMode]);
+  }, [directoryRequest.abort, persistMode, updateOperation]);
+
+  const selectDefaultDirectory = useCallback(async (): Promise<boolean> => {
+    if (busyRef.current || !isMyGo()) return false;
+    const gen = ++generationRef.current;
+    const signal = directoryRequest.start();
+    updateOperation("applying");
+    try {
+      const path = await ProjectDialog.ensureDefaultDirectory.with({ signal })();
+      if (!mounted.current || signal.aborted || gen !== generationRef.current || !path) {
+        return false;
+      }
+      persistDefaultDirectory(path);
+      persistDirectory(path);
+      persistMode("project");
+      return true;
+    } catch (err) {
+      if (mounted.current && !signal.aborted && gen === generationRef.current) {
+        toast.add({
+          title: "切换默认工作区失败",
+          description: getErrorMessage(err, "无法创建或使用默认工作区目录。"),
+          type: "error",
+        });
+      }
+      return false;
+    } finally {
+      if (mounted.current && !signal.aborted && gen === generationRef.current) {
+        updateOperation(null);
+      }
+    }
+  }, [directoryRequest.start, persistDefaultDirectory, persistDirectory, persistMode, updateOperation]);
 
   const selectDirectory = useCallback(async (): Promise<boolean> => {
-    if (busy || !isMyGo()) return false;
+    if (busyRef.current || !isMyGo()) return false;
     const gen = ++generationRef.current;
-    setOperation("selecting");
+    updateOperation("selecting");
     let signal: AbortSignal | null = null;
     try {
       const path = await ProjectDialog.selectDirectory();
       if (!mounted.current || gen !== generationRef.current || !path) return false;
       signal = directoryRequest.start();
-      setOperation("applying");
+      updateOperation("applying");
       await ProjectDialog.validateDirectory.with({ signal })(path);
-      if (signal.aborted || gen !== generationRef.current) return false;
+      if (!mounted.current || signal.aborted || gen !== generationRef.current) return false;
+      if (!defaultDirectory && isDefaultWorkspaceCandidate(path)) {
+        try {
+          const info = await EnvironmentService.get.with({ signal })(false);
+          if (
+            mounted.current &&
+            !signal.aborted &&
+            gen === generationRef.current &&
+            info.homeDir &&
+            matchesHomeDefaultDirectory(path, info.homeDir)
+          ) {
+            persistDefaultDirectory(path);
+          }
+        } catch {
+          // Ignore optional default workspace identification failure.
+        }
+        if (!mounted.current || signal.aborted || gen !== generationRef.current) return false;
+      }
       persistDirectory(path);
       persistMode("project");
       return true;
@@ -185,14 +292,14 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       return false;
     } finally {
       if (mounted.current && gen === generationRef.current && !signal?.aborted) {
-        setOperation(null);
+        updateOperation(null);
       }
     }
-  }, [busy, directoryRequest.start, persistDirectory, persistMode]);
+  }, [defaultDirectory, directoryRequest.start, persistDefaultDirectory, persistDirectory, persistMode, updateOperation]);
 
   const switchToProject = useCallback(
     async (path?: string): Promise<boolean> => {
-      if (busy) return false;
+      if (busyRef.current) return false;
       const target = path || directory;
       if (!target) {
         return selectDirectory();
@@ -204,16 +311,17 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         return true;
       }
 
+      const gen = ++generationRef.current;
       const signal = directoryRequest.start();
-      setOperation("applying");
+      updateOperation("applying");
       try {
         await ProjectDialog.validateDirectory.with({ signal })(target);
-        if (signal.aborted) return false;
+        if (!mounted.current || signal.aborted || gen !== generationRef.current) return false;
         persistDirectory(target);
         persistMode("project");
         return true;
       } catch (err) {
-        if (!signal.aborted) {
+        if (mounted.current && !signal.aborted && gen === generationRef.current) {
           removeInvalidDirectory(target);
           if (mode === "project" && target === directory) {
             persistMode("global");
@@ -226,21 +334,24 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         }
         return false;
       } finally {
-        if (!signal.aborted) setOperation(null);
+        if (mounted.current && !signal.aborted && gen === generationRef.current) {
+          updateOperation(null);
+        }
       }
     },
-    [busy, directory, directoryRequest.start, mode, persistDirectory, persistMode, removeInvalidDirectory, selectDirectory],
+    [directory, directoryRequest.start, mode, persistDirectory, persistMode, removeInvalidDirectory, selectDirectory, updateOperation],
   );
 
   const openDirectory = useCallback(async (): Promise<boolean> => {
-    if (busy || !isMyGo() || !directory) return false;
+    if (busyRef.current || !isMyGo() || !directory) return false;
+    const gen = ++generationRef.current;
     const signal = directoryRequest.start();
-    setOperation("opening");
+    updateOperation("opening");
     try {
       await ProjectDialog.openDirectory.with({ signal })(directory);
       return true;
     } catch (err) {
-      if (!signal.aborted) {
+      if (mounted.current && !signal.aborted && gen === generationRef.current) {
         toast.add({
           title: "打开目录失败",
           description: getErrorMessage(err, "无法打开工作区目录。"),
@@ -249,9 +360,11 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       }
       return false;
     } finally {
-      if (!signal.aborted) setOperation(null);
+      if (mounted.current && !signal.aborted && gen === generationRef.current) {
+        updateOperation(null);
+      }
     }
-  }, [busy, directory, directoryRequest.start]);
+  }, [directory, directoryRequest.start, updateOperation]);
 
   const activeProject = mode === "project" ? directory : "";
 
@@ -259,24 +372,28 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     () => ({
       mode,
       directory,
+      defaultDirectory,
       activeProject,
       recentDirectories,
       operation,
       busy,
       switchToGlobal,
       switchToProject,
+      selectDefaultDirectory,
       selectDirectory,
       openDirectory,
     }),
     [
       mode,
       directory,
+      defaultDirectory,
       activeProject,
       recentDirectories,
       operation,
       busy,
       switchToGlobal,
       switchToProject,
+      selectDefaultDirectory,
       selectDirectory,
       openDirectory,
     ],

@@ -119,13 +119,14 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | 运行环境 | `EnvironmentService` 的会话内结果，由运行环境卡片独立刷新 |
 | Shell PATH 标记块 | `ShellEnvService` 按用户显式操作读写 Unix 登录 Shell 配置文件（Zsh 的 `.zshrc`，Bash 的 `.bash_profile`、`.bash_login`、`.profile` 或 `.bashrc`）中的 `# >>> devbox path >>>` 标记块；修改已有文件时在同目录保留恢复副本 |
 | 开发工具检测结果 | `DevToolsService` 的会话内结果，按工具单独刷新 |
-| 工具安装任务与最近输出 | `DevToolsService` 按工具保留本次运行中最近的任务与输出，页面负责查询与展示 |
-| 工作区的 uv 安装记录 | `DevToolsService` 在 `os.UserConfigDir()/devbox/scoped-uv/` 按规范目录路径保存版本、平台、发行包名及 uv、uvx 文件摘要 |
+| 工具安装任务与最近输出 | `DevToolsService` 按工具和作用范围保留本次运行中最近的任务与输出，页面负责查询与展示 |
+| 工作区工具安装记录 | `DevToolsService` 按工具标识和规范工作区路径保存版本、平台、发行文件名和入口摘要，见[工作区工具隔离](#工作区工具隔离) |
+| 工作区 Node.js 运行时记录 | `DevToolsService` 按规范工作区路径保存成套发行文件、Node.js/npm 版本、入口和整目录摘要 |
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
 | 已保存的代理设置和写入状态 | 应用级 React Context，供侧栏与设置页读取 |
 | 系统代理展示结果 | `ProxyService` 管理 30 秒缓存，前端共享最新展示结果 |
 | 代理表单草稿和连接检查状态 | 设置页面的 React 内存状态 |
-| 主题、侧栏展开状态、上次页面、作用范围模式、已确认的工作区目录与最近目录 | 前端 `localStorage`，分别由主题、外壳、路由和工作区作用范围模块管理 |
+| 主题、侧栏展开状态、上次页面、作用范围模式、已确认的工作区目录、已确认的默认工作区目录与最近目录 | 前端 `localStorage`，分别由主题、外壳、路由和工作区作用范围模块管理 |
 
 业务数据的存储格式、兼容性和采集策略由 Go 管理。前端本地存储用于界面偏好。主题在 [index.html](index.html) 中先恢复，再由主题模块切换；调整主题存储约定时需要同时核对这两个入口。
 
@@ -209,7 +210,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 | `failed` | 入口无法使用、命令执行失败或超时、版本格式未识别，或探测因整项期限尚未开始，包含 `message` 及已知的 `path` |
 | `unsupported` | 当前平台不适用该项检测，包含 `message` |
 | `project_unavailable` | 当前选中的工作区目录不可用或路径已变化，包含 `message` |
-| `unverified` | 工作区有 uv、uvx 或 rg 入口，已取得入口内容快照，但未通过安装记录校验；包含已知入口和提示 |
+| `unverified` | 工作区有工具入口，已取得入口内容快照，但未通过安装记录校验；包含已知入口和提示 |
 | `execution_blocked` | 已通过安装校验的工作区工具位于禁止执行的文件系统，保留版本、路径和卸载入口 |
 
 未找到入口或平台不适用时，数组包含一条对应状态。检测结果保存在 Go 进程内。刷新期间显示上次结果，收到新结果后更新对应卡片。请求失败时保留上次结果并提示重试。一次请求失败只影响对应卡片。
@@ -265,6 +266,8 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 
 应用顶层通过 [environment-scope.tsx](src/features/workspace/environment-scope.tsx) 提供 `EnvironmentScopeProvider`，统一管理全局与工作区作用范围（`mode: "global" | "project"`）、当前确认的工作区目录和最近使用过的目录列表（最多 5 条）。默认处于 `global`（本机系统环境），不自动创建目录。侧栏顶部提供 [scope-switcher.tsx](src/features/workspace/scope-switcher.tsx) 作为主切换入口，窄窗口侧栏收起时顶栏右侧显示同一切换器，从抽屉成功切换作用范围后返回页面。选择并校验目录后切入工作区模式，支持一键切回全局、切换最近目录、复制路径与打开目录。目录历史、检测和任务均使用已确认的路径，保留目录名中的空格。启动恢复 `project` 模式时自动校验目录有效性，失效则回退到 `global` 并提示。
 
+**默认工作区接口**：[ProjectDialog.ensureDefaultDirectory()](internal/projectdir/service.go) 校验并返回 `<用户主目录>/.heforge-devbox` 的规范绝对路径；目录缺失时仅创建该目录，已有目录和其中的内容保持原样。创建前检查取消；创建成功后保留目录，即使调用随后取消。作用范围菜单在「选择工作区目录…」上方提供「使用默认工作区」，仅在用户点击时调用该接口；当前请求仍有效时直接保存返回路径并切入工作区模式，不再二次校验或清理失效目录，失败时保留当前环境并提示错误；当已确认的默认工作区已出现在当前目录或最近目录列表中时隐藏该入口，移出列表或失效移除后重新显示。此接口不参与启动、恢复或自选目录流程。
+
 **子进程用户目录约定**：[home_env.go](internal/projectdir/home_env.go) 提供 `projectdir.ApplyHomeEnv(baseEnv, homeDir)`，供后续确实需要在工作区运行的子进程使用：
 - `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
@@ -273,16 +276,24 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 
 ### 工作区工具隔离
 
-`DevToolsService` 使用统一的按作用域检测与多动作任务接口。后端在 macOS、Linux 和 Windows 的 amd64 与 arm64 上提供 uv（`astral`）和 ripgrep（`github_release`）的工作区安装、替换、更新和卸载。安装目录按平台返回工作区渠道。工作区工具定义入口文件，渠道负责获取、校验和解包，工作区事务接收已准备的文件并共用提交与恢复流程。卸载直接由工作区事务处理。
+`DevToolsService` 使用统一的按作用域检测与多动作任务接口。macOS、Linux 和 Windows 的 amd64 与 arm64 支持 uv（`astral`）、ripgrep、jq 和 GitHub CLI（`github_release`）的工作区安装、替换、更新和卸载。工作区工具定义入口文件，渠道准备并校验文件，工作区事务负责发布、卸载和恢复。Node.js 和 npm 按下文维护同一运行时目录，其他工具继续使用既有全局渠道。工作区安装管理的是工具文件，例如 GitHub CLI 的登录和配置不随安装目录迁移。
 
-- **落盘位置**：`<工作区>/.local/bin/`。uv 写入 `uv` 和 `uvx`，ripgrep 写入 `rg`，Windows 使用对应的 `.exe`。检测返回会话内 `projectRevision`，工作区身份、入口身份或检测状态发生变化时更新版本；`unverified` 快照也绑定各现有入口的内容摘要，内容变化时即使文件元数据相同也更新版本。提交用该版本取得检测快照；替换要求快照为 `unverified`，并在下载前核对目录、入口身份和内容。前端在替换弹窗打开期间保留原快照版本；检测失败时暂停操作，检测恢复后若版本变化，要求用户重新确认再提交。任务通过受限目录根执行检查、暂存、发布和清理。目录发生变化或工具路径包含符号链接时，返回具体错误。同一工具目录的文件操作共用一个安装槽位。
-- **下载与校验**：[binary_release.go](internal/devtools/binary_release.go) 复用 [github_release.go](internal/devtools/github_release.go)，通过官方仓库的最新发行版跳转取得版本。使用应用代理查询并下载平台对应的 `.tar.gz` 或 `.zip`，强制核验官方 SHA-256，解包时只提取所需的普通文件。ripgrep 的 Unix 校验文件为 shasum 格式，Windows 为 certutil 格式，归档入口按发行包目录精确匹配。[ripgrep 发布流程](https://github.com/BurntSushi/ripgrep/blob/16.0.0/.github/workflows/release.yml#L200-L277)
-- **Linux 兼容与更新**：两个工具的 Linux 发行包选择 musl 构建。已核验安装的版本与发行包名均匹配时跳过下载。uv 的旧记录保持兼容，Linux 缺少发行包名的旧安装在显式更新时重新发布，macOS 和 Windows 保留同版本跳过行为。[uv 平台支持](https://docs.astral.sh/uv/reference/policies/platforms/)
+- **落盘位置**：`<工作区>/.local/bin/`，入口为 `uv`、`uvx`、`rg`、`jq`、`gh`；Windows 使用对应的 `.exe`。检测返回会话内 `projectRevision`，工作区身份、入口身份或检测状态发生变化时更新版本；`unverified` 快照也绑定各现有入口的内容摘要，内容变化时即使文件元数据相同也更新版本。提交用该版本取得检测快照；替换要求快照为 `unverified`，并在下载前核对目录、入口身份和内容。前端在替换弹窗打开期间保留原快照版本；检测失败时暂停操作，检测恢复后若版本变化，要求用户重新确认再提交。任务通过受限目录根执行检查、暂存、发布和清理。目录发生变化或工具路径包含符号链接时，返回具体错误。同一工具目录的文件操作共用一个安装槽位。
+- **下载与校验**：[binary_release.go](internal/devtools/binary_release.go) 复用 [github_release.go](internal/devtools/github_release.go) 通过应用代理从 GitHub 的最新发行版跳转取得版本，下载并核验官方 SHA-256。[发行配置](internal/devtools/binary_release_sources.go) 定义平台文件名、校验文件和包内入口：uv 和 ripgrep 使用各包的 `.sha256`，jq 和 GitHub CLI 从发行版校验清单匹配完整文件名。jq 发布独立可执行文件，归档发行包仅提取工具所需的普通文件。
+- **Linux 兼容与更新**：uv 和 ripgrep 的 Linux 发行包选择 musl 构建。已核验安装的版本与发行文件名均匹配时跳过下载。uv 的旧记录保持兼容，Linux 缺少发行文件名的旧安装在显式更新时重新发布，macOS 和 Windows 保留同版本跳过行为。[uv 平台支持](https://docs.astral.sh/uv/reference/policies/platforms/)
 - **提交与恢复**：[scoped_binary_install.go](internal/devtools/scoped_binary_install.go) 在应用私有临时目录解包，再复制到工具目录内的暂存位置。提交前复核目录和入口身份，随后以禁止覆盖重命名备份旧入口、发布新文件。替换在写安装记录前对实际移走的入口再次核对内容，读取失败或内容不同时回退。卸载使用相同的备份和恢复流程，在确认入口移除后删除记录。从工具目录移入私有暂存目录后若身份核对失败，先尝试将实际移走的入口放回原位，再回退其他已移动的入口。原位已被占用或恢复失败时保留暂存文件，在任务详情及日志中报告位置。清理只处理身份匹配的暂存文件，再移除空目录。提交成功后复检原来打开的目录，确认版本或卸载结果。
 - **任务取消与退出**：打开目录、入口探测、摘要读取、解包和暂存复制在系统调用或分块读写之间检查取消。已进入的同步文件系统调用需要先返回。提交边界与取消请求和退出决策由同一把任务锁协调。应用退出时只等待已开始的文件和记录提交或恢复。阻塞在准备、临时文件清理或只读复检中的任务可以随应用结束，临时文件可能留下。提交后的任务按已发生的写入和复检结果反馈。
-- **自动检测**：[scoped_binary_record.go](internal/devtools/scoped_binary_record.go) 按工作区规范路径将记录分别存入应用配置目录的 `scoped-uv/` 和 `scoped-ripgrep/`，按各工具的文件顺序保存摘要。卡片检测与任务共用文件摘要和身份校验，检测时不执行工作区入口。macOS 和 Linux 额外检查文件所在卷是否禁止执行。缺少记录、自装或内容已变化的入口需要用户明确选择替换。更新和卸载只面向文件校验通过的安装，运行受限的安装可以卸载。
+- **自动检测**：[scoped_binary_record.go](internal/devtools/scoped_binary_record.go) 按工作区规范路径将记录分别存入应用配置目录的 `scoped-uv/`、`scoped-ripgrep/`、`scoped-jq/` 和 `scoped-gh/`，按各工具的文件顺序保存摘要。卡片检测与任务共用文件摘要和身份校验，检测时不执行工作区入口。macOS 和 Linux 额外检查文件所在卷是否禁止执行。缺少记录、自装或内容已变化的入口需要用户明确选择替换。更新和卸载只面向文件校验通过的安装，运行受限的安装可以卸载。
 - **检测与任务联动**：每项工作区任务结束时使该工具和目录的检测缓存失效。任务内复检用于判定任务结果，卡片重新读取终态时的磁盘状态。检测结果和目录身份作为同一份快照发布，取消检测请求时保留最近有效的快照。普通读取可直接取得已有快照，目录检测的五秒预算包含等待同项读槽的时间。页面按工具和目录挂载卡片，切换时取消原卡片读取，后台任务继续运行。发现终态时取消旧检测请求并读取当前结果，返回页面后可从管理弹窗查看该目录的最近任务和日志。刷新期间保留该卡片上次有效结果，等待当前检测后按实际状态提供安装、替换、更新、卸载或重新检测入口。目录模式的工具卡片省略全局 Shell `PATH` 写入入口。
-- **跨作用域检测**：全局搜索路径可能包含工作区入口。工作区 uv 或 ripgrep 的提交或回退结束后，Go 使对应工具的全局检测缓存失效。全局 Astral uv 写入同时对应工作区路径时，Go 也使该工作区的 uv 检测缓存失效。前端按工具和作用域订阅 `toolEntriesChanged`，`project` 为空表示全局。旧 `uvEntriesChanged` 保留兼容。工作区任务所属卡片通过任务终态刷新。
+- **跨作用域检测**：全局搜索路径可能包含工作区入口。工作区二进制工具的提交或回退结束后，Go 使对应工具的全局检测缓存失效。全局 Astral uv 写入同时对应工作区路径时，Go 也使该工作区的 uv 检测缓存失效。前端按工具和作用域订阅 `toolEntriesChanged`，`project` 为空表示全局。旧 `uvEntriesChanged` 保留兼容。工作区任务所属卡片通过任务终态刷新。
+
+#### 工作区 Node.js 和 npm
+
+`node_release` 在 macOS 13.5+、Windows 10+ 和 Ubuntu 20.04+ 的 amd64、arm64 上启用。渠道跟随 Node.js 24 LTS 补丁版，从官方 `SHASUMS256.txt` 匹配并校验可移植发行包，发布到 `<工作区>/.local/opt/node`。终端入口位于 Unix 的 `bin/` 或 Windows 发行根；Windows 的 npm/npx 启动器直接调用随包的 `node.exe` 和 CLI。应用提示将入口目录放到当前终端 PATH 前面，不修改系统和 Shell 设置。`npm install -g` 需要另选前缀，以免把包写进受管目录并阻止后续维护。
+
+两张卡片共用 `(node, project)` 任务与检测快照，分别展示 Node.js 和 npm 版本，只有 Node.js 卡片提供管理入口。`getScopedToolInstallOptions()` 返回两项；工作区的 `DetectScopedTool` 分别投影入口，`Start`、`Get` 和 `Cancel` 使用同一任务。检测按记录校验入口，不执行安装文件。任一卡片主动检测后，另一张按同一工作区读取缓存；全部刷新只由 Node.js 触发采集。发布及回退后使该工作区和全局的相关缓存失效。全局发现和维护保持独立。
+
+下载写入目标文件系统的私有暂存目录，校验和解包使用同一个已打开的文件。Windows 创建时应用受保护的当前用户 ACL；macOS 按已打开的目录检查是否带有扩展 ACL，不能确认私有时停止。首次安装不覆盖已有目录；更新在下载前核对整树，同版本返回前复核入口和目录身份，更新或卸载移走旧目录后再核对实际移走的树。无覆盖发布整套目录并更新记录，失败时恢复原目录。曾发布过的树不自动递归清理：更新和卸载后保留旧树，回退时保留已短暂发布的新树；任务输出给出位置，确认没有进程使用后可手动清理。目录事务复用原有取消和退出边界，独立二进制的维护规则不变。
 
 ## 代理设置
 

@@ -22,13 +22,9 @@ import (
 // Service exposes local developer tool detection and installation.
 type Service struct {
 	chocolatey     readcache.Cache[[]ToolDetection]
-	gh             readcache.Cache[[]ToolDetection]
 	git            readcache.Cache[[]ToolDetection]
 	homebrew       readcache.Cache[[]ToolDetection]
 	homebrewPaths  homebrewEntries
-	jq             readcache.Cache[[]ToolDetection]
-	node           readcache.Cache[[]ToolDetection]
-	npm            readcache.Cache[[]ToolDetection]
 	pnpm           readcache.Cache[[]ToolDetection]
 	pwsh           readcache.Cache[[]ToolDetection]
 	python         readcache.Cache[[]ToolDetection]
@@ -66,6 +62,7 @@ func (s *Service) invalidateGlobalBinaryTool(tool InstallTool) {
 
 type scopedToolInspection struct {
 	result         ToolDetection
+	companion      ToolDetection
 	entries        scopedEntrySnapshot
 	replaceDigests []string
 }
@@ -73,21 +70,30 @@ type scopedToolInspection struct {
 type scopedToolDetection struct {
 	scopedToolInspection
 	directory fs.FileInfo
+	checkedAt time.Time
 }
 
 const scopedDetectionTimeout = 5 * time.Second
 
-func (s *Service) detectInDirectory(ctx context.Context, target installTarget, refresh bool, inspect func(context.Context, *os.Root) scopedToolInspection) ([]ToolDetection, error) {
+func (s *Service) detectInDirectory(ctx context.Context, target installTarget, refresh bool, inspect func(context.Context, *os.Root) scopedToolInspection) (scopedToolDetection, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return scopedToolDetection{}, err
 	}
 	cache := s.scopedCacheFor(target)
-	if observed, found := cache.Peek(); found && !refresh {
-		return []ToolDetection{observed.result}, nil
+	before, found := cache.Peek()
+	if found && !refresh {
+		return before, nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
 	defer cancel()
-	observed, err := cache.Read(probeCtx, refresh, 0, func(probeCtx context.Context) (scopedToolDetection, error) {
+	shared := scopedCompanion(target.tool) != ""
+	return cache.Read(probeCtx, refresh, 0, func(probeCtx context.Context) (scopedToolDetection, error) {
+		previous, _ := cache.Peek()
+		// Companion cards can request a refresh concurrently. A result
+		// published while waiting for the slot already satisfies this request.
+		if shared && previous.checkedAt.After(before.checkedAt) {
+			return previous, nil
+		}
 		var inspection scopedToolInspection
 		root, err := projectdir.OpenContext(probeCtx, target.project)
 		var directory fs.FileInfo
@@ -107,21 +113,18 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 			directory = nil
 		}
 		if directory != nil {
-			previous, _ := cache.Peek()
 			if previous.directory != nil && os.SameFile(directory, previous.directory) &&
 				previous.result.Status == inspection.result.Status && previous.result.Version == inspection.result.Version &&
+				previous.companion.Version == inspection.companion.Version &&
 				previous.entries.same(inspection.entries) && slices.Equal(previous.replaceDigests, inspection.replaceDigests) {
 				inspection.result.ProjectRevision = previous.result.ProjectRevision
 			} else {
 				inspection.result.ProjectRevision = int(s.scopedRevision.Add(1))
 			}
+			inspection.companion.ProjectRevision = inspection.result.ProjectRevision
 		}
-		return scopedToolDetection{scopedToolInspection: inspection, directory: directory}, nil
+		return scopedToolDetection{scopedToolInspection: inspection, directory: directory, checkedAt: time.Now()}, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return []ToolDetection{observed.result}, nil
 }
 
 func (s *Service) scopedCacheFor(target installTarget) *readcache.Cache[scopedToolDetection] {

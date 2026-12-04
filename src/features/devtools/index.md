@@ -4,8 +4,8 @@
 
 - [dev-tools-page.tsx](dev-tools-page.tsx) 按平台分组展示工具，读取应用级作用范围上下文，提供页面级就绪摘要与全部刷新、多渠道安装选项读取，并协调跨卡片的关联刷新与依赖。
 - [tool-catalog.ts](tool-catalog.ts) 定义工具分组、顺序、检测方法和展示平台。
-- [install-policy.ts](install-policy.ts) 以渠道与工具注册表收敛全局与工作区安装策略、帮助链接、前置依赖提示与维护动作。
-- [tool-card.tsx](tool-card.tsx) 组合工具状态摘要、单项刷新、内联重试提示、详情入口，并在工作区模式下切换对应作用域检测与操作。
+- [install-policy.ts](install-policy.ts) 以渠道与工具注册表收敛安装作用范围、下载进度、前置依赖和维护动作。
+- [tool-card.tsx](tool-card.tsx) 组合状态摘要、刷新和详情，并在工作区模式下按渠道切换检测；工作区 npm 展示组件状态，维护由 Node.js 卡片负责。
 - [tool-results.tsx](tool-results.tsx) 渲染检测状态、安装来源、可复制路径提示和安装详情弹窗。
 - [tool-install-action.tsx](tool-install-action.tsx) 在卡片右上角提供外链引导或管理弹窗触发按钮，在弹窗内集中展示多渠道安装、更新、卸载、状态、取消、进度与日志。
 - [tool-install-output.tsx](tool-install-output.tsx) 直接展示自动滚底、限高滚动与可复制的任务输出面板。

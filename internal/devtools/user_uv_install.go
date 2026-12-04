@@ -83,7 +83,7 @@ func runGlobalUserUV(ctx context.Context, ic installContext) (ToolInstallStatus,
 	}
 	stage := filepath.Join(temp, "bin")
 	install.updateMessage(job, "正在解包并检查 uv…")
-	if err := extractBinaryRelease(ctx, release.archive, stage, uvBinaries, uvReleaseSource.zipMatchBasename); err != nil {
+	if err := extractBinaryRelease(ctx, release, stage, uvBinaries); err != nil {
 		return installFailed, err.Error()
 	}
 	if result := detectVersion(ctx, filepath.Join(stage, "uv"), "uv "); result.Status != statusAvailable {

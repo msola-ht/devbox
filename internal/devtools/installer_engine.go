@@ -33,6 +33,7 @@ var channelEngines = map[InstallChannel]installerEngine{
 	channelAppInstaller:  winGetMaintenanceEngine{},
 	channelChocolatey:    chocolateyEngine{},
 	channelGitHubRelease: githubReleaseEngine{},
+	channelNodeRelease:   nodeReleaseEngine{},
 }
 
 type githubReleaseEngine struct{}

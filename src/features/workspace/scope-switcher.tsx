@@ -7,6 +7,7 @@ import {
   FolderOpenIcon,
   FolderPlusIcon,
   GlobeIcon,
+  HomeIcon,
 } from "lucide-react";
 import { isMyGo } from "mygo-runtime";
 
@@ -51,10 +52,22 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   }, [mobileDrawerOpen, cancelDismissal]);
   const collapsed = inSidebar && state === "collapsed" && !isMobile;
   const isProjectMode = scope.mode === "project" && Boolean(scope.directory);
-  const currentDirName = formatPathForDisplay(getDirectoryDisplayName(scope.directory));
+  const isDefaultDirectory = (path: string) =>
+    Boolean(path && scope.defaultDirectory && path === scope.defaultDirectory);
+  const getScopeDirectoryLabel = (path: string) =>
+    isDefaultDirectory(path)
+      ? "默认工作区"
+      : formatPathForDisplay(getDirectoryDisplayName(path));
+  const currentDirName = getScopeDirectoryLabel(scope.directory);
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
 
   const canSelectDirectory = isMyGo();
+  const hasDefaultDirectoryInList = Boolean(
+    scope.defaultDirectory &&
+      (scope.directory === scope.defaultDirectory ||
+        scope.recentDirectories.includes(scope.defaultDirectory)),
+  );
+  const showUseDefaultDirectory = canSelectDirectory && !hasDefaultDirectoryInList;
   const showDirectoryActions = isProjectMode && Boolean(scope.directory);
   const hasFooterActions = canSelectDirectory || showDirectoryActions;
 
@@ -66,7 +79,11 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
     ? `当前作用范围：工作区 ${formatPathForDisplay(scope.directory)}`
     : triggerLabel;
   const hideTooltip = menuOpen || isMobile || (inSidebar && !collapsed && !isProjectMode);
-  const ScopeIcon = isProjectMode ? FolderIcon : GlobeIcon;
+  const ScopeIcon = isProjectMode
+    ? isDefaultDirectory(scope.directory)
+      ? HomeIcon
+      : FolderIcon
+    : GlobeIcon;
   const TriggerIcon = scope.busy ? Spinner : ScopeIcon;
   const icon = <TriggerIcon data-icon={inSidebar ? undefined : "inline-start"} aria-hidden />;
 
@@ -164,7 +181,11 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
             </DropdownMenuRadioItem>
             {scope.directory && (
               <DropdownMenuRadioItem value={scope.directory} label={currentDirName} disabled={scope.busy} className="py-1.5">
-                <FolderIcon aria-hidden />
+                {isDefaultDirectory(scope.directory) ? (
+                  <HomeIcon aria-hidden />
+                ) : (
+                  <FolderIcon aria-hidden />
+                )}
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate whitespace-pre">{currentDirName}</span>
                   <span className="whitespace-break-spaces wrap-anywhere text-xs text-muted-foreground">
@@ -180,10 +201,14 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
               <DropdownMenuGroup>
                 <DropdownMenuLabel>最近目录</DropdownMenuLabel>
                 {otherRecents.map((item) => {
-                  const name = formatPathForDisplay(getDirectoryDisplayName(item));
+                  const name = getScopeDirectoryLabel(item);
                   return (
                     <DropdownMenuRadioItem key={item} value={item} label={name} disabled={scope.busy} className="py-1.5">
-                      <FolderIcon aria-hidden />
+                      {isDefaultDirectory(item) ? (
+                        <HomeIcon aria-hidden />
+                      ) : (
+                        <FolderIcon aria-hidden />
+                      )}
                       <div className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate whitespace-pre">{name}</span>
                         <span className="whitespace-break-spaces wrap-anywhere text-xs text-muted-foreground">
@@ -201,8 +226,20 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              {showUseDefaultDirectory && (
+                <DropdownMenuItem
+                  disabled={scope.busy}
+                  onClick={() => void changeDirectory(scope.selectDefaultDirectory)}
+                >
+                  <HomeIcon aria-hidden />
+                  <span>使用默认工作区</span>
+                </DropdownMenuItem>
+              )}
               {canSelectDirectory && (
-                <DropdownMenuItem disabled={scope.busy} onClick={() => void changeDirectory(scope.selectDirectory)}>
+                <DropdownMenuItem
+                  disabled={scope.busy}
+                  onClick={() => void changeDirectory(scope.selectDirectory)}
+                >
                   <FolderPlusIcon aria-hidden />
                   <span>选择工作区目录…</span>
                 </DropdownMenuItem>

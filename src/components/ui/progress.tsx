@@ -5,11 +5,17 @@ function Progress({
   className,
   children,
   value,
+  getAriaValueText,
   ...props
 }: ProgressPrimitive.Root.Props) {
   return (
     <ProgressPrimitive.Root
       value={value}
+      getAriaValueText={
+        getAriaValueText ??
+        ((formattedValue, currentValue) =>
+          currentValue == null ? "正在处理" : formattedValue)
+      }
       data-slot="progress"
       className={cn("flex flex-wrap gap-3", className)}
       {...props}
@@ -42,7 +48,10 @@ function ProgressIndicator({
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("h-full bg-primary transition-all", className)}
+      className={cn(
+        "h-full bg-primary transition-all data-indeterminate:w-1/3 data-indeterminate:rounded-full data-indeterminate:animate-[progress-indeterminate_1.4s_ease-in-out_infinite] motion-reduce:data-indeterminate:w-full motion-reduce:data-indeterminate:animate-none motion-reduce:data-indeterminate:opacity-40",
+        className
+      )}
       {...props}
     />
   )

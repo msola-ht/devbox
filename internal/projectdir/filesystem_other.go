@@ -2,11 +2,18 @@
 
 package projectdir
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 const fileCheckFlags = 0
 
-func renameNoReplace(uintptr, string, uintptr, string) error {
+func createPrivateDirectory(*os.Root, string) (*os.Root, error) {
+	return nil, errors.ErrUnsupported
+}
+
+func renameNoReplace(uintptr, string, uintptr, string, bool) error {
 	return errors.ErrUnsupported
 }
 

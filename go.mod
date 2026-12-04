@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/cavaliergopher/grab/v3 v3.0.1
+	github.com/ebitengine/purego v0.11.2
 	github.com/egoist/mygo v0.10.0
 	github.com/shirou/gopsutil/v4 v4.26.10
 	golang.org/x/net v0.59.0
@@ -11,7 +12,6 @@ require (
 )
 
 require (
-	github.com/ebitengine/purego v0.11.2 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/lufia/plan9stats v0.0.0-20211012122336-39d0f177ccd0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20260805114148-88456608a4f6 // indirect
