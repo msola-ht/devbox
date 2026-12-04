@@ -22,7 +22,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ToolDetection, ToolSource, ToolStatus } from "@/mygo";
 
-const statusLabels: Record<Exclude<ToolStatus, "available">, string> = {
+export const statusLabels: Record<Exclude<ToolStatus, "available">, string> = {
   not_found: "当前环境未找到",
   unsupported: "当前平台不适用",
   failed: "检测失败",

@@ -25,7 +25,7 @@ import { DevToolsService, events, type InstallChannel, type InstallTool, type To
 
 import { ToolInstallAction } from "./tool-install-action";
 import { ToolPathAction } from "./tool-path-action";
-import { ToolResult, ToolResultsDialog } from "./tool-results";
+import { statusLabels, ToolResult, ToolResultsDialog } from "./tool-results";
 
 interface ToolCardProps {
   id: InstallTool;
@@ -126,44 +126,58 @@ export function ToolCard({
     };
   }, [id, detecting, onDetectingChange]);
 
-  const statusTone = available
-    ? "bg-status-success"
-    : requestFailed || allFailed || summary?.status === "project_unavailable"
-      ? "bg-destructive"
-      : summary?.status === "unverified" || summary?.status === "execution_blocked"
-        ? "bg-status-warning"
-        : summary?.status === "not_found"
-          ? "bg-muted-foreground/40"
-          : null;
+  const statusIndicator = available
+    ? scopedProject
+      ? { tone: "bg-status-scoped", label: "工作目录已安装" }
+      : { tone: "bg-status-success", label: "本机全局已安装" }
+    : requestFailed || allFailed
+      ? { tone: "bg-destructive", label: statusLabels.failed }
+      : summary?.status === "project_unavailable"
+        ? { tone: "bg-destructive", label: statusLabels.project_unavailable }
+        : summary?.status === "unverified" || summary?.status === "execution_blocked"
+          ? { tone: "bg-status-warning", label: statusLabels[summary.status] }
+          : summary?.status === "not_found"
+            ? { tone: "bg-muted-foreground/40", label: statusLabels.not_found }
+            : null;
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex min-w-0 items-center gap-2" aria-live="polite">
-          {statusTone && (
-            <span
-              className={cn("size-2 shrink-0 rounded-full", statusTone)}
-              aria-hidden
-            />
-          )}
+        <CardTitle className="flex min-w-0 items-center" aria-live="polite">
           <Tooltip>
             <TooltipTrigger
               render={
                 <span
-                  className={cn(
-                    "block min-w-0 truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    !available && summary && "text-muted-foreground",
-                  )}
+                  className="flex min-w-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   tabIndex={0}
                 />
               }
             >
-              {shortVersion ? `${name} ${shortVersion}` : name}
+              {statusIndicator && (
+                <span
+                  className={cn("size-2 shrink-0 rounded-full", statusIndicator.tone)}
+                  aria-hidden
+                />
+              )}
+              <span
+                className={cn(
+                  "min-w-0 truncate",
+                  !available && summary && "text-muted-foreground",
+                )}
+              >
+                {shortVersion ? `${name} ${shortVersion}` : name}
+              </span>
+              {statusIndicator && <span className="sr-only">，{statusIndicator.label}</span>}
             </TooltipTrigger>
             <TooltipContent className="wrap-anywhere">
-              <div className="flex flex-col">
-                <span>{description}</span>
-                {version && <span>{version}</span>}
+              <div className="flex flex-col gap-0.5">
+                {statusIndicator && (
+                  <span className="font-medium">{statusIndicator.label}</span>
+                )}
+                <span className={statusIndicator ? "text-background/80" : undefined}>
+                  {description}
+                </span>
+                {version && <span className="text-background/80">{version}</span>}
               </div>
             </TooltipContent>
           </Tooltip>
