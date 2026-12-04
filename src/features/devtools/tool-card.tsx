@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { DevToolsService, events, type InstallChannel, type InstallTool, type ToolDetection } from "@/mygo";
 
 import { ToolInstallAction } from "./tool-install-action";
+import { WorkspacePythonAction } from "./workspace-python-action";
 import { ToolPathAction } from "./tool-path-action";
 import { statusLabels, ToolResult, ToolResultsDialog } from "./tool-results";
 
@@ -75,7 +76,9 @@ export function ToolCard({
   const refreshLabel = detecting ? `正在检测 ${name}` : `${action} ${name} 检测`;
   const summary =
     results.find(({ status }) => status === "available") ?? results[0];
-  const version = summary?.status === "available" ? summary.version : "";
+  const workspacePython = id === "python" && Boolean(scopedProject);
+  const version = summary?.status === "available" ||
+    (workspacePython && summary?.status === "execution_blocked") ? summary.version : "";
   const shortVersion = version.replace(/\s+\([^()]*\)$/, "");
   const available = summary?.status === "available";
   const bundledNPM = Boolean(scopedProject) && id === "npm";
@@ -95,6 +98,7 @@ export function ToolCard({
   const reloadAfterInstall = useCallback(async () => {
     if (!scopedProject) onCompanionRecheck(id, "");
     await reload(Boolean(scopedProject));
+    if (scopedProject && id === "uv") onCompanionRecheck(id, scopedProject);
   }, [id, onCompanionRecheck, reload, scopedProject]);
 
   const lastRecheckRef = useRef(recheckRevision);
@@ -104,8 +108,9 @@ export function ToolCard({
     if (!isMyGo()) return;
     return events.toolEntriesChanged.on(({ tool, project }) => {
       if (tool === id && project === scopedProject) void reload(true);
+      if (workspacePython && tool === "uv" && project === scopedProject) void reload();
     });
-  }, [id, reload, scopedProject]);
+  }, [id, reload, scopedProject, workspacePython]);
 
   useEffect(() => {
     if (recheckRevision !== lastRecheckRef.current) {
@@ -194,7 +199,15 @@ export function ToolCard({
             {results.length > 1 && (
               <ToolResultsDialog name={name} results={results} />
             )}
-            {channels.length > 0 && !bundledNPM && (
+            {workspacePython ? (
+              <WorkspacePythonAction
+                project={scopedProject}
+                result={summary}
+                ready={!detecting && !requestFailed}
+                reload={reloadAfterInstall}
+                refresh={refreshResults}
+              />
+            ) : channels.length > 0 && !bundledNPM && (
               <ToolInstallAction
                 tool={id}
                 project={scopedProject}
@@ -283,7 +296,8 @@ export function ToolCard({
             result={summary}
             compact
             copyablePath={
-              Boolean(scopedProject) && !detecting && !requestFailed && summary.status === "failed"
+              Boolean(scopedProject) && !detecting && !requestFailed &&
+              (summary.status === "failed" || (workspacePython && summary.status === "available"))
             }
           />
         )}

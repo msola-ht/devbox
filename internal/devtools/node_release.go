@@ -17,7 +17,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"time"
 )
 
 const nodeReleaseBase = "https://nodejs.org/dist/"
@@ -49,7 +48,7 @@ func (i *toolInstallation) downloadNodeArchive(ctx context.Context, client *http
 	i.updateMessage(job, message)
 	if err := downloadVerifiedArchive(ctx, client, archive, nodeReleaseBase+release.version+"/"+release.name,
 		sha256.New(), release.sum, maxNodeArchiveBytes, func(total int64) io.Writer {
-			return &nodeDownloadProgress{total: total, report: func(percent int) {
+			return &archiveDownloadProgress{total: total, report: func(percent int) {
 				i.updateProgress(job, message, &percent)
 			}}
 		}); err != nil {
@@ -58,21 +57,6 @@ func (i *toolInstallation) downloadNodeArchive(ctx context.Context, client *http
 	percent := 100
 	i.updateProgress(job, "正在准备 Node.js 和 npm…", &percent)
 	return nil
-}
-
-type nodeDownloadProgress struct {
-	total, received int64
-	last            time.Time
-	report          func(int)
-}
-
-func (p *nodeDownloadProgress) Write(data []byte) (int, error) {
-	p.received += int64(len(data))
-	if p.total > p.received && time.Since(p.last) >= 200*time.Millisecond {
-		p.report(int(p.received * 100 / p.total))
-		p.last = time.Now()
-	}
-	return len(data), nil
 }
 
 func selectNodeRelease(list string) (nodeRelease, error) {

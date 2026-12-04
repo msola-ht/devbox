@@ -181,6 +181,7 @@ type workspaceBundleChange struct {
 	name, recordName string
 	original         fs.FileInfo
 	verifyOld        func(context.Context, *os.Root, string, fs.FileInfo) error
+	verifyPublished  func(context.Context, *os.Root, string, fs.FileInfo) error
 	record           any
 }
 
@@ -210,17 +211,24 @@ func (i *toolInstallation) commitWorkspaceBundle(ctx context.Context, job *toolI
 func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *workspaceBundleStage, c workspaceBundleChange) (bool, error) {
 	store, staging := stage.store, stage.root
 	var old, published fs.FileInfo
+	recoveryIncomplete := func(err error) (bool, error) {
+		return true, errors.Join(err, fmt.Errorf("恢复未完成，保留目录：%s", staging.Name()))
+	}
 	rollback := func(cause error) (bool, error) {
 		var restoreErr error
 		if published != nil {
-			_, restoreErr = moveBundleDirectory(store, c.name, staging, "new", published)
+			var retained bool
+			_, retained, restoreErr = moveBundleIntoStage(store, c.name, staging, "new", published)
+			if retained {
+				return recoveryIncomplete(errors.Join(cause, restoreErr))
+			}
 		}
 		if old != nil {
 			_, err := moveBundleDirectory(staging, "old", store, c.name, old)
 			restoreErr = errors.Join(restoreErr, err)
 		}
 		if restoreErr != nil {
-			return true, errors.Join(cause, restoreErr, fmt.Errorf("恢复未完成，保留目录：%s", staging.Name()))
+			return recoveryIncomplete(errors.Join(cause, restoreErr))
 		}
 		if published != nil {
 			return true, errors.Join(cause, fmt.Errorf("已恢复原状态；曾发布的目录保留在 %s", filepath.Join(staging.Name(), "new")))
@@ -231,11 +239,14 @@ func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *work
 		return false, cause
 	}
 	if c.original != nil {
-		var err error
-		old, err = moveBundleDirectory(store, c.name, staging, "old", c.original)
+		moved, retained, err := moveBundleIntoStage(store, c.name, staging, "old", c.original)
 		if err != nil {
-			return rollback(err)
+			if retained {
+				return recoveryIncomplete(err)
+			}
+			return false, err
 		}
+		old = moved
 		if err := c.verifyOld(ctx, staging, "old", old); err != nil {
 			return rollback(err)
 		}
@@ -247,12 +258,17 @@ func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *work
 			return rollback(err)
 		}
 	}
-	if err := errors.Join(projectdir.CheckLocationContext(ctx, workspace), projectdir.CheckLocationContext(ctx, store)); err != nil {
+	if err := errors.Join(projectdir.CheckLocationContext(ctx, workspace), projectdir.CheckLocationContext(ctx, store), projectdir.CheckLocationContext(ctx, staging)); err != nil {
 		return rollback(err)
 	}
 	if published != nil {
 		if err := checkScopedBinaryDirectory(store, c.name, published); err != nil {
 			return rollback(err)
+		}
+		if c.verifyPublished != nil {
+			if err := c.verifyPublished(ctx, store, c.name, published); err != nil {
+				return rollback(err)
+			}
 		}
 		if err := configfile.Write(c.recordName, c.record); err != nil {
 			return rollback(err)
@@ -274,6 +290,20 @@ func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *work
 	}
 	// An external process can still hold a handle or cwd inside a published tree.
 	return old != nil, nil
+}
+
+// A successful rename into private staging owns the destination name. If
+// verification failed after the move, restore the actual entry before any
+// other directory can be put at the published name.
+func moveBundleIntoStage(from *os.Root, name string, staging *os.Root, dest string, expected fs.FileInfo) (fs.FileInfo, bool, error) {
+	moved, err := moveBundleDirectory(from, name, staging, dest, expected)
+	if moved == nil || err == nil {
+		return moved, false, err
+	}
+	if restoreErr := projectdir.RenameDirectoryNoReplace(staging, dest, from, name); restoreErr != nil {
+		return nil, true, errors.Join(err, restoreErr)
+	}
+	return nil, false, errors.Join(err, errors.New("已将实际移走的目录放回原位"))
 }
 
 func moveBundleDirectory(from *os.Root, name string, to *os.Root, dest string, expected fs.FileInfo) (fs.FileInfo, error) {
@@ -303,6 +333,21 @@ func withPrivateArchive(root *os.Root, use func(*os.File) error) (err error) {
 	}
 	defer func() { err = errors.Join(err, f.Close(), root.Remove(name)) }()
 	return use(f)
+}
+
+type archiveDownloadProgress struct {
+	total, received int64
+	last            time.Time
+	report          func(int)
+}
+
+func (p *archiveDownloadProgress) Write(data []byte) (int, error) {
+	p.received += int64(len(data))
+	if p.total > p.received && time.Since(p.last) >= 200*time.Millisecond {
+		p.report(int(p.received * 100 / p.total))
+		p.last = time.Now()
+	}
+	return len(data), nil
 }
 
 // downloadVerifiedArchive hashes exactly the bytes written to the held file

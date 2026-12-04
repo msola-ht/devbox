@@ -68,7 +68,7 @@ function ToolGroup({
         {tools.map((tool) => {
           const prerequisite = getPrerequisite(tool.id);
           const toolScopedChannels = scopedChannels.get(tool.id);
-          const useScoped = Boolean(activeProject && toolScopedChannels && toolScopedChannels.length > 0);
+          const useScoped = Boolean(activeProject && (tool.id === "python" || toolScopedChannels?.length));
           const scopedProject = useScoped ? activeProject : "";
           const key = toolScopeKey(tool.id, scopedProject);
           return (
@@ -77,7 +77,7 @@ function ToolGroup({
               {...tool}
               scopedProject={scopedProject}
               inProjectScope={Boolean(activeProject)}
-              channels={useScoped ? toolScopedChannels! : (channels.get(tool.id) ?? emptyChannels)}
+              channels={(useScoped ? toolScopedChannels : channels.get(tool.id)) ?? emptyChannels}
               onCompanionRecheck={onCompanionRecheck}
               prerequisiteMissing={
                 !useScoped && prerequisite !== undefined && !availableTools.has(prerequisite.tool)
@@ -152,7 +152,7 @@ export function DevToolsPage() {
   }, [loadInstallOptions]);
 
   const onCompanionRecheck = useCallback((tool: InstallTool, project: string) => {
-    const companion = getCompanionTool(tool);
+    const companion = project && tool === "uv" ? "python" : getCompanionTool(tool);
     if (!companion) return;
     const key = toolScopeKey(companion, project);
     setRecheckRevisions((current) => {
@@ -350,10 +350,10 @@ export function DevToolsPage() {
           ))}
         </div>
       )}
-      {!waitingForProjectOptions &&
-        otherGroups.map((group) => (
-          <ToolGroup key={group.id} {...group} {...groupProps} />
-        ))}
+      {otherGroups.map((group) => {
+        const tools = waitingForProjectOptions ? group.tools.filter(({ id }) => id === "python") : group.tools;
+        return tools.length > 0 && <ToolGroup key={group.id} {...group} {...groupProps} tools={tools} />;
+      })}
     </div>
   );
 }

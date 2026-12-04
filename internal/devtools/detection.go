@@ -64,6 +64,7 @@ type scopedToolInspection struct {
 	companion      ToolDetection
 	entries        scopedEntrySnapshot
 	replaceDigests []string
+	entryKey       string
 }
 
 type scopedToolDetection struct {
@@ -85,10 +86,10 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
 	defer cancel()
-	shared := scopedCompanion(target.tool) != ""
+	shared := target.tool == toolUV || scopedCompanion(target.tool) != ""
 	return cache.Read(probeCtx, refresh, 0, func(probeCtx context.Context) (scopedToolDetection, error) {
 		previous, _ := cache.Peek()
-		// Companion cards can request a refresh concurrently. A result
+		// Cards can request a shared detection concurrently. A result
 		// published while waiting for the slot already satisfies this request.
 		if shared && previous.checkedAt.After(before.checkedAt) {
 			return previous, nil
@@ -115,6 +116,7 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 			if previous.directory != nil && os.SameFile(directory, previous.directory) &&
 				previous.result.Status == inspection.result.Status && previous.result.Version == inspection.result.Version &&
 				previous.companion.Version == inspection.companion.Version &&
+				previous.entryKey == inspection.entryKey &&
 				previous.entries.same(inspection.entries) && slices.Equal(previous.replaceDigests, inspection.replaceDigests) {
 				inspection.result.ProjectRevision = previous.result.ProjectRevision
 			} else {
@@ -184,12 +186,13 @@ const (
 
 // ToolDetection reports availability and details of a local tool installation.
 type ToolDetection struct {
-	Status          ToolStatus `json:"status"`
-	Path            string     `json:"path"`
-	Version         string     `json:"version"`
-	Source          ToolSource `json:"source"`
-	Message         string     `json:"message"`
-	ProjectRevision int        `json:"projectRevision,omitempty"`
+	Status          ToolStatus              `json:"status"`
+	Path            string                  `json:"path"`
+	Version         string                  `json:"version"`
+	Source          ToolSource              `json:"source"`
+	Message         string                  `json:"message"`
+	ProjectRevision int                     `json:"projectRevision,omitempty"`
+	WorkspacePython *WorkspacePythonOptions `json:"workspacePython,omitempty"`
 
 	resolvedPath string
 }

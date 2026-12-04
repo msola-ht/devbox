@@ -290,21 +290,24 @@ func (i *toolInstallation) endNativeInstall(job *toolInstallJob) {
 }
 
 func (i *toolInstallation) updateMessage(job *toolInstallJob, message string) {
-	i.updateProgress(job, message, nil)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if job.task.Status == installRunning {
+		job.task.Message = message
+	}
 }
 
+// A nil percentage ends measured download progress without ending the task.
 func (i *toolInstallation) updateProgress(job *toolInstallJob, message string, percent *int) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if job.task.Status != installRunning {
 		return
 	}
-	if percent != nil {
-		if previous := job.task.DownloadPercent; previous != nil && *percent < *previous {
-			return
-		}
-		job.task.DownloadPercent = percent
+	if previous := job.task.DownloadPercent; percent != nil && previous != nil && *percent < *previous {
+		return
 	}
+	job.task.DownloadPercent = percent
 	job.task.Message = message
 }
 

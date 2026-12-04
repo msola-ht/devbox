@@ -16,7 +16,7 @@ export interface GPUInfo {
 }
 
 /** InstallChannel identifies the platform installer used by a tool card. */
-export type InstallChannel = "homebrew" | "homebrew_setup" | "winget" | "app_installer" | "chocolatey" | "apt" | "astral" | "npm" | "github_release" | "node_release" | "pnpm_release";
+export type InstallChannel = "homebrew" | "homebrew_setup" | "winget" | "app_installer" | "chocolatey" | "apt" | "astral" | "npm" | "github_release" | "node_release" | "pnpm_release" | "python_uv";
 
 /** InstallTool is the fixed identifier of a tool Devbox can install. */
 export type InstallTool = "homebrew" | "winget" | "chocolatey" | "uv" | "ripgrep" | "jq" | "git" | "gh" | "python" | "node" | "npm" | "pnpm" | "zsh" | "powershell";
@@ -101,6 +101,7 @@ export interface ToolDetection {
   source: ToolSource;
   message: string;
   projectRevision?: number;
+  workspacePython?: WorkspacePythonOptions;
 }
 
 /**
@@ -141,6 +142,19 @@ export type ToolSource = "" | "unknown" | "system" | "apple_developer_tools" | "
 
 /** ToolStatus describes the outcome of detecting a tool. */
 export type ToolStatus = "available" | "not_found" | "failed" | "unsupported" | "project_unavailable" | "unverified" | "execution_blocked";
+
+/** WorkspacePythonCandidate identifies one build offered by a workspace channel. */
+export interface WorkspacePythonCandidate {
+  id: string;
+  series: string;
+  version: string;
+}
+
+/** WorkspacePythonOptions describes creation and switching independently of ownership. */
+export interface WorkspacePythonOptions {
+  candidates: WorkspacePythonCandidate[];
+  message: string;
+}
 
 // ---- Services ----
 
@@ -228,6 +242,8 @@ export const DevToolsService = {
    * in either global scope (project == "") or a scoped directory.
    */
   startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction, number], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction, projectRevision: number) => [tool, channel, project, action, projectRevision]),
+  /** StartWorkspacePythonAction creates, switches, or removes only a standard workspace environment. */
+  startWorkspacePythonAction: bind<[string, ToolInstallAction, string, number], ToolInstallTask>("DevToolsService.StartWorkspacePythonAction", (project: string, action: ToolInstallAction, candidateID: string, projectRevision: number) => [project, action, candidateID, projectRevision]),
 } as const;
 
 /** Service exposes workspace directory operations to MyGo. */
