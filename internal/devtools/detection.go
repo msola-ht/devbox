@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,26 +32,52 @@ type Service struct {
 	pnpm           readcache.Cache[[]ToolDetection]
 	pwsh           readcache.Cache[[]ToolDetection]
 	python         readcache.Cache[[]ToolDetection]
-	rg             readcache.Cache[[]ToolDetection]
-	uv             *readcache.Cache[[]ToolDetection]
 	winget         readcache.Cache[[]ToolDetection]
 	installation   toolInstallation
 	zsh            readcache.Cache[[]ToolDetection]
 	detectionMu    sync.Mutex
+	globalBinary   map[InstallTool]*readcache.Cache[[]ToolDetection]
 	scopedCache    map[installTarget]*readcache.Cache[scopedToolDetection]
 	scopedRevision atomic.Int64
 
-	onUVEntriesChanged func(project string)
+	onToolEntriesChanged func(ToolEntriesChange)
+}
+
+func (s *Service) globalBinaryCacheFor(tool InstallTool) *readcache.Cache[[]ToolDetection] {
+	s.detectionMu.Lock()
+	defer s.detectionMu.Unlock()
+	if s.globalBinary == nil {
+		s.globalBinary = make(map[InstallTool]*readcache.Cache[[]ToolDetection])
+	}
+	cache := s.globalBinary[tool]
+	if cache == nil {
+		cache = &readcache.Cache[[]ToolDetection]{}
+		s.globalBinary[tool] = cache
+	}
+	return cache
+}
+
+func (s *Service) invalidateGlobalBinaryTool(tool InstallTool) {
+	s.detectionMu.Lock()
+	delete(s.globalBinary, tool)
+	s.detectionMu.Unlock()
+	s.onToolEntriesChanged(ToolEntriesChange{Tool: tool})
+}
+
+type scopedToolInspection struct {
+	result         ToolDetection
+	entries        scopedEntrySnapshot
+	replaceDigests []string
 }
 
 type scopedToolDetection struct {
-	result    ToolDetection
+	scopedToolInspection
 	directory fs.FileInfo
 }
 
 const scopedDetectionTimeout = 5 * time.Second
 
-func (s *Service) detectInDirectory(ctx context.Context, target installTarget, refresh bool, inspect func(context.Context, *os.Root) ToolDetection) ([]ToolDetection, error) {
+func (s *Service) detectInDirectory(ctx context.Context, target installTarget, refresh bool, inspect func(context.Context, *os.Root) scopedToolInspection) ([]ToolDetection, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -61,7 +88,7 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 	probeCtx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
 	defer cancel()
 	observed, err := cache.Read(probeCtx, refresh, 0, func(probeCtx context.Context) (scopedToolDetection, error) {
-		result := ToolDetection{Status: statusProjectUnavailable}
+		var inspection scopedToolInspection
 		root, err := projectdir.OpenContext(probeCtx, target.project)
 		var directory fs.FileInfo
 		if err == nil {
@@ -69,25 +96,27 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 			directory, err = root.Stat(".")
 		}
 		if err == nil {
-			result = inspect(probeCtx, root)
+			inspection = inspect(probeCtx, root)
 		} else {
-			result.Message = err.Error()
+			inspection.result = ToolDetection{Status: statusProjectUnavailable, Message: err.Error()}
 		}
 		if err := probeCtx.Err(); err != nil {
 			return scopedToolDetection{}, err
 		}
-		if result.Status == statusProjectUnavailable {
+		if inspection.result.Status == statusProjectUnavailable {
 			directory = nil
 		}
 		if directory != nil {
 			previous, _ := cache.Peek()
-			if previous.directory != nil && os.SameFile(directory, previous.directory) {
-				result.ProjectRevision = previous.result.ProjectRevision
+			if previous.directory != nil && os.SameFile(directory, previous.directory) &&
+				previous.result.Status == inspection.result.Status && previous.result.Version == inspection.result.Version &&
+				previous.entries.same(inspection.entries) && slices.Equal(previous.replaceDigests, inspection.replaceDigests) {
+				inspection.result.ProjectRevision = previous.result.ProjectRevision
 			} else {
-				result.ProjectRevision = int(s.scopedRevision.Add(1))
+				inspection.result.ProjectRevision = int(s.scopedRevision.Add(1))
 			}
 		}
-		return scopedToolDetection{result: result, directory: directory}, nil
+		return scopedToolDetection{scopedToolInspection: inspection, directory: directory}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -109,18 +138,18 @@ func (s *Service) scopedCacheFor(target installTarget) *readcache.Cache[scopedTo
 	return cache
 }
 
-func (s *Service) scopedDirectory(target installTarget, revision int) fs.FileInfo {
+func (s *Service) scopedDetectionForRevision(target installTarget, revision int) scopedToolDetection {
 	s.detectionMu.Lock()
 	defer s.detectionMu.Unlock()
 	cache := s.scopedCache[target]
 	if cache == nil || revision == 0 {
-		return nil
+		return scopedToolDetection{}
 	}
 	observed, _ := cache.Peek()
 	if observed.result.ProjectRevision != revision {
-		return nil
+		return scopedToolDetection{}
 	}
-	return observed.directory
+	return observed
 }
 
 func (s *Service) invalidateScopedDetection(target installTarget) {

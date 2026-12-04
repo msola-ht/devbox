@@ -11,7 +11,7 @@
 - [utilities.go](utilities.go) 提供 jq、ripgrep 和 GitHub CLI 检测。
 - [powershell.go](powershell.go) 在 Windows 上检测 PowerShell 和系统自带的 Windows PowerShell。
 - [zsh.go](zsh.go) 在 macOS 和 Linux 上检测 Zsh。
-- [uv.go](uv.go) 提供本机与工作区（`<目录>/.local/bin`）的 uv 检测。
+- [uv.go](uv.go) 提供本机 uv 检测。
 - [tool_install.go](tool_install.go) 管理安装任务的生命周期、渠道占用、输出、取消与应用退出清理。
 - [install_catalog.go](install_catalog.go) 定义多渠道与工作区安装配方、缓存平台探测并提供全局与按作用域的检测/安装接口。
 - [installer_engine.go](installer_engine.go) 定义支持作用域与多动作（安装/更新/卸载）的安装渠道引擎接口与渠道映射。
@@ -21,9 +21,9 @@
 - [winget_maintenance.go](winget_maintenance.go) 使用微软模块安装、修复和更新当前用户的 WinGet。
 - [chocolatey_install.go](chocolatey_install.go) 通过原生授权运行 Chocolatey 官方安装程序。
 - [user_uv_install.go](user_uv_install.go) 实现 Astral uv 渠道引擎及 Linux 用户目录安装。
-- [scoped_uv_install.go](scoped_uv_install.go) 在工作区目录根内暂存和发布官方 uv，处理明确替换、更新和卸载。
-- [scoped_uv_record.go](scoped_uv_record.go) 检查目录入口，根据应用侧安装记录校验 uv 和 uvx，并保留发行包名供更新判断。
-- [uv_release.go](uv_release.go) 查询、下载、核验并解包 macOS、Linux（完全静态 musl `.tar.gz`）和 Windows（`.zip`）的 uv 发行包。
+- [scoped_binary_install.go](scoped_binary_install.go) 管理工作区二进制文件的安装、替换、更新、卸载和失败恢复。
+- [scoped_binary_record.go](scoped_binary_record.go) 定义 uv 和 ripgrep 的工作区文件，检查目录和安装记录，并核验文件摘要。
+- [binary_release.go](binary_release.go) 查询、下载、核验并按文件清单解出 uv 和 ripgrep 的官方发行包。
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。
 - [apple_tools.go](apple_tools.go) 为 Git 和 Python 定位 Apple 开发工具目录中的实际命令。

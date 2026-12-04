@@ -65,6 +65,10 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
     kind: "managed",
     label: "通过 npm 安装到用户目录",
   },
+  github_release: {
+    kind: "managed",
+    label: "从官方发行包安装",
+  },
 };
 
 interface ToolPolicyDescriptor {
@@ -76,6 +80,7 @@ interface ToolPolicyDescriptor {
   supportsMaintenance?: boolean;
   showHelpOnFailure?: boolean;
   explicitAriaLabel?: boolean;
+  scopedReplaceDescription?: string;
   targetName?: (name: string, channel: InstallChannel) => string;
   isAvailable?: (results: ToolDetection[]) => boolean;
   canInstallWhenAvailable?: boolean;
@@ -83,6 +88,14 @@ interface ToolPolicyDescriptor {
 }
 
 const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
+  uv: {
+    scopedReplaceDescription:
+      "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 uv 和 uvx。",
+  },
+  ripgrep: {
+    scopedReplaceDescription:
+      "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 rg。",
+  },
   node: {
     companion: "npm",
     targetName: () => "Node.js 和 npm",
@@ -153,6 +166,7 @@ function isToolAvailableForInstall(tool: InstallTool, results: ToolDetection[]):
 interface ToolInstallPolicy {
   target: string;
   installLabel: string;
+  replaceDescription?: string;
   startingInstallMessage: string;
   startingUpdateMessage: string;
   startingUninstallMessage: string;
@@ -197,6 +211,10 @@ export function deriveInstallPolicy(params: {
     return {
       target: name,
       installLabel: hasUnverifiedInstallation ? "用官方版本替换" : "安装到当前目录",
+      replaceDescription: hasUnverifiedInstallation
+        ? (descriptor?.scopedReplaceDescription ??
+          `已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 ${name}。`)
+        : undefined,
       startingInstallMessage: hasUnverifiedInstallation
         ? `正在准备替换 ${name}…`
         : `正在启动 ${name} 目录安装…`,

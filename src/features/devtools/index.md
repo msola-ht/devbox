@@ -8,7 +8,7 @@
 - [tool-card.tsx](tool-card.tsx) 组合工具状态摘要、单项刷新、内联重试提示、详情入口，并在工作区模式下切换对应作用域检测与操作。
 - [tool-results.tsx](tool-results.tsx) 渲染检测状态、安装来源、可复制路径提示和安装详情弹窗。
 - [tool-install-action.tsx](tool-install-action.tsx) 在卡片右上角提供外链引导或管理弹窗触发按钮，在弹窗内集中展示多渠道安装、更新、卸载、状态、取消、进度与日志。
-- [tool-install-output.tsx](tool-install-output.tsx) 展示可折叠、失败自动展开、自动滚底与可复制的任务输出面板。
+- [tool-install-output.tsx](tool-install-output.tsx) 直接展示自动滚底、限高滚动与可复制的任务输出面板。
 - [tool-path-action.tsx](tool-path-action.tsx) 针对非默认 `PATH` 目录展示状态提示、一键写入/移除 Shell 配置与复制命令（仅全局模式）。
 - [use-shell-path.ts](use-shell-path.ts) 管理非默认 `PATH` 目录检测、Shell 配置文件读写与跨卡片目录状态同步。
 - [use-tool-install.ts](use-tool-install.ts) 按工具与作用域提供显式安装、更新、卸载和取消提交，切页后恢复任务读取，并在任务转为终态时通知并刷新检测结果。

@@ -180,7 +180,7 @@ export function useToolInstall(
   );
 
   const startInstall = useCallback(
-    (channel?: InstallChannel, replace = false) =>
+    (channel?: InstallChannel, replace = false, revisionOverride?: number) =>
       runSubmission(
         "install",
         () =>
@@ -189,7 +189,7 @@ export function useToolInstall(
             (channel ?? "") as InstallChannel,
             project,
             replace ? "replace" : "install",
-            projectRevision,
+            revisionOverride ?? projectRevision,
           ),
         `无法启动 ${name} ${replace ? "替换" : "安装"}`,
       ),

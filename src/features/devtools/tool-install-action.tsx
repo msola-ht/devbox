@@ -6,7 +6,7 @@ import {
   InfoIcon,
   Settings2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { TruncatedPath } from "@/components/truncated-path";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -122,6 +122,13 @@ function ManagedToolInstallDialog({
   managedChannels: readonly InstallChannel[];
   guideChannels: readonly InstallChannel[];
 }) {
+  const scopeKey = `${tool}\0${project}`;
+  const unverifiedSummary = project
+    ? results.find(({ status }) => status === "unverified")
+    : undefined;
+  const currentProjectRevision =
+    unverifiedSummary?.projectRevision ?? results[0]?.projectRevision ?? 0;
+  const replacesExisting = Boolean(unverifiedSummary);
   const {
     task,
     active,
@@ -133,15 +140,45 @@ function ManagedToolInstallDialog({
     startUpdate,
     startUninstall,
     cancel,
-  } = useToolInstall(tool, name, reload, project, results[0]?.projectRevision ?? 0);
+  } = useToolInstall(tool, name, reload, project, currentProjectRevision);
   const [open, setOpen] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
   const [confirmingUninstall, setConfirmingUninstall] = useState(false);
+  const [pinnedReplace, setPinnedReplace] = useState<{
+    scopeKey: string;
+    revision: number;
+  } | null>(null);
+  const pinnedReplaceRevision =
+    pinnedReplace?.scopeKey === scopeKey ? pinnedReplace.revision : null;
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
-    if (!nextOpen) setConfirmingUninstall(false);
+    if (!nextOpen) {
+      setConfirmingUninstall(false);
+      setPinnedReplace(null);
+    } else if (replacesExisting && currentProjectRevision > 0) {
+      setPinnedReplace({ scopeKey, revision: currentProjectRevision });
+    }
   }
+
+  useEffect(() => {
+    setConfirmingUninstall(false);
+    setPinnedReplace((current) => (current?.scopeKey === scopeKey ? current : null));
+  }, [scopeKey]);
+
+  useEffect(() => {
+    if (!open) {
+      setPinnedReplace(null);
+      return;
+    }
+    if (
+      replacesExisting &&
+      pinnedReplaceRevision === null &&
+      currentProjectRevision > 0
+    ) {
+      setPinnedReplace({ scopeKey, revision: currentProjectRevision });
+    }
+  }, [open, replacesExisting, pinnedReplaceRevision, currentProjectRevision, scopeKey]);
 
   const taskChannel =
     task?.channel && managedChannels.includes(task.channel) ? task.channel : undefined;
@@ -172,7 +209,14 @@ function ManagedToolInstallDialog({
     ? results.find(({ status }) => status === "failed" || status === "project_unavailable")
     : undefined;
   const canRetryDetection = Boolean(project && (requestFailed || scopedDetectionIssue));
-  const replacesExisting = Boolean(project) && results.some(({ status }) => status === "unverified");
+  const replaceRevisionChanged =
+    open &&
+    replacesExisting &&
+    pinnedReplaceRevision !== null &&
+    currentProjectRevision > 0 &&
+    currentProjectRevision !== pinnedReplaceRevision;
+  const replaceConfirmationPending =
+    replacesExisting && (pinnedReplaceRevision === null || replaceRevisionChanged);
   const isNewInstall = policy.canInstall && !replacesExisting;
   const showInstallTrigger = isNewInstall && !policy.canUpdate && !policy.canUninstall;
 
@@ -220,8 +264,9 @@ function ManagedToolInstallDialog({
             : "操作已结束";
   const startDisabled =
     busy || !ready || rechecking || task === undefined || readFailed ||
-    Boolean(project && (requestFailed || !results[0]?.projectRevision));
-  const actionDisabled = !canCancel && (!canTriggerPrimary || startDisabled);
+    Boolean(project && (requestFailed || !currentProjectRevision));
+  const actionDisabled =
+    !canCancel && (!canTriggerPrimary || startDisabled || replaceConfirmationPending);
 
   const showUpdateButton =
     Boolean(policy.updateLabel) &&
@@ -267,6 +312,28 @@ function ManagedToolInstallDialog({
     task?.status === "canceling" ||
     (busy && !canCancel);
 
+  const showPrerequisiteAlert = Boolean(policy.prerequisiteHint && !busy && !task && !readFailed);
+  const showConfirmUninstallAlert = confirmingUninstall && showUninstallButton && !busy;
+  const showHelpLink = Boolean(
+    policy.help &&
+      (missingInstaller ||
+        (failed && policy.showHelpOnFailure) ||
+        (!policy.canStart && policy.showHelpWithoutAction)),
+  );
+  const hasBodyContent = Boolean(
+    project ||
+      downloadPercent != null ||
+      message ||
+      showPrerequisiteAlert ||
+      failed ||
+      (replaceRevisionChanged && !busy) ||
+      (canRetryDetection && !busy) ||
+      readFailed ||
+      showConfirmUninstallAlert ||
+      task?.output ||
+      showHelpLink,
+  );
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <Tooltip>
@@ -301,9 +368,13 @@ function ManagedToolInstallDialog({
       <DialogContent
         className={cn(
           "max-h-[calc(100dvh-2rem)] grid-cols-1 sm:max-w-lg",
-          showFooter
-            ? "grid-rows-[auto_minmax(0,1fr)_auto]"
-            : "grid-rows-[auto_minmax(0,1fr)]",
+          hasBodyContent
+            ? showFooter
+              ? "grid-rows-[auto_minmax(0,1fr)_auto]"
+              : "grid-rows-[auto_minmax(0,1fr)]"
+            : showFooter
+              ? "grid-rows-[auto_auto]"
+              : "grid-rows-[auto]",
         )}
       >
         <DialogHeader className="pr-8">
@@ -311,7 +382,7 @@ function ManagedToolInstallDialog({
           <DialogDescription>
             {project
               ? replacesExisting
-                ? "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 uv 和 uvx。"
+                ? policy.replaceDescription
                 : availableSummary
                   ? `当前目录已安装 ${availableSummary.version}`
                   : "在当前工作区中安装与管理"
@@ -321,11 +392,25 @@ function ManagedToolInstallDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
+        {hasBodyContent && (
+          <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
           {project && (
             <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               <span className="shrink-0">目标目录</span>
               <TruncatedPath path={project} copyable />
+            </div>
+          )}
+          {unverifiedSummary && (unverifiedSummary.path || unverifiedSummary.message) && (
+            <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              {unverifiedSummary.path && (
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0">当前入口</span>
+                  <TruncatedPath path={unverifiedSummary.path} copyable />
+                </div>
+              )}
+              {unverifiedSummary.message && (
+                <p className="wrap-anywhere">{unverifiedSummary.message}</p>
+              )}
             </div>
           )}
           {downloadPercent != null && (
@@ -347,7 +432,7 @@ function ManagedToolInstallDialog({
               <span>{message}</span>
             </div>
           )}
-          {policy.prerequisiteHint && !busy && !task && !readFailed && (
+          {showPrerequisiteAlert && (
             <Alert>
               <InfoIcon aria-hidden />
               <AlertDescription>{policy.prerequisiteHint}</AlertDescription>
@@ -357,6 +442,28 @@ function ManagedToolInstallDialog({
             <Alert variant="destructive">
               <AlertCircleIcon aria-hidden />
               <AlertDescription className="select-text wrap-anywhere">{taskMessage}</AlertDescription>
+            </Alert>
+          )}
+          {replaceRevisionChanged && !busy && (
+            <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
+              <AlertCircleIcon aria-hidden />
+              <AlertDescription className="wrap-anywhere">
+                目标目录的检测快照已更新，请核对当前入口并重新确认后再继续替换。
+              </AlertDescription>
+              <AlertAction>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!ready || rechecking || requestFailed}
+                  focusableWhenDisabled
+                  onClick={() =>
+                    setPinnedReplace({ scopeKey, revision: currentProjectRevision })
+                  }
+                >
+                  重新确认
+                </Button>
+              </AlertAction>
             </Alert>
           )}
           {canRetryDetection && !busy && (
@@ -403,7 +510,7 @@ function ManagedToolInstallDialog({
               </AlertAction>
             </Alert>
           )}
-          {confirmingUninstall && showUninstallButton && !busy && (
+          {showConfirmUninstallAlert && (
             <Alert variant="destructive">
               <AlertCircleIcon aria-hidden />
               <AlertDescription>
@@ -417,28 +524,25 @@ function ManagedToolInstallDialog({
             <ToolInstallOutput
               output={task.output}
               active={active}
-              autoExpandOnFailure={failed}
               taskId={task.id}
             />
           )}
-          {policy.help &&
-            (missingInstaller ||
-              (failed && policy.showHelpOnFailure) ||
-              (!policy.canStart && policy.showHelpWithoutAction)) && (
-              <div>
-                <Button
-                  size="sm"
-                  variant="link"
-                  className="h-auto p-0"
-                  nativeButton={false}
-                  render={<a href={policy.help.href} target="_blank" rel="noreferrer" />}
-                >
-                  {policy.help.label}
-                  <ExternalLinkIcon data-icon="inline-end" aria-hidden />
-                </Button>
-              </div>
-            )}
-        </div>
+          {showHelpLink && policy.help && (
+            <div>
+              <Button
+                size="sm"
+                variant="link"
+                className="h-auto p-0"
+                nativeButton={false}
+                render={<a href={policy.help.href} target="_blank" rel="noreferrer" />}
+              >
+                {policy.help.label}
+                <ExternalLinkIcon data-icon="inline-end" aria-hidden />
+              </Button>
+            </div>
+          )}
+          </div>
+        )}
 
         {showFooter && (
           <DialogFooter>
@@ -504,7 +608,16 @@ function ManagedToolInstallDialog({
                   focusableWhenDisabled
                   onClick={() => {
                     setConfirmingUninstall(false);
-                    void (canCancel && task ? cancel(task.id) : startInstall(channel, replacesExisting));
+                    if (canCancel && task) {
+                      void cancel(task.id);
+                      return;
+                    }
+                    if (replacesExisting) {
+                      if (pinnedReplaceRevision === null || replaceRevisionChanged) return;
+                      void startInstall(channel, true, pinnedReplaceRevision);
+                      return;
+                    }
+                    void startInstall(channel, false);
                   }}
                 >
                   {primaryBusy && <Spinner data-icon="inline-start" aria-hidden />}

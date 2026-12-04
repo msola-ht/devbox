@@ -204,13 +204,13 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 
 | `status` | 含义 |
 | --- | --- |
-| `available` | 命令成功并返回可识别的版本，包含 `path` 和 `version` |
+| `available` | 全局探测执行命令并识别版本；工作区检测通过安装记录和入口内容校验。均包含 `path` 和 `version` |
 | `not_found` | 在查找范围内未找到入口，或从已知的 Python 启动别名未找到已安装解释器，包含 `message` |
 | `failed` | 入口无法使用、命令执行失败或超时、版本格式未识别，或探测因整项期限尚未开始，包含 `message` 及已知的 `path` |
 | `unsupported` | 当前平台不适用该项检测，包含 `message` |
 | `project_unavailable` | 当前选中的工作区目录不可用或路径已变化，包含 `message` |
-| `unverified` | 工作区有 uv 或 uvx 文件，安装记录或文件校验未通过，包含已知入口和提示 |
-| `execution_blocked` | 已通过安装校验的 uv 位于禁止执行的文件系统，保留版本、路径和卸载入口 |
+| `unverified` | 工作区有 uv、uvx 或 rg 入口，已取得入口内容快照，但未通过安装记录校验；包含已知入口和提示 |
+| `execution_blocked` | 已通过安装校验的工作区工具位于禁止执行的文件系统，保留版本、路径和卸载入口 |
 
 未找到入口或平台不适用时，数组包含一条对应状态。检测结果保存在 Go 进程内。刷新期间显示上次结果，收到新结果后更新对应卡片。请求失败时保留上次结果并提示重试。一次请求失败只影响对应卡片。
 
@@ -223,7 +223,7 @@ Go 根据已知位置及解析符号链接后的实际路径识别来源。[通�
 | `DevToolsService.getToolInstallOptions()` | 返回各工具在当前平台全局模式下的有序安装渠道列表 |
 | `DevToolsService.getScopedToolInstallOptions()` | 返回当前平台支持在工作区内安装的工具与渠道列表 |
 | `DevToolsService.detectScopedTool(tool, project, refresh)` | 按 `(tool, project)` 作用域检测工具并复用会话缓存；`project` 为空或未实现目录隔离时回退全局检测 |
-| `DevToolsService.startScopedToolAction(tool, channel, project, action, projectRevision)` | 启动全局安装与 WinGet 更新（目录版本传 `0`），或按检测返回的目录版本启动工作区的 `install`、`replace`、`update`、`uninstall` 任务 |
+| `DevToolsService.startScopedToolAction(tool, channel, project, action, projectRevision)` | 启动全局安装与 WinGet 更新（版本传 `0`），或按工作区检测返回的快照版本启动 `install`、`replace`、`update`、`uninstall` 任务 |
 | `DevToolsService.getScopedToolInstall(tool, project)` | 读取指定工具在该作用域下最近任务的标识、状态、是否可取消、下载进度、提示和最近 16 KiB 合并输出 |
 | `DevToolsService.cancelScopedToolInstall(tool, project, id)` | 请求取消该作用域下标识匹配且尚可取消的任务 |
 
@@ -269,19 +269,20 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 - `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
 
-演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在工作区模式下于顶部摘要行单行展示就绪数、目录路径及复制/打开快捷操作，并由后端 `DevToolsService.getScopedToolInstallOptions()` 动态决定哪些工具启用目录隔离安装（未支持目录隔离的工具自动回退全局检测与渠道）。后续接入具体工具（如 `Node`、`Python`、`ripgrep`、`jq`、`Codex` 等）的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
+演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在工作区模式下于顶部摘要行单行展示就绪数、目录路径及复制/打开快捷操作，并由后端 `DevToolsService.getScopedToolInstallOptions()` 动态决定哪些工具启用目录隔离安装（未支持目录隔离的工具自动回退全局检测与渠道）。后续接入其他工具的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
 
-### 工作区工具隔离（当前接入：`uv`）
+### 工作区工具隔离
 
-`DevToolsService` 通过上述统一的按作用域检测与多动作任务接口，支持后续所有目录隔离工具复用。当前 `uv` 已接入 macOS、Linux 与 Windows 三端的工作区隔离：
-- **落盘位置**：`<工作区>/.local/bin/`（Unix 为 `uv`、`uvx`，Windows 为 `uv.exe`、`uvx.exe`）。检测返回会话内目录身份版本。提交使用卡片上次检测的版本在内存中取得目标身份，登记后由任务打开目录并核对身份。任务通过受限目录根执行目标检查、暂存、发布和清理。目录路径发生变化或工具路径包含符号链接时，返回具体错误。
-- **下载与校验**：[uv_release.go](internal/devtools/uv_release.go) 通过 [github_release.go](internal/devtools/github_release.go) 对 `https://github.com/astral-sh/uv/releases/latest` 发起 `HEAD` 请求解析 302 跳转获取最新版本号（不消耗 `api.github.com` 匿名限流配额，查询期限 15 秒），下载对应 `.sha256` 校验文件后，由 Grab 在五分钟内下载对应平台架构的 `.tar.gz` 或 `.zip` 发行包并强制核验 SHA-256，每 200 毫秒采样下载百分比。
-- **Linux 兼容与更新**：amd64、arm64 的 Astral 下载统一选择官方完全静态链接的 musl 发行包，不依赖宿主 glibc。新工作区安装记录包含 `asset` 发行包名；旧记录继续支持原有校验、更新和卸载。显式更新 Linux 旧安装时，即使版本相同，也重新发布当前静态发行包并保存包名；版本与包名均匹配时跳过下载。macOS 和 Windows 的旧记录保留同版本跳过下载的行为。[uv 平台支持](https://docs.astral.sh/uv/reference/policies/platforms/)
-- **提交与恢复**：[scoped_uv_install.go](internal/devtools/scoped_uv_install.go) 在应用私有临时目录解包，再复制到工具目录内的暂存位置。提交前复核目录和入口身份，随后以禁止覆盖重命名备份旧入口、发布新文件，并写入安装记录。卸载使用相同的备份和恢复流程，在确认入口移除后删除记录。从工具目录移入私有暂存目录后若身份核对失败，先尝试将实际移走的入口放回原位，再回退其他已移动的入口。原位已被占用或恢复失败时保留暂存文件，在任务详情及日志中报告位置。清理只处理身份匹配的暂存文件，再移除空目录。提交成功后复检原来打开的目录，确认版本或卸载结果。
+`DevToolsService` 使用统一的按作用域检测与多动作任务接口。后端在 macOS、Linux 和 Windows 的 amd64 与 arm64 上提供 uv（`astral`）和 ripgrep（`github_release`）的工作区安装、替换、更新和卸载。安装目录按平台返回工作区渠道。工作区工具定义入口文件，渠道负责获取、校验和解包，工作区事务接收已准备的文件并共用提交与恢复流程。卸载直接由工作区事务处理。
+
+- **落盘位置**：`<工作区>/.local/bin/`。uv 写入 `uv` 和 `uvx`，ripgrep 写入 `rg`，Windows 使用对应的 `.exe`。检测返回会话内 `projectRevision`，工作区身份、入口身份或检测状态发生变化时更新版本；`unverified` 快照也绑定各现有入口的内容摘要，内容变化时即使文件元数据相同也更新版本。提交用该版本取得检测快照；替换要求快照为 `unverified`，并在下载前核对目录、入口身份和内容。前端在替换弹窗打开期间保留原快照版本；检测失败时暂停操作，检测恢复后若版本变化，要求用户重新确认再提交。任务通过受限目录根执行检查、暂存、发布和清理。目录发生变化或工具路径包含符号链接时，返回具体错误。同一工具目录的文件操作共用一个安装槽位。
+- **下载与校验**：[binary_release.go](internal/devtools/binary_release.go) 复用 [github_release.go](internal/devtools/github_release.go)，通过官方仓库的最新发行版跳转取得版本。使用应用代理查询并下载平台对应的 `.tar.gz` 或 `.zip`，强制核验官方 SHA-256，解包时只提取所需的普通文件。ripgrep 的 Unix 校验文件为 shasum 格式，Windows 为 certutil 格式，归档入口按发行包目录精确匹配。[ripgrep 发布流程](https://github.com/BurntSushi/ripgrep/blob/16.0.0/.github/workflows/release.yml#L200-L277)
+- **Linux 兼容与更新**：两个工具的 Linux 发行包选择 musl 构建。已核验安装的版本与发行包名均匹配时跳过下载。uv 的旧记录保持兼容，Linux 缺少发行包名的旧安装在显式更新时重新发布，macOS 和 Windows 保留同版本跳过行为。[uv 平台支持](https://docs.astral.sh/uv/reference/policies/platforms/)
+- **提交与恢复**：[scoped_binary_install.go](internal/devtools/scoped_binary_install.go) 在应用私有临时目录解包，再复制到工具目录内的暂存位置。提交前复核目录和入口身份，随后以禁止覆盖重命名备份旧入口、发布新文件。替换在写安装记录前对实际移走的入口再次核对内容，读取失败或内容不同时回退。卸载使用相同的备份和恢复流程，在确认入口移除后删除记录。从工具目录移入私有暂存目录后若身份核对失败，先尝试将实际移走的入口放回原位，再回退其他已移动的入口。原位已被占用或恢复失败时保留暂存文件，在任务详情及日志中报告位置。清理只处理身份匹配的暂存文件，再移除空目录。提交成功后复检原来打开的目录，确认版本或卸载结果。
 - **任务取消与退出**：打开目录、入口探测、摘要读取、解包和暂存复制在系统调用或分块读写之间检查取消。已进入的同步文件系统调用需要先返回。提交边界与取消请求和退出决策由同一把任务锁协调。应用退出时只等待已开始的文件和记录提交或恢复。阻塞在准备、临时文件清理或只读复检中的任务可以随应用结束，临时文件可能留下。提交后的任务按已发生的写入和复检结果反馈。
-- **自动检测与旧版本**：[scoped_uv_record.go](internal/devtools/scoped_uv_record.go) 对照应用侧记录读取普通文件的摘要，读取结束后复核两个入口的身份。卡片检测与任务共用这一校验。macOS 和 Linux 查询打开的文件所在卷是否禁止执行。旧版、自装或内容已变化的入口显示「已有入口，来源待确认」，由用户在管理弹窗选择「用官方版本替换」。更新和卸载只面向文件校验通过的安装，运行受限的安装可卸载。
+- **自动检测**：[scoped_binary_record.go](internal/devtools/scoped_binary_record.go) 按工作区规范路径将记录分别存入应用配置目录的 `scoped-uv/` 和 `scoped-ripgrep/`，按各工具的文件顺序保存摘要。卡片检测与任务共用文件摘要和身份校验，检测时不执行工作区入口。macOS 和 Linux 额外检查文件所在卷是否禁止执行。缺少记录、自装或内容已变化的入口需要用户明确选择替换。更新和卸载只面向文件校验通过的安装，运行受限的安装可以卸载。
 - **检测与任务联动**：每项工作区任务结束时使该工具和目录的检测缓存失效。任务内复检用于判定任务结果，卡片重新读取终态时的磁盘状态。检测结果和目录身份作为同一份快照发布，取消检测请求时保留最近有效的快照。普通读取可直接取得已有快照，目录检测的五秒预算包含等待同项读槽的时间。页面按工具和目录挂载卡片，切换时取消原卡片读取，后台任务继续运行。发现终态时取消旧检测请求并读取当前结果，返回页面后可从管理弹窗查看该目录的最近任务和日志。刷新期间保留该卡片上次有效结果，等待当前检测后按实际状态提供安装、替换、更新、卸载或重新检测入口。目录模式的工具卡片省略全局 Shell `PATH` 写入入口。
-- **跨作用域检测**：全局 uv 可以通过搜索路径命中工作区中的入口。工作区 uv 的提交或回退结束后，使全局 uv 检测缓存失效。全局 Astral uv 安装使用解析后的工具目录协调占用、暂存、发布和回退。若写入该目录也能影响工作区检测，则使对应规范目录的缓存失效。应用通过类型化事件 `uvEntriesChanged` 通知正在显示对应作用域的 uv 卡片重读，参数为空表示全局，否则为对应的规范目录路径。任务与日志仍由提交任务时的作用域管理。
+- **跨作用域检测**：全局搜索路径可能包含工作区入口。工作区 uv 或 ripgrep 的提交或回退结束后，Go 使对应工具的全局检测缓存失效。全局 Astral uv 写入同时对应工作区路径时，Go 也使该工作区的 uv 检测缓存失效。前端按工具和作用域订阅 `toolEntriesChanged`，`project` 为空表示全局。旧 `uvEntriesChanged` 保留兼容。工作区任务所属卡片通过任务终态刷新。
 
 ## 代理设置
 

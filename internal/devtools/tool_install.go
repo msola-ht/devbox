@@ -78,10 +78,17 @@ type toolInstallJob struct {
 
 type installWork func(context.Context, *toolInstallJob) (ToolInstallStatus, string)
 
+// ToolEntriesChange identifies the tool and scope whose cached entries changed.
+// An empty project identifies the global scope.
+type ToolEntriesChange struct {
+	Tool    InstallTool `json:"tool"`
+	Project string      `json:"project"`
+}
+
 // NewService creates the tool service and returns its synchronous shutdown hook.
-func NewService(proxy ProxyRuntime, onUVEntriesChanged func(project string)) (*Service, func()) {
+func NewService(proxy ProxyRuntime, onToolEntriesChanged func(ToolEntriesChange)) (*Service, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	service := &Service{onUVEntriesChanged: onUVEntriesChanged, installation: toolInstallation{
+	service := &Service{onToolEntriesChanged: onToolEntriesChanged, installation: toolInstallation{
 		ctx: ctx, proxy: proxy,
 		latest:           make(map[installTarget]*toolInstallJob),
 		activeInstallers: make(map[string]bool),

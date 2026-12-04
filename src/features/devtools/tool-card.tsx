@@ -85,9 +85,9 @@ export function ToolCard({
   const lastRefreshAllRef = useRef(refreshAllRevision);
 
   useEffect(() => {
-    if (id !== "uv" || !isMyGo()) return;
-    return events.uvEntriesChanged.on((project) => {
-      if (project === scopedProject) void reload(true);
+    if (!isMyGo()) return;
+    return events.toolEntriesChanged.on(({ tool, project }) => {
+      if (tool === id && project === scopedProject) void reload(true);
     });
   }, [id, reload, scopedProject]);
 

@@ -11,7 +11,7 @@ func (s *Service) DetectJQ(ctx context.Context, refresh bool) ([]ToolDetection, 
 
 // DetectRG returns cached or newly detected ripgrep executables.
 func (s *Service) DetectRG(ctx context.Context, refresh bool) ([]ToolDetection, error) {
-	return s.rg.Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
+	return s.globalBinaryCacheFor(toolRG).Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
 		return s.detectVersionedTool(ctx, toolRG, "rg", "ripgrep ", nil)
 	})
 }
