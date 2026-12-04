@@ -1,4 +1,4 @@
-import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
+import { AlertCircleIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 import { isMyGo, type CallOptions, type Cancellable } from "mygo-runtime";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
@@ -79,6 +79,13 @@ export function ToolCard({
   const shortVersion = version.replace(/\s+\([^()]*\)$/, "");
   const available = summary?.status === "available";
   const bundledNPM = Boolean(scopedProject) && id === "npm";
+  const bundledNPMHint = bundledNPM
+    ? summary?.status === "not_found"
+      ? "随工作区 Node.js 一并安装"
+      : summary?.status === "available" || summary?.status === "execution_blocked"
+        ? "随工作区 Node.js 一并管理"
+        : undefined
+    : undefined;
   const sharedRuntime = bundledNPM || (Boolean(scopedProject) && id === "node");
   const refreshResults = useCallback(async () => {
     const completed = await refresh();
@@ -202,6 +209,23 @@ export function ToolCard({
                 refresh={refreshResults}
               />
             )}
+            {bundledNPMHint && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      tabIndex={0}
+                      role="img"
+                      aria-label={bundledNPMHint}
+                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  }
+                >
+                  <InfoIcon className="size-4" aria-hidden />
+                </TooltipTrigger>
+                <TooltipContent>{bundledNPMHint}</TooltipContent>
+              </Tooltip>
+            )}
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -255,13 +279,6 @@ export function ToolCard({
           </Alert>
         )}
         {summary && <ToolResult result={summary} compact />}
-        {bundledNPM && summary?.status === "not_found" && (
-          <p className="text-xs text-muted-foreground">随工作区 Node.js 一并安装。</p>
-        )}
-        {bundledNPM &&
-          (summary?.status === "available" || summary?.status === "execution_blocked") && (
-            <p className="text-xs text-muted-foreground">随工作区 Node.js 一并管理。</p>
-          )}
         {detecting && !summary && (
           <div role="status" className="flex items-center">
             <Skeleton className="h-4 w-3/4" />
