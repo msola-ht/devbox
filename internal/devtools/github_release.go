@@ -44,7 +44,7 @@ func resolveGitHubLatestTag(ctx context.Context, client *http.Client, latestURL 
 	}
 	_, tag, found := strings.Cut(parsed.Path, "/releases/tag/")
 	tag = strings.TrimSpace(tag)
-	if !found || tag == "" || strings.Contains(tag, "/") || strings.Contains(tag, "..") {
+	if !found || tag == "" || strings.ContainsAny(tag, `/\:`) || strings.Contains(tag, "..") {
 		return "", errors.New("无法从 GitHub 跳转地址解析版本号")
 	}
 	return tag, nil

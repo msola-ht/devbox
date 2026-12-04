@@ -32,6 +32,10 @@ var scopedRipgrep = scopedBinaryTool{
 	names: []string{executableName("rg")},
 }
 
+var scopedJQ = scopedBinaryTool{id: toolJQ, name: "jq", names: []string{executableName("jq")}}
+
+var scopedGH = scopedBinaryTool{id: toolGH, name: "GitHub CLI", names: []string{executableName("gh")}}
+
 type scopedBinaryRecord struct {
 	Version string   `json:"version"`
 	OS      string   `json:"os"`

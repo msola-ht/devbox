@@ -6,6 +6,8 @@
 ## 当前状态
 
 - **已完成** 核对系统信息和系统代理接口，回复两项前端待确认问题。
+- **默认工作区**：`feat/default-workspace` 已完成前后端接入，并通过后端静态复核。用户可从作用范围菜单一键使用默认工作区，启动时不自动创建。
+- **jq / GitHub CLI**：`feat/default-workspace` 的工作区安装选项已包含 `jq` 和 `gh`；现有开发工具卡片按渠道自动接入。
 - **Shell PATH**：[PR #6](https://github.com/msola-ht/devbox/pull/6) 的后端修复（`1b603d3`）和 [PR #7](https://github.com/msola-ht/devbox/pull/7) 的前端接入（`920e8f9`）均已合入 `main`。后端复审与原验证结果见[后端审查记录](../../BACKEND_REVIEW.md)。
 - **ripgrep**：安装功能已在 `feat/workspace-ripgrep` 的 `0ea1713` 接入。前后端替换确认修复已完成并通过跨端静态复核，改动在该分支的工作区。
 
@@ -22,6 +24,8 @@
 ## 接口变更通知
 
 - PR #6 保持公共方法签名，生成类型新增 `PathStatus.backupPath?: string`。PR #7 已完成前端适配。
+- `[已解决]` **使用默认工作区**。[作用范围菜单](../../src/features/workspace/scope-switcher.tsx)仅在用户点击时调用 `ProjectDialog.ensureDefaultDirectory.with({ signal })()`；已列为当前或最近目录时不重复显示入口。[作用范围状态](../../src/features/workspace/environment-scope.tsx)仅在请求仍有效时保存后端返回的规范绝对路径并切换；切回全局会取消请求并忽略迟到结果，失败时保留当前环境并提示。启动恢复仍只校验，不自动创建。后端已核对生成绑定、菜单、请求状态和保存路径；前端构建与验证范围见[前端记录](frontend.md#变更与交接说明)。
+- **jq / GitHub CLI 工作区安装**。`getScopedToolInstallOptions()` 在 macOS、Linux 和 Windows 的 amd64／arm64 返回 `jq`、`gh` 的 `github_release`。已核对现有卡片沿用工作区安装、替换确认、更新和卸载，切回全局后恢复原检测和渠道；工作区中只支持全局安装的工具会提示操作目标。GitHub CLI 安装只管理 `gh` 可执行文件，不改变其登录配置。见[全量复审与验证](../../BACKEND_REVIEW.md#jq-与-github-cli-工作区安装全量复审)。
 
 ## ripgrep 工作区安装
 

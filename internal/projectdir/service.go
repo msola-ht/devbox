@@ -1,13 +1,24 @@
 package projectdir
 
 import (
+	"context"
+	"fmt"
 	"path/filepath"
 
 	"github.com/egoist/mygo"
 )
 
-// Service exposes scoped directory selection, validation, and file manager hooks to MyGo.
+// Service exposes workspace directory operations to MyGo.
 type Service struct{}
+
+// EnsureDefaultDirectory creates or reuses the default workspace and returns its canonical path.
+func (Service) EnsureDefaultDirectory(ctx context.Context) (string, error) {
+	path, err := ensureDefaultDirectory(ctx)
+	if err != nil {
+		return "", fmt.Errorf("无法使用默认工作区：%w", err)
+	}
+	return path, nil
+}
 
 func (Service) ValidateDirectory(path string) error {
 	root, err := Open(path)

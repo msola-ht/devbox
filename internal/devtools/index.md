@@ -22,8 +22,9 @@
 - [chocolatey_install.go](chocolatey_install.go) 通过原生授权运行 Chocolatey 官方安装程序。
 - [user_uv_install.go](user_uv_install.go) 实现 Astral uv 渠道引擎及 Linux 用户目录安装。
 - [scoped_binary_install.go](scoped_binary_install.go) 管理工作区二进制文件的安装、替换、更新、卸载和失败恢复。
-- [scoped_binary_record.go](scoped_binary_record.go) 定义 uv 和 ripgrep 的工作区文件，检查目录和安装记录，并核验文件摘要。
-- [binary_release.go](binary_release.go) 查询、下载、核验并按文件清单解出 uv 和 ripgrep 的官方发行包。
+- [scoped_binary_record.go](scoped_binary_record.go) 定义工作区工具入口，检查目录和安装记录，并核验文件摘要。
+- [binary_release.go](binary_release.go) 共用官方发行文件的下载、校验与提取流程。
+- [binary_release_sources.go](binary_release_sources.go) 定义 uv、ripgrep、jq 和 GitHub CLI 的官方文件名、校验文件和包内入口。
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。
 - [apple_tools.go](apple_tools.go) 为 Git 和 Python 定位 Apple 开发工具目录中的实际命令。

@@ -32,6 +32,7 @@ interface ToolCardProps {
   name: string;
   description: string;
   scopedProject?: string;
+  inProjectScope?: boolean;
   detect: Cancellable<[boolean], ToolDetection[]>;
   channels: readonly InstallChannel[];
   recheckRevision: number;
@@ -47,6 +48,7 @@ export function ToolCard({
   name,
   description,
   scopedProject = "",
+  inProjectScope = false,
   detect,
   channels,
   recheckRevision,
@@ -167,6 +169,7 @@ export function ToolCard({
               <ToolInstallAction
                 tool={id}
                 project={scopedProject}
+                inProjectScope={inProjectScope}
                 channels={channels}
                 name={name}
                 results={results}
@@ -203,7 +206,7 @@ export function ToolCard({
         aria-busy={detecting}
       >
         {requestFailed && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-24">
             <AlertCircleIcon aria-hidden />
             <AlertDescription>
               {summary

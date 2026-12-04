@@ -51,12 +51,14 @@ export function ToolInstallOutput({
     el.scrollTop = el.scrollHeight;
   }
 
+  const hasOutput = Boolean(output);
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">任务输出</span>
         <div className="flex items-center gap-1">
-          {!atBottom && (
+          {hasOutput && !atBottom && (
             <Button
               type="button"
               variant="ghost"
@@ -71,6 +73,8 @@ export function ToolInstallOutput({
             type="button"
             variant="ghost"
             size="xs"
+            disabled={!hasOutput}
+            focusableWhenDisabled
             aria-label={copied ? "已复制任务输出" : "复制任务输出"}
             onClick={() => void copy(output)}
           >
@@ -88,9 +92,13 @@ export function ToolInstallOutput({
         tabIndex={0}
         aria-label="任务输出"
         onScroll={handleScroll}
-        className="max-h-56 overflow-auto rounded-lg border bg-muted/50 p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="h-48 overflow-auto rounded-lg border bg-muted/50 p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        {output}
+        {hasOutput ? (
+          output
+        ) : (
+          <span className="text-muted-foreground">等待输出…</span>
+        )}
       </pre>
     </div>
   );

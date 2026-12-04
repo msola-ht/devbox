@@ -10,10 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,33 +36,24 @@ func executableName(name string) string {
 }
 
 type githubBinarySource struct {
-	name                      string
-	repo                      string
-	versionedAssetName        bool
-	certutilChecksumOnWindows bool
-	acceptLegacyAsset         bool
-	zipMatchBasename          bool
+	name              string
+	repo              string
+	versionPrefix     string
+	asset             func(version string) (githubBinaryAsset, error)
+	acceptLegacyAsset bool
 }
 
-var uvReleaseSource = githubBinarySource{
-	name: "uv", repo: "astral-sh/uv",
-	acceptLegacyAsset: runtime.GOOS != "linux",
-	zipMatchBasename:  true,
+type githubBinaryAsset struct {
+	name             string
+	checksumList     string // empty when the asset has its own .sha256 file
+	certutilChecksum bool
+	memberDirectory  string
+	zipMatchBasename bool
 }
 
 type scopedGitHubRelease struct {
 	tool   scopedBinaryTool
 	source githubBinarySource
-}
-
-var uvWorkspaceRelease = scopedGitHubRelease{tool: scopedUV, source: uvReleaseSource}
-
-var ripgrepWorkspaceRelease = scopedGitHubRelease{
-	tool: scopedRipgrep,
-	source: githubBinarySource{
-		name: "ripgrep", repo: "BurntSushi/ripgrep",
-		versionedAssetName: true, certutilChecksumOnWindows: true,
-	},
 }
 
 func (channel scopedGitHubRelease) run(ctx context.Context, ic installContext) (ToolInstallStatus, string) {
@@ -75,44 +69,22 @@ func (channel scopedGitHubRelease) run(ctx context.Context, ic installContext) (
 			return preparedScopedRelease{}, err
 		}
 		directory := filepath.Join(temp, "bin")
-		install.updateMessage(ic.job, fmt.Sprintf("正在解包并检查 %s…", channel.source.name))
-		if err := extractBinaryRelease(ctx, release.archive, directory, channel.tool.names, channel.source.zipMatchBasename); err != nil {
+		install.updateMessage(ic.job, fmt.Sprintf("正在准备 %s 安装文件…", channel.source.name))
+		if err := extractBinaryRelease(ctx, release, directory, channel.tool.names); err != nil {
 			return preparedScopedRelease{}, err
 		}
-		return preparedScopedRelease{directory: directory, version: release.version, asset: release.asset}, nil
+		return preparedScopedRelease{directory: directory, version: release.version, asset: release.asset.name}, nil
 	})
 }
 
-func (source githubBinarySource) assetName(tag string) (string, error) {
-	prefix := source.name
-	if source.versionedAssetName {
-		prefix += "-" + tag
+func fetchAssetSHA256(ctx context.Context, client *http.Client, downloadURL string, asset githubBinaryAsset) ([]byte, error) {
+	checksumFile := asset.checksumList
+	if checksumFile == "" {
+		checksumFile = asset.name + ".sha256"
 	}
-	var arch string
-	switch runtime.GOARCH {
-	case "arm64":
-		arch = "aarch64"
-	case "amd64":
-		arch = "x86_64"
-	default:
-		return "", fmt.Errorf("当前架构 %s 不支持 %s 安装", runtime.GOARCH, source.name)
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		return prefix + "-" + arch + "-apple-darwin.tar.gz", nil
-	case "linux":
-		return prefix + "-" + arch + "-unknown-linux-musl.tar.gz", nil
-	case "windows":
-		return prefix + "-" + arch + "-pc-windows-msvc.zip", nil
-	default:
-		return "", fmt.Errorf("当前平台 %s 不支持 %s 安装", runtime.GOOS, source.name)
-	}
-}
-
-func fetchAssetSHA256(ctx context.Context, client *http.Client, checksumURL string, certutil bool) ([]byte, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, checksumURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, downloadURL+url.PathEscape(checksumFile), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -131,17 +103,26 @@ func fetchAssetSHA256(ctx context.Context, client *http.Client, checksumURL stri
 	if len(body) > maxChecksumBytes {
 		return nil, errors.New("发行包校验文件超出允许大小")
 	}
-	return parseAssetSHA256(string(body), certutil)
+	return parseAssetSHA256(string(body), asset)
 }
 
-func parseAssetSHA256(body string, certutil bool) ([]byte, error) {
+func parseAssetSHA256(body string, asset githubBinaryAsset) ([]byte, error) {
 	var value string
-	if certutil {
+	switch {
+	case asset.checksumList != "":
+		for line := range strings.SplitSeq(body, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == asset.name {
+				value = fields[0]
+				break
+			}
+		}
+	case asset.certutilChecksum:
 		lines := strings.Split(strings.TrimSpace(body), "\n")
 		if len(lines) == 3 {
 			value = strings.Join(strings.Fields(lines[1]), "")
 		}
-	} else {
+	default:
 		value, _, _ = strings.Cut(strings.TrimSpace(body), "\n")
 		fields := strings.Fields(value)
 		if len(fields) != 0 {
@@ -158,7 +139,7 @@ func parseAssetSHA256(body string, certutil bool) ([]byte, error) {
 type binaryRelease struct {
 	archive string
 	version string
-	asset   string
+	asset   githubBinaryAsset
 }
 
 // An empty archive means the target already has the latest release and asset.
@@ -176,24 +157,24 @@ func (i *toolInstallation) downloadBinaryRelease(ctx context.Context, client *ht
 	if err != nil {
 		return binaryRelease{}, fmt.Errorf("无法查询 %s 最新版本：%w", source.name, err)
 	}
-	name, err := source.assetName(tag)
+	version := strings.TrimPrefix(tag, source.versionPrefix)
+	asset, err := source.asset(version)
 	if err != nil {
 		return binaryRelease{}, err
 	}
-	if current, _, _ := strings.Cut(currentVersion, " "); current != "" && current == tag &&
-		(currentAsset == name || (source.acceptLegacyAsset && currentAsset == "")) {
-		return binaryRelease{version: tag, asset: name}, nil
+	if current, _, _ := strings.Cut(currentVersion, " "); current != "" && current == version &&
+		(currentAsset == asset.name || (source.acceptLegacyAsset && currentAsset == "")) {
+		return binaryRelease{version: version, asset: asset}, nil
 	}
 
-	assetURL := baseURL + "download/" + tag + "/" + name
-	checksumURL := assetURL + ".sha256"
-	sum, err := fetchAssetSHA256(ctx, &downloadClient, checksumURL, source.certutilChecksumOnWindows && runtime.GOOS == "windows")
+	downloadURL := baseURL + "download/" + url.PathEscape(tag) + "/"
+	sum, err := fetchAssetSHA256(ctx, &downloadClient, downloadURL, asset)
 	if err != nil {
 		return binaryRelease{}, fmt.Errorf("无法获取 %s 校验文件：%w", source.name, err)
 	}
 
-	archive := filepath.Join(directory, name)
-	req, err := grab.NewRequest(archive, assetURL)
+	archive := filepath.Join(directory, asset.name)
+	req, err := grab.NewRequest(archive, downloadURL+url.PathEscape(asset.name))
 	if err != nil {
 		return binaryRelease{}, err
 	}
@@ -220,7 +201,7 @@ func (i *toolInstallation) downloadBinaryRelease(ctx context.Context, client *ht
 			if err := response.Err(); err != nil {
 				return binaryRelease{}, fmt.Errorf("无法下载或校验 %s 发行包：%w", source.name, err)
 			}
-			return binaryRelease{archive: archive, version: tag, asset: name}, nil
+			return binaryRelease{archive: archive, version: version, asset: asset}, nil
 		case <-ticker.C:
 			if total := response.Size(); total > 0 {
 				if received := response.BytesComplete(); received < total {
@@ -232,14 +213,31 @@ func (i *toolInstallation) downloadBinaryRelease(ctx context.Context, client *ht
 	}
 }
 
-func extractBinaryRelease(ctx context.Context, archive, bin string, names []string, zipMatchBasename bool) error {
+func extractBinaryRelease(ctx context.Context, release binaryRelease, bin string, names []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if strings.HasSuffix(archive, ".zip") {
-		return extractBinaryZip(ctx, archive, bin, names, zipMatchBasename)
+	if err := os.Mkdir(bin, 0755); err != nil {
+		return err
 	}
-	return extractBinaryTarGz(ctx, archive, bin, names)
+	asset := release.asset
+	members := archiveMembers(asset.memberDirectory, names)
+	switch {
+	case strings.HasSuffix(asset.name, ".zip"):
+		return extractBinaryZip(ctx, release.archive, bin, members, asset.zipMatchBasename)
+	case strings.HasSuffix(asset.name, ".tar.gz"):
+		return extractBinaryTarGz(ctx, release.archive, bin, members)
+	default:
+		if len(names) != 1 {
+			return errors.New("独立二进制发行文件只能提供一个工具入口")
+		}
+		file, err := os.Open(release.archive)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		return extractBinaryFile(ctx, bin, names[0], file)
+	}
 }
 
 func archiveMembers(directory string, names []string) map[string]string {
@@ -254,7 +252,7 @@ func archiveMembers(directory string, names []string) map[string]string {
 	return members
 }
 
-func extractBinaryTarGz(ctx context.Context, archive, bin string, names []string) error {
+func extractBinaryTarGz(ctx context.Context, archive, bin string, remaining map[string]string) error {
 	file, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -265,12 +263,6 @@ func extractBinaryTarGz(ctx context.Context, archive, bin string, names []string
 		return err
 	}
 	defer compressed.Close()
-	if err := os.Mkdir(bin, 0755); err != nil {
-		return err
-	}
-
-	directory := strings.TrimSuffix(filepath.Base(archive), ".tar.gz")
-	remaining := archiveMembers(directory, names)
 	reader := tar.NewReader(compressed)
 	for len(remaining) > 0 {
 		if err := ctx.Err(); err != nil {
@@ -278,7 +270,7 @@ func extractBinaryTarGz(ctx context.Context, archive, bin string, names []string
 		}
 		entry, err := reader.Next()
 		if err == io.EOF {
-			return fmt.Errorf("发行包缺少所需的工具文件（%s）", strings.Join(names, "、"))
+			return missingBinaryMembers(remaining)
 		}
 		if err != nil {
 			return err
@@ -298,21 +290,12 @@ func extractBinaryTarGz(ctx context.Context, archive, bin string, names []string
 	return nil
 }
 
-func extractBinaryZip(ctx context.Context, archive, bin string, names []string, matchBasename bool) error {
+func extractBinaryZip(ctx context.Context, archive, bin string, remaining map[string]string, matchBasename bool) error {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
-	if err := os.Mkdir(bin, 0755); err != nil {
-		return err
-	}
-
-	directory := strings.TrimSuffix(filepath.Base(archive), ".zip")
-	if matchBasename {
-		directory = ""
-	}
-	remaining := archiveMembers(directory, names)
 	for _, entry := range reader.File {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -343,7 +326,11 @@ func extractBinaryZip(ctx context.Context, archive, bin string, names []string, 
 			return nil
 		}
 	}
-	return fmt.Errorf("发行包缺少所需的工具文件（%s）", strings.Join(names, "、"))
+	return missingBinaryMembers(remaining)
+}
+
+func missingBinaryMembers(remaining map[string]string) error {
+	return fmt.Errorf("发行包缺少所需的工具文件（%s）", strings.Join(slices.Sorted(maps.Values(remaining)), "、"))
 }
 
 func extractBinaryFile(ctx context.Context, bin, name string, src io.Reader) error {
@@ -355,8 +342,8 @@ func extractBinaryFile(ctx context.Context, bin, name string, src io.Reader) err
 	if err := errors.Join(copyErr, dst.Close()); err != nil {
 		return err
 	}
-	if written > maxBinarySize {
-		return fmt.Errorf("发行包中的 %s 超出允许大小", name)
+	if written == 0 || written > maxBinarySize {
+		return fmt.Errorf("发行包中的 %s 大小无效", name)
 	}
 	return nil
 }

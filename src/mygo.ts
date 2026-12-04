@@ -230,8 +230,10 @@ export const DevToolsService = {
   startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction, number], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction, projectRevision: number) => [tool, channel, project, action, projectRevision]),
 } as const;
 
-/** Service exposes scoped directory selection, validation, and file manager hooks to MyGo. */
+/** Service exposes workspace directory operations to MyGo. */
 export const ProjectDialog = {
+  /** EnsureDefaultDirectory creates or reuses the default workspace and returns its canonical path. */
+  ensureDefaultDirectory: bind<[], string>("ProjectDialog.EnsureDefaultDirectory", () => []),
   /** OpenDirectory validates and opens an existing directory in the system file manager. */
   openDirectory: bind<[string], void>("ProjectDialog.OpenDirectory", (path: string) => [path]),
   selectDirectory: bind<[], string>("ProjectDialog.SelectDirectory", () => []),

@@ -149,13 +149,17 @@ var installRecipes = map[InstallTool]installRecipe{
 		},
 	},
 	toolJQ: {
-		name:   "jq",
-		bin:    "jq",
-		detect: (*Service).DetectJQ,
+		name:         "jq",
+		bin:          "jq",
+		detect:       (*Service).DetectJQ,
+		detectScoped: scopedJQ.inspect,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "jq"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "jqlang.jq"},
 			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"jq"}},
+		},
+		scopedSpecs: []installSpec{
+			{channel: channelGitHubRelease, platforms: []string{"darwin", "linux", "windows"}, arches: []string{"amd64", "arm64"}, scopedRelease: &jqWorkspaceRelease},
 		},
 	},
 	toolGit: {
@@ -169,13 +173,17 @@ var installRecipes = map[InstallTool]installRecipe{
 		},
 	},
 	toolGH: {
-		name:   "GitHub CLI",
-		bin:    "gh",
-		detect: (*Service).DetectGH,
+		name:         "GitHub CLI",
+		bin:          "gh",
+		detect:       (*Service).DetectGH,
+		detectScoped: scopedGH.inspect,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "gh"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "GitHub.cli"},
 			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"gh"}},
+		},
+		scopedSpecs: []installSpec{
+			{channel: channelGitHubRelease, platforms: []string{"darwin", "linux", "windows"}, arches: []string{"amd64", "arm64"}, scopedRelease: &ghWorkspaceRelease},
 		},
 	},
 	toolPython: {

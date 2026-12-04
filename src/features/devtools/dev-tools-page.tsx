@@ -74,6 +74,7 @@ function ToolGroup({
               key={`${tool.id}\0${scopedProject}`}
               {...tool}
               scopedProject={scopedProject}
+              inProjectScope={Boolean(activeProject)}
               channels={useScoped ? toolScopedChannels! : (channels.get(tool.id) ?? emptyChannels)}
               onInstallSettled={onInstallSettled}
               prerequisiteMissing={
