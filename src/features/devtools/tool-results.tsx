@@ -100,10 +100,12 @@ export function ToolResult({
   result,
   compact = false,
   primary = false,
+  copyablePath = !compact,
 }: {
   result: ToolDetection;
   compact?: boolean;
   primary?: boolean;
+  copyablePath?: boolean;
 }) {
   if (compact && result.status === "not_found") {
     if (!result.path) return <span>{statusLabels.not_found}</span>;
@@ -137,7 +139,7 @@ export function ToolResult({
     title = result.message;
   }
   const role = compact ? undefined : "listitem";
-  const path = result.path && <TruncatedPath path={result.path} copyable={!compact} />;
+  const path = result.path && <TruncatedPath path={result.path} copyable={copyablePath} />;
 
   if (compact && result.status === "available") {
     return (
@@ -159,7 +161,7 @@ export function ToolResult({
       <div role={role}>
         <Alert variant="destructive">
           <AlertTitle>{title}</AlertTitle>
-          <AlertDescription className="min-w-0 wrap-anywhere">
+          <AlertDescription className="flex min-w-0 flex-col gap-1 wrap-anywhere">
             <div>{result.message}</div>
             {path}
           </AlertDescription>

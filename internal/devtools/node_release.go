@@ -3,7 +3,6 @@ package devtools
 import (
 	"archive/tar"
 	"archive/zip"
-	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -17,7 +16,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -26,14 +24,6 @@ const nodeReleaseBase = "https://nodejs.org/dist/"
 const nodeReleaseLine = "24"
 
 var nodeReleaseVersion = regexp.MustCompile(`^v` + nodeReleaseLine + `\.[0-9]+\.[0-9]+$`)
-
-func nodePlatformAtLeast(version string, minMajor, minMinor int) bool {
-	majorPart, rest, _ := strings.Cut(version, ".")
-	minorPart, _, _ := strings.Cut(rest, ".")
-	major, majorErr := strconv.Atoi(majorPart)
-	minor, minorErr := strconv.Atoi(minorPart)
-	return majorErr == nil && minorErr == nil && (major > minMajor || (major == minMajor && minor >= minMinor))
-}
 
 func nodeAssetSuffix() string {
 	arch := runtime.GOARCH
@@ -54,46 +44,20 @@ type nodeRelease struct {
 
 const maxNodeArchiveBytes = 128 << 20
 
-// Download directly into the open private file. Hash the bytes sent to that
-// handle and rewind it for extraction; there is no pathname reopen in between.
 func (i *toolInstallation) downloadNodeArchive(ctx context.Context, client *http.Client, archive *os.File, release nodeRelease, job *toolInstallJob) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, nodeReleaseBase+release.version+"/"+release.name, nil)
-	if err != nil {
-		return err
-	}
 	const message = "正在下载 Node.js…"
 	i.updateMessage(job, message)
-	response, err := client.Do(request)
-	if err != nil {
-		return fmt.Errorf("无法下载 Node.js：%w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("Node.js 发行服务返回 HTTP %d", response.StatusCode)
-	}
-	if response.ContentLength > maxNodeArchiveBytes {
-		return errors.New("Node.js 发行包超出下载上限")
-	}
-	digest := sha256.New()
-	progress := &nodeDownloadProgress{total: response.ContentLength, report: func(percent int) {
-		i.updateProgress(job, message, &percent)
-	}}
-	written, err := copyBinaryFile(ctx, io.MultiWriter(archive, digest, progress), io.LimitReader(response.Body, maxNodeArchiveBytes+1))
-	if err != nil {
-		return fmt.Errorf("无法保存 Node.js 发行包：%w", err)
-	}
-	if written > maxNodeArchiveBytes {
-		return errors.New("Node.js 发行包超出下载上限")
-	}
-	if !bytes.Equal(digest.Sum(nil), release.sum) {
-		return errors.New("Node.js 发行包与官方 SHA-256 校验值不一致")
+	if err := downloadVerifiedArchive(ctx, client, archive, nodeReleaseBase+release.version+"/"+release.name,
+		sha256.New(), release.sum, maxNodeArchiveBytes, func(total int64) io.Writer {
+			return &nodeDownloadProgress{total: total, report: func(percent int) {
+				i.updateProgress(job, message, &percent)
+			}}
+		}); err != nil {
+		return fmt.Errorf("无法下载或校验 Node.js 发行包：%w", err)
 	}
 	percent := 100
 	i.updateProgress(job, "正在准备 Node.js 和 npm…", &percent)
-	_, err = archive.Seek(0, io.SeekStart)
-	return err
+	return nil
 }
 
 type nodeDownloadProgress struct {

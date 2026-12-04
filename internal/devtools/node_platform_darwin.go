@@ -8,7 +8,7 @@ import (
 
 var macOSSupportsNodeRelease = sync.OnceValue(func() bool {
 	version, err := unix.Sysctl("kern.osproductversion")
-	return err == nil && nodePlatformAtLeast(version, 13, 5)
+	return err == nil && platformVersionAtLeast(version, 13, 5)
 })
 
 func nodeReleaseSupported(hostPlatform) bool {

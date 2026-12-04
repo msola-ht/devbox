@@ -16,6 +16,7 @@ type ChannelDescriptor =
       label: string;
       help?: InstallHelpLink;
       downloadProgress?: boolean;
+      workspaceCommands?: string;
     };
 
 const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
@@ -76,6 +77,13 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
     kind: "managed",
     label: "从 Node.js 官方发行包安装",
     downloadProgress: true,
+    workspaceCommands: "node、npm 和 npx",
+  },
+  pnpm_release: {
+    kind: "managed",
+    label: "从 pnpm 官方发行包安装",
+    downloadProgress: true,
+    workspaceCommands: "pnpm",
   },
 };
 

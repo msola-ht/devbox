@@ -278,7 +278,15 @@ export function ToolCard({
             </AlertAction>
           </Alert>
         )}
-        {summary && <ToolResult result={summary} compact />}
+        {summary && (
+          <ToolResult
+            result={summary}
+            compact
+            copyablePath={
+              Boolean(scopedProject) && !detecting && !requestFailed && summary.status === "failed"
+            }
+          />
+        )}
         {detecting && !summary && (
           <div role="status" className="flex items-center">
             <Skeleton className="h-4 w-3/4" />
