@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // InstallTool is the fixed identifier of a tool Devbox can install.
@@ -393,12 +394,27 @@ func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, projec
 		target := scopedInstallTarget(tool, project)
 		owner := installRecipes[target.tool]
 		if owner.detectScoped != nil && len(owner.matchingScopedSpecs(detectHostPlatform())) > 0 {
-			observed, err := s.detectInDirectory(ctx, target, refresh, owner.detectScoped, nil)
+			var supplement func(context.Context, *os.Root, *scopedToolInspection)
+			if target.tool == toolNode {
+				supplement = func(ctx context.Context, workspace *os.Root, inspection *scopedToolInspection) {
+					s.inspectWorkspaceNodeBackup(ctx, target, workspace, inspection, refresh)
+				}
+			}
+			observed, err := s.detectInDirectory(ctx, target, refresh, owner.detectScoped, supplement)
 			if err != nil {
 				return nil, err
 			}
 			if target.tool != tool && observed.companion.Status != "" {
 				return []ToolDetection{observed.companion}, nil
+			}
+			if tool == toolNode {
+				majors := nodeInstallMajors(time.Now())
+				options := WorkspaceNodeOptions{Majors: majors, DefaultMajor: defaultNodeInstallMajor(majors)}
+				if observed.result.WorkspaceNode != nil {
+					options.PreviousVersion = observed.result.WorkspaceNode.PreviousVersion
+					options.PreviousIssue = observed.result.WorkspaceNode.PreviousIssue
+				}
+				observed.result.WorkspaceNode = &options
 			}
 			return []ToolDetection{observed.result}, nil
 		}
@@ -492,13 +508,7 @@ func (s *Service) StartScopedToolAction(
 	}
 	return s.installation.start(ctx, target, action, selected.channel, initialMessage, cancelMessage, func(ctx context.Context, job *toolInstallJob) (ToolInstallStatus, string) {
 		if project != "" {
-			defer func() {
-				s.invalidateScopedDetection(target)
-				if companion != "" {
-					s.onToolEntriesChanged(ToolEntriesChange{Tool: tool, Project: project})
-					s.onToolEntriesChanged(ToolEntriesChange{Tool: companion, Project: project})
-				}
-			}()
+			defer s.finishScopedToolAction(target, companion)
 		}
 		return engine.run(ctx, installContext{
 			service:  s,
@@ -511,6 +521,14 @@ func (s *Service) StartScopedToolAction(
 			job:      job,
 		})
 	})
+}
+
+func (s *Service) finishScopedToolAction(target installTarget, companion InstallTool) {
+	s.invalidateScopedDetection(target)
+	if companion != "" {
+		s.onToolEntriesChanged(ToolEntriesChange{Tool: target.tool, Project: target.project})
+		s.onToolEntriesChanged(ToolEntriesChange{Tool: companion, Project: target.project})
+	}
 }
 
 // GetScopedToolInstall reads the most recent task for a tool in the given scope.

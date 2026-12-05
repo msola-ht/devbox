@@ -22,19 +22,20 @@ import (
 
 // Service exposes local developer tool detection and installation.
 type Service struct {
-	chocolatey     readcache.Cache[[]ToolDetection]
-	git            readcache.Cache[[]ToolDetection]
-	homebrew       readcache.Cache[[]ToolDetection]
-	homebrewPaths  homebrewEntries
-	pwsh           readcache.Cache[[]ToolDetection]
-	python         readcache.Cache[[]ToolDetection]
-	winget         readcache.Cache[[]ToolDetection]
-	installation   toolInstallation
-	zsh            readcache.Cache[[]ToolDetection]
-	detectionMu    sync.Mutex
-	globalBinary   map[InstallTool]*readcache.Cache[[]ToolDetection]
-	scopedCache    map[installTarget]*readcache.Cache[scopedToolDetection]
-	scopedRevision atomic.Int64
+	chocolatey         readcache.Cache[[]ToolDetection]
+	git                readcache.Cache[[]ToolDetection]
+	homebrew           readcache.Cache[[]ToolDetection]
+	homebrewPaths      homebrewEntries
+	pwsh               readcache.Cache[[]ToolDetection]
+	python             readcache.Cache[[]ToolDetection]
+	winget             readcache.Cache[[]ToolDetection]
+	installation       toolInstallation
+	zsh                readcache.Cache[[]ToolDetection]
+	detectionMu        sync.Mutex
+	globalBinary       map[InstallTool]*readcache.Cache[[]ToolDetection]
+	scopedCache        map[installTarget]*readcache.Cache[scopedToolDetection]
+	scopedRevision     atomic.Int64
+	nodeBackupFailures sync.Map // installTarget -> *nodeBackupFailure
 
 	onToolEntriesChanged func(ToolEntriesChange)
 }
@@ -67,6 +68,7 @@ type scopedToolInspection struct {
 	replaceDigests []string
 	entryKey       string
 	relatedEntries map[string]scopedRelatedEntry
+	nodeBackup     *nodeBundleBackup
 }
 
 type scopedRelatedEntry struct {
@@ -212,6 +214,7 @@ type ToolDetection struct {
 	Source          ToolSource              `json:"source"`
 	Message         string                  `json:"message"`
 	ProjectRevision int                     `json:"projectRevision,omitempty"`
+	WorkspaceNode   *WorkspaceNodeOptions   `json:"workspaceNode,omitempty"`
 	WorkspacePython *WorkspacePythonOptions `json:"workspacePython,omitempty"`
 
 	resolvedPath string

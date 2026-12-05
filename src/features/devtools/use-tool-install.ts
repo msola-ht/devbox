@@ -10,6 +10,8 @@ import {
   type ToolInstallTask,
 } from "@/mygo";
 
+import { getScopedActionLabelOverride } from "./install-policy";
+
 // Keep a submission visible to the next card if the user navigates away during IPC.
 const submissions = new Map<string, Promise<ToolInstallTask | null>>();
 
@@ -25,14 +27,10 @@ export const toolInstallActionLabels: Record<ToolInstallAction, string> = {
   update: "更新",
   uninstall: "卸载",
   replace: "替换",
+  switch_node: "切换",
+  restore_node: "切回",
   restore_venv: "恢复",
   delete_venv_backup: "删除备份",
-};
-
-const workspacePythonActionLabels: Partial<Record<ToolInstallAction, string>> = {
-  install: "创建",
-  update: "切换",
-  uninstall: "移除",
 };
 
 export function useToolInstall(
@@ -121,7 +119,7 @@ export function useToolInstall(
       handledTaskId.current = task.id;
       if (seenActiveTaskId.current === task.id) {
         seenActiveTaskId.current = null;
-        const actionText = (tool === "python" && project ? workspacePythonActionLabels[task.action] : undefined)
+        const actionText = (project ? getScopedActionLabelOverride(tool, task.action) : undefined)
           ?? toolInstallActionLabels[task.action];
         const outcome = task.status === "succeeded"
           ? { title: `${name} ${actionText}完成`, type: "success" as const }
@@ -223,7 +221,7 @@ export function useToolInstall(
   );
 
   const startUninstall = useCallback(
-    (channel?: InstallChannel) => {
+    (channel?: InstallChannel, revisionOverride?: number) => {
       if (!project) return Promise.resolve();
       return runSubmission(
         "uninstall",
@@ -233,7 +231,7 @@ export function useToolInstall(
             (channel ?? "") as InstallChannel,
             project,
             "uninstall",
-            projectRevision,
+            revisionOverride ?? projectRevision,
           ),
         `无法卸载 ${name}`,
       );

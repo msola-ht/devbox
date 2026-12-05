@@ -109,6 +109,15 @@ bun run typecheck   # 或 tsc --noEmit（以 package.json 实际脚本为准）
 bun run build
 ```
 
+## 工作区 Node.js LTS 切换
+
+独立复审发现首装失败或取消后，检测修订号变化会让选中的 22 回到默认 24。现按工作区活动版本保留选择，操作提交仍使用最新修订号，安装按钮显示实际主版本。离线切回发现备份失效后，管理弹窗使用已有 Alert 展示失败原因、可复制的备份路径和重新检测入口。
+
+**前端模块化与 UI/UX 专项复审与修复（`feat/workspace-node-versions`）**：
+- **模块解耦与分层收敛**：将工作区 Node.js 的 LTS 主版本选择、EOL 提示、备份异常重试与离线切回及对应 IPC 封装拆入 [workspace-node-section.tsx](src/features/devtools/workspace-node-section.tsx)，并在 [install-policy.ts](src/features/devtools/install-policy.ts) 收敛动作进度条与作用域文案策略，消除 [tool-install-action.tsx](src/features/devtools/tool-install-action.tsx) 对 `DevToolsService` 的直接依赖与通用 Hook 的工具硬编码。
+- **用户体验与组件规范修复**：提交新操作返回前清空旧输出占位（与 Python 弹窗对齐）；切换主版本时将页脚更新按钮明确为「更新 Node.js X LTS」并降级为 `outline` 保持单一主操作；执行中收起非执行区优先展示进度与日志；版本选择器改用 `Field` + `FieldTitle` + `FieldDescription`（`data-disabled`、`aria-labelledby`、`aria-describedby`、`flex-wrap`）；从 [alert.tsx](src/components/ui/alert.tsx) 移除 `text-balance md:text-pretty` 修复中文提示词中异常折行。
+- **独立只读复审与 P2 收尾**：首轮独立 UI/UX 复审无 P0/P1，已修复 3 项 P2（卸载确认「取消」与「重新确认」卸载按钮时交回焦点至 `bodyRef`、EOL 提示纳入 `FieldDescription` 关联 `aria-describedby`、弹窗滚动区预留内边距防焦点环裁切）。随后按复审反馈补修 2 项 P2：卸载二次确认改为固定 `uninstallConfirmRevision` 并在修订号变化时自动退出确认、提交时透传固定修订号；检测请求失败（`canRetryDetection`）时在备份异常 Alert 中保留错误文案与可复制路径但隐藏重复的「重新检测」按钮。二次独立只读 UI/UX 复审确认无残余 P0/P1/P2，已通过 `bun run build:web` 与 `git diff --check`，待桌面实机验收键盘、窄窗及任务结束后的卡片刷新。
+
 ## 工作区 Python
 
 全量静态复核了全局和工作区入口、创建、切换、移除、过期确认、取消、切页回读与复制路径。版本使用现有切换控件，选中不会自动提交；移除确认默认聚焦「返回」。卡片布局和其他工具的渠道选择保持原样。一个 Python 专用弹窗复用现有任务及输出，未增加通用面板或第二套轮询。前端构建通过，桌面键盘与窄窗交互留待实机验收。

@@ -1,4 +1,4 @@
-import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
+import type { InstallChannel, InstallTool, ToolDetection, ToolInstallAction } from "@/mygo";
 
 interface InstallHelpLink {
   label: string;
@@ -102,6 +102,7 @@ interface ToolPolicyDescriptor {
   showHelpOnFailure?: boolean;
   explicitAriaLabel?: boolean;
   scopedReplaceDescription?: string;
+  scopedActionLabels?: Partial<Record<ToolInstallAction, string>>;
   targetName?: (name: string, channel: InstallChannel) => string;
   isAvailable?: (results: ToolDetection[]) => boolean;
   canInstallWhenAvailable?: boolean;
@@ -116,6 +117,13 @@ const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
   ripgrep: {
     scopedReplaceDescription:
       "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 rg。",
+  },
+  python: {
+    scopedActionLabels: {
+      install: "创建",
+      update: "切换",
+      uninstall: "移除",
+    },
   },
   node: {
     companion: "npm",
@@ -157,6 +165,17 @@ const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
 
 export function getChannelDescriptor(channel: InstallChannel): ChannelDescriptor {
   return channelDescriptors[channel];
+}
+
+export function actionUsesDownloadProgress(action: ToolInstallAction | undefined): boolean {
+  return action !== "uninstall" && action !== "restore_node";
+}
+
+export function getScopedActionLabelOverride(
+  tool: InstallTool,
+  action: ToolInstallAction,
+): string | undefined {
+  return toolDescriptors[tool]?.scopedActionLabels?.[action];
 }
 
 export function getCompanionTool(tool: InstallTool): InstallTool | undefined {

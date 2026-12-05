@@ -19,6 +19,8 @@ const (
 	updateAction           ToolInstallAction = "update"
 	uninstallAction        ToolInstallAction = "uninstall"
 	replaceAction          ToolInstallAction = "replace"
+	switchNodeAction       ToolInstallAction = "switch_node"
+	restoreNodeAction      ToolInstallAction = "restore_node"
 	restoreVenvAction      ToolInstallAction = "restore_venv"
 	deleteVenvBackupAction ToolInstallAction = "delete_venv_backup"
 )

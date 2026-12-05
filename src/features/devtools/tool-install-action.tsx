@@ -6,7 +6,7 @@ import {
   InfoIcon,
   Settings2Icon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { TruncatedPath } from "@/components/truncated-path";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -35,12 +35,14 @@ import { cn } from "@/lib/utils";
 import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
 import {
+  actionUsesDownloadProgress,
   deriveInstallPolicy,
   getChannelDescriptor,
   getChannelInstallLabel,
 } from "./install-policy";
 import { ToolInstallOutput } from "./tool-install-output";
 import { toolInstallActionLabels, useToolInstall } from "./use-tool-install";
+import { useWorkspaceNode, WorkspaceNodeSection } from "./workspace-node-section";
 
 interface ToolInstallActionProps {
   tool: InstallTool;
@@ -145,11 +147,16 @@ function ManagedToolInstallDialog({
     startInstall,
     startUpdate,
     startUninstall,
+    runSubmission,
     cancel,
   } = useToolInstall(tool, name, reload, project, currentProjectRevision);
   const [open, setOpen] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
-  const [confirmingUninstall, setConfirmingUninstall] = useState(false);
+  const [uninstallConfirmRevision, setUninstallConfirmRevision] = useState<number | null>(null);
+  const confirmingUninstall =
+    uninstallConfirmRevision !== null &&
+    uninstallConfirmRevision === currentProjectRevision;
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [pinnedReplace, setPinnedReplace] = useState<{
     scopeKey: string;
     revision: number;
@@ -160,17 +167,13 @@ function ManagedToolInstallDialog({
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
     if (!nextOpen) {
-      setConfirmingUninstall(false);
+      setUninstallConfirmRevision(null);
       setPinnedReplace(null);
+      workspaceNode.reset();
     } else if (replacesExisting && currentProjectRevision > 0) {
       setPinnedReplace({ scopeKey, revision: currentProjectRevision });
     }
   }
-
-  useEffect(() => {
-    setConfirmingUninstall(false);
-    setPinnedReplace((current) => (current?.scopeKey === scopeKey ? current : null));
-  }, [scopeKey]);
 
   useEffect(() => {
     if (!open) {
@@ -225,6 +228,41 @@ function ManagedToolInstallDialog({
     replacesExisting && (pinnedReplaceRevision === null || replaceRevisionChanged);
   const isNewInstall = policy.canInstall && !replacesExisting;
   const showInstallTrigger = isNewInstall && !policy.canUpdate && !policy.canUninstall;
+  const workspaceNode = useWorkspaceNode({
+    tool,
+    channel,
+    project,
+    results,
+    availableSummary,
+    isNewInstall,
+    canUpdatePolicy: policy.canUpdate,
+    currentProjectRevision,
+    runSubmission,
+  });
+  const resetWorkspaceNode = workspaceNode.reset;
+
+  useEffect(() => {
+    setUninstallConfirmRevision(null);
+    resetWorkspaceNode();
+    setPinnedReplace((current) => (current?.scopeKey === scopeKey ? current : null));
+  }, [resetWorkspaceNode, scopeKey]);
+
+  useEffect(() => {
+    setUninstallConfirmRevision((pinned) =>
+      pinned !== null && pinned === currentProjectRevision ? pinned : null,
+    );
+  }, [currentProjectRevision]);
+
+  function handleWorkspaceNodeAction(
+    action: "install" | "switch_node" | "restore_node",
+    major: number,
+  ) {
+    setUninstallConfirmRevision(null);
+    workspaceNode.startAction(action, major);
+    if (action !== "install") {
+      bodyRef.current?.focus();
+    }
+  }
 
   // Keep the trigger visible while the dialog is open or whenever an action/status/log exists.
   const hasTrigger =
@@ -242,29 +280,26 @@ function ManagedToolInstallDialog({
 
   const taskMessage =
     task && (active ? task.message : `${policy.resultPrefix}：${task.message}`);
-  const message =
-    operation === "canceling"
-      ? "正在请求取消…"
-      : operation === "uninstall"
-        ? policy.startingUninstallMessage
-        : operation === "update"
-          ? policy.startingUpdateMessage
-          : operation === "install"
-            ? policy.startingInstallMessage
-            : failed
-              ? undefined
-              : taskMessage;
+  const startingMessages: Partial<Record<NonNullable<typeof operation>, string>> = {
+    canceling: "正在请求取消…",
+    uninstall: policy.startingUninstallMessage,
+    update: policy.startingUpdateMessage,
+    install: policy.startingInstallMessage,
+    switch_node: "正在准备切换 Node.js 版本…",
+    restore_node: "正在准备切回上一套 Node.js 运行时…",
+  };
+  const message = (operation ? startingMessages[operation] : undefined) ??
+    (failed ? undefined : taskMessage);
   const downloadPercent =
     active && task?.status === "running" ? task.downloadPercent : null;
-  const activeAction =
-    operation === "install" || operation === "update" || operation === "uninstall"
-      ? operation
-      : task?.action;
+  const activeAction = operation && operation !== "canceling" ? operation : task?.action;
   const channelDescriptor = getChannelDescriptor(channel);
   const workspaceCommands =
     project && channelDescriptor.kind === "managed" ? channelDescriptor.workspaceCommands : undefined;
   const showsDownloadProgress = channelDescriptor.kind === "managed" && channelDescriptor.downloadProgress;
-  const showProgress = Boolean(busy && showsDownloadProgress && activeAction !== "uninstall");
+  const showProgress = Boolean(
+    busy && showsDownloadProgress && actionUsesDownloadProgress(activeAction),
+  );
   const progressValue =
     operation !== "canceling" && downloadPercent != null && downloadPercent < 100
       ? downloadPercent
@@ -273,9 +308,20 @@ function ManagedToolInstallDialog({
     progressValue != null
       ? `正在下载 ${policy.target}`
       : message ?? `正在处理 ${policy.target}…`;
+  const submitting = operation !== null && operation !== "canceling";
   const showOutput = Boolean(busy || task?.output);
   const canCancel = task?.status === "running" && task.cancelable && operation === null;
-  const canTriggerPrimary = project ? policy.canInstall : policy.canStart;
+  const canTriggerPrimary = project
+    ? policy.canInstall && (!workspaceNode.enabled || workspaceNode.selectedMajor !== undefined)
+    : policy.canStart;
+  const primaryInstallLabel =
+    workspaceNode.enabled && workspaceNode.selectedMajor !== undefined
+      ? `安装 Node.js ${workspaceNode.selectedMajor} LTS`
+      : policy.installLabel;
+  const updateButtonLabel =
+    workspaceNode.enabled && workspaceNode.installedMajor !== undefined
+      ? `更新 Node.js ${workspaceNode.installedMajor} LTS`
+      : policy.updateLabel;
   const actionLabel =
     operation === "canceling" || task?.status === "canceling"
       ? "正在取消"
@@ -284,7 +330,7 @@ function ManagedToolInstallDialog({
         : busy
           ? policy.busyLabel
           : canTriggerPrimary
-            ? policy.installLabel
+            ? primaryInstallLabel
             : "操作已结束";
   const startDisabled =
     busy || !ready || rechecking || task === undefined || readFailed ||
@@ -293,8 +339,8 @@ function ManagedToolInstallDialog({
     !canCancel && (!canTriggerPrimary || startDisabled || replaceConfirmationPending);
 
   const showUpdateButton =
-    Boolean(policy.updateLabel) &&
-    (policy.canUpdate || operation === "update" || (active && task?.action === "update"));
+    Boolean(updateButtonLabel) &&
+    (workspaceNode.canUpdateCurrent || operation === "update" || (active && task?.action === "update"));
   const showUninstallButton =
     Boolean(policy.uninstallLabel) &&
     (policy.canUninstall ||
@@ -402,6 +448,11 @@ function ManagedToolInstallDialog({
         <TooltipContent>{triggerTooltip}</TooltipContent>
       </Tooltip>
       <DialogContent
+        initialFocus={
+          !busy && workspaceNode.showPicker && !startDisabled
+            ? () => workspaceNode.focusRef.current ?? true
+            : undefined
+        }
         className={cn(
           "max-h-[calc(100dvh-2rem)] grid-cols-1 sm:max-w-lg",
           hasBodyContent
@@ -430,14 +481,30 @@ function ManagedToolInstallDialog({
 
         {hasBodyContent && (
           <div
+            ref={bodyRef}
             tabIndex={0}
-            className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="-mx-1 -my-0.5 flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-sm px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
           {project && (
             <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               <span className="shrink-0">目标目录</span>
               <TruncatedPath path={project} copyable />
             </div>
+          )}
+          {!busy && (
+            <WorkspaceNodeSection
+              node={workspaceNode}
+              disabled={startDisabled}
+              ready={ready}
+              rechecking={rechecking}
+              showBackupRetry={!canRetryDetection}
+              onSelectMajor={(major) => {
+                setUninstallConfirmRevision(null);
+                workspaceNode.selectMajor(major);
+              }}
+              onAction={handleWorkspaceNodeAction}
+              onRefresh={() => void refresh()}
+            />
           )}
           {showGlobalTargetAlert && (
             <Alert>
@@ -447,7 +514,7 @@ function ManagedToolInstallDialog({
               </AlertDescription>
             </Alert>
           )}
-          {terminalPath && (
+          {!busy && terminalPath && (
             <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
               <p className="leading-relaxed">
                 将此目录放到当前终端 PATH 的最前面，即可优先使用这里的 {workspaceCommands}。
@@ -532,9 +599,10 @@ function ManagedToolInstallDialog({
                   variant="outline"
                   disabled={!ready || rechecking || requestFailed}
                   focusableWhenDisabled
-                  onClick={() =>
-                    setPinnedReplace({ scopeKey, revision: currentProjectRevision })
-                  }
+                  onClick={() => {
+                    setPinnedReplace({ scopeKey, revision: currentProjectRevision });
+                    bodyRef.current?.focus();
+                  }}
                 >
                   重新确认
                 </Button>
@@ -602,9 +670,9 @@ function ManagedToolInstallDialog({
           )}
           {showOutput && (
             <ToolInstallOutput
-              output={task?.output ?? ""}
-              active={active}
-              taskId={task?.id}
+              output={submitting ? "" : (task?.output ?? "")}
+              active={busy}
+              taskId={submitting ? undefined : task?.id}
             />
           )}
           {showHelpLink && policy.help && (
@@ -631,7 +699,10 @@ function ManagedToolInstallDialog({
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={() => setConfirmingUninstall(false)}
+                onClick={() => {
+                  setUninstallConfirmRevision(null);
+                  bodyRef.current?.focus();
+                }}
               >
                 取消
               </Button>
@@ -645,11 +716,12 @@ function ManagedToolInstallDialog({
                 focusableWhenDisabled
                 onClick={() => {
                   if (!confirmingUninstall) {
-                    setConfirmingUninstall(true);
+                    setUninstallConfirmRevision(currentProjectRevision);
                     return;
                   }
-                  setConfirmingUninstall(false);
-                  void startUninstall(channel);
+                  const pinnedRevision = uninstallConfirmRevision;
+                  setUninstallConfirmRevision(null);
+                  void startUninstall(channel, pinnedRevision ?? currentProjectRevision);
                 }}
               >
                 {uninstallBusy && <Spinner data-icon="inline-start" aria-hidden />}
@@ -660,16 +732,16 @@ function ManagedToolInstallDialog({
               <Button
                 type="button"
                 size="sm"
-                variant="default"
-                disabled={startDisabled || !policy.canUpdate}
+                variant={workspaceNode.canSwitch ? "outline" : "default"}
+                disabled={startDisabled || !workspaceNode.canUpdateCurrent}
                 focusableWhenDisabled
                 onClick={() => {
-                  setConfirmingUninstall(false);
+                  setUninstallConfirmRevision(null);
                   void startUpdate(channel);
                 }}
               >
                 {updateBusy && <Spinner data-icon="inline-start" aria-hidden />}
-                {policy.updateLabel}
+                {updateButtonLabel}
               </Button>
             )}
             {showInstallOrCancelButton && (
@@ -680,14 +752,14 @@ function ManagedToolInstallDialog({
                   variant={busy || policy.canUpdate ? "outline" : "default"}
                   className="flex-1 sm:flex-initial"
                   aria-label={
-                    actionLabel === policy.installLabel && policy.explicitAriaLabel
-                      ? policy.installLabel
+                    actionLabel === primaryInstallLabel && policy.explicitAriaLabel
+                      ? primaryInstallLabel
                       : `${actionLabel} ${policy.target}`
                   }
                   disabled={actionDisabled}
                   focusableWhenDisabled
                   onClick={() => {
-                    setConfirmingUninstall(false);
+                    setUninstallConfirmRevision(null);
                     if (canCancel && task) {
                       void cancel(task.id);
                       return;
@@ -695,6 +767,10 @@ function ManagedToolInstallDialog({
                     if (replacesExisting) {
                       if (pinnedReplaceRevision === null || replaceRevisionChanged) return;
                       void startInstall(channel, true, pinnedReplaceRevision);
+                      return;
+                    }
+                    if (workspaceNode.enabled && workspaceNode.selectedMajor !== undefined) {
+                      handleWorkspaceNodeAction("install", workspaceNode.selectedMajor);
                       return;
                     }
                     void startInstall(channel, false);
@@ -733,7 +809,7 @@ function ManagedToolInstallDialog({
                             <DropdownMenuItem
                               key={item}
                               onClick={() => {
-                                setConfirmingUninstall(false);
+                                setUninstallConfirmRevision(null);
                                 setSelectedChannel(item);
                                 void startInstall(item);
                               }}
