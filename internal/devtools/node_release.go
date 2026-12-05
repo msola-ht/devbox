@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,13 +17,70 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const nodeReleaseBase = "https://nodejs.org/dist/"
-const nodeReleaseLine = "24"
+const defaultNodeMajor = 24
 
-var nodeReleaseVersion = regexp.MustCompile(`^v` + nodeReleaseLine + `\.[0-9]+\.[0-9]+$`)
+// End dates follow the Node.js Release Working Group schedule.
+var nodeLTSLines = []struct {
+	major int
+	end   time.Time
+}{
+	{22, time.Date(2027, time.April, 30, 0, 0, 0, 0, time.UTC)},
+	{24, time.Date(2028, time.April, 30, 0, 0, 0, 0, time.UTC)},
+	{26, time.Date(2029, time.April, 30, 0, 0, 0, 0, time.UTC)},
+}
+
+func nodeInstallMajors(now time.Time) []int {
+	majors := make([]int, 0, len(nodeLTSLines))
+	for _, line := range nodeLTSLines {
+		if now.Before(line.end) {
+			majors = append(majors, line.major)
+		}
+	}
+	return majors
+}
+
+func defaultNodeInstallMajor(majors []int) int {
+	if slices.Contains(majors, defaultNodeMajor) {
+		return defaultNodeMajor
+	}
+	if len(majors) != 0 {
+		return majors[len(majors)-1]
+	}
+	return 0
+}
+
+func knownNodeMajor(major int) bool {
+	for _, line := range nodeLTSLines {
+		if line.major == major {
+			return true
+		}
+	}
+	return false
+}
+
+var stableNodeVersion = regexp.MustCompile(`^v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+func parseNodeVersion(version string) [3]int {
+	var parts [3]int
+	if !stableNodeVersion.MatchString(version) {
+		return parts
+	}
+	for i, part := range strings.Split(version[1:], ".") {
+		value, err := strconv.Atoi(part)
+		if err != nil {
+			return [3]int{}
+		}
+		parts[i] = value
+	}
+	return parts
+}
 
 func nodeAssetSuffix() string {
 	arch := runtime.GOARCH
@@ -59,25 +117,52 @@ func (i *toolInstallation) downloadNodeArchive(ctx context.Context, client *http
 	return nil
 }
 
-func selectNodeRelease(list string) (nodeRelease, error) {
-	suffix := nodeAssetSuffix()
+func resolveNodeLTS(ctx context.Context, client *http.Client, major int) (string, error) {
+	const maxIndexBytes = 4 << 20
+	body, err := fetchReleaseText(ctx, client, nodeReleaseBase+"index.json", maxIndexBytes)
+	if err != nil {
+		return "", fmt.Errorf("无法获取 Node.js 发行索引：%w", err)
+	}
+	var releases []struct {
+		Version string `json:"version"`
+		LTS     any    `json:"lts"` // An LTS codename or false for a Current release.
+	}
+	if err := json.Unmarshal([]byte(body), &releases); err != nil {
+		return "", fmt.Errorf("无法解析 Node.js 发行索引：%w", err)
+	}
+	var newest [3]int
+	var version string
+	for _, release := range releases {
+		if codename, ok := release.LTS.(string); !ok || codename == "" {
+			continue
+		}
+		parsed := parseNodeVersion(release.Version)
+		if parsed[0] == major && slices.Compare(parsed[:], newest[:]) > 0 {
+			newest, version = parsed, release.Version
+		}
+	}
+	if version == "" {
+		return "", fmt.Errorf("官方发行索引没有 Node.js %d LTS 版本", major)
+	}
+	return version, nil
+}
+
+func fetchNodeRelease(ctx context.Context, client *http.Client, version string) (nodeRelease, error) {
+	const maxNodeChecksumsBytes = 16 << 10
+	list, err := fetchReleaseText(ctx, client, nodeReleaseBase+version+"/SHASUMS256.txt", maxNodeChecksumsBytes)
+	if err != nil {
+		return nodeRelease{}, fmt.Errorf("无法获取 Node.js %s 校验清单：%w", version, err)
+	}
+	name := "node-" + version + nodeAssetSuffix()
 	for line := range strings.SplitSeq(list, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			continue
-		}
-		name := strings.TrimPrefix(fields[1], "*")
-		if !strings.HasPrefix(name, "node-") || !strings.HasSuffix(name, suffix) {
-			continue
-		}
-		version := strings.TrimSuffix(strings.TrimPrefix(name, "node-"), suffix)
-		if !nodeReleaseVersion.MatchString(version) {
+		if len(fields) != 2 || strings.TrimPrefix(fields[1], "*") != name {
 			continue
 		}
 		sum, err := decodeReleaseSHA256(fields[0])
 		return nodeRelease{version: version, name: name, sum: sum}, err
 	}
-	return nodeRelease{}, errors.New("官方校验清单没有当前平台的 Node.js 发行包")
+	return nodeRelease{}, fmt.Errorf("Node.js %s 官方校验清单没有当前平台的发行包", version)
 }
 
 // Only the upstream POSIX entry points are links. Create them after extracting

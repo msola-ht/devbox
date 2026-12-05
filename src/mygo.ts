@@ -29,6 +29,12 @@ export interface ManualConfig {
 /** Mode identifies how Devbox routes outbound traffic. */
 export type Mode = "system" | "manual" | "direct";
 
+/** NodeBackupIssue describes why an earlier runtime cannot be restored. */
+export interface NodeBackupIssue {
+  message: string;
+  path?: string;
+}
+
 /** PathStatus describes whether a tool directory is in PATH or managed in the user's shell profile. */
 export interface PathStatus {
   supported: boolean;
@@ -101,6 +107,7 @@ export interface ToolDetection {
   source: ToolSource;
   message: string;
   projectRevision?: number;
+  workspaceNode?: WorkspaceNodeOptions;
   workspacePython?: WorkspacePythonOptions;
 }
 
@@ -114,7 +121,7 @@ export interface ToolEntriesChange {
 }
 
 /** ToolInstallAction identifies the operation performed by an installation task. */
-export type ToolInstallAction = "install" | "update" | "uninstall" | "replace" | "restore_venv" | "delete_venv_backup";
+export type ToolInstallAction = "install" | "update" | "uninstall" | "replace" | "switch_node" | "restore_node" | "restore_venv" | "delete_venv_backup";
 
 /** ToolInstallOption is the installation option exposed on this machine. */
 export interface ToolInstallOption {
@@ -142,6 +149,14 @@ export type ToolSource = "" | "unknown" | "system" | "apple_developer_tools" | "
 
 /** ToolStatus describes the outcome of detecting a tool. */
 export type ToolStatus = "available" | "not_found" | "failed" | "unsupported" | "project_unavailable" | "unverified" | "execution_blocked";
+
+/** WorkspaceNodeOptions describes the installable LTS lines and the local previous version. */
+export interface WorkspaceNodeOptions {
+  majors: number[];
+  defaultMajor: number;
+  previousVersion?: string;
+  previousIssue?: NodeBackupIssue;
+}
 
 /** WorkspacePythonBackup describes a verified saved environment, not an install candidate. */
 export interface WorkspacePythonBackup {
@@ -253,6 +268,8 @@ export const DevToolsService = {
    * in either global scope (project == "") or a scoped directory.
    */
   startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction, number], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction, projectRevision: number) => [tool, channel, project, action, projectRevision]),
+  /** StartWorkspaceNodeAction installs a selected LTS line, switches to another, or restores the previous runtime. */
+  startWorkspaceNodeAction: bind<[string, ToolInstallAction, number, number], ToolInstallTask>("DevToolsService.StartWorkspaceNodeAction", (project: string, action: ToolInstallAction, major: number, projectRevision: number) => [project, action, major, projectRevision]),
   /** StartWorkspacePythonAction manages a standard environment and its verified backups. */
   startWorkspacePythonAction: bind<[string, ToolInstallAction, string, number], ToolInstallTask>("DevToolsService.StartWorkspacePythonAction", (project: string, action: ToolInstallAction, targetID: string, projectRevision: number) => [project, action, targetID, projectRevision]),
 } as const;

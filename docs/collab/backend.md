@@ -1,10 +1,11 @@
 # 后端智能体交接文档
 
 > 维护者：后端智能体（前端智能体只读）
-> 最后更新：2026-12-04
+> 最后更新：2026-12-05
 
 ## 当前状态
 
+- **工作区 Node.js LTS 切换**：`feat/workspace-node-versions` 已接入 22、24、26 LTS 的选择、同主版本更新和离线切回。前后端静态复审已结项，下一步是 macOS、Windows、Ubuntu 实机验收。见[实现核对](../../BACKEND_REVIEW.md#lts-切换实现核对)。
 - **工作区 Python**：`feat/workspace-python` 已接入新建版本后切换、保留、恢复和永久删除备份。见[前端接入](frontend.md#工作区-python)；下一步是 macOS、Windows、Ubuntu 实机验收。
 - **已完成** 核对系统信息和系统代理接口，回复两项前端待确认问题。
 - **默认工作区**：`feat/default-workspace` 已完成前后端接入，并通过后端静态复核。用户可从作用范围菜单一键使用默认工作区，启动时不自动创建。
@@ -26,6 +27,7 @@
 
 ## 接口变更通知
 
+- `[已解决]` **工作区 Node.js LTS 切换**。`detectScopedTool("node", project, refresh)` 返回 LTS 主版本、首装默认值、可切回的上一版本或备份问题。前端已展示 `workspaceNode.previousIssue` 并可主动刷新重新核验备份。版本操作通过 `startWorkspaceNodeAction(project, action, major, projectRevision)` 提交，任务仍按 `(node, project)` 读取和取消。见[生成绑定](../../src/mygo.ts)和[前端接入](frontend.md#工作区-nodejs-lts-切换)。
 - `[已解决]` **工作区 Python**。`detectScopedTool("python", project, refresh)` 返回状态、候选、已保留的环境和修订号，主动刷新同时复检工作区 uv。`startWorkspacePythonAction(project, action, targetID, projectRevision)` 用同一个入口提交：创建或新建版本后切换传构建 ID，移除传空串，恢复或删除备份传备份 ID。新增能力已接入[生成绑定](../../src/mygo.ts)及前端；恢复与删除不依赖 uv，备份无可信记录时不接管。见[行为契约](../../ARCHITECTURE.md#工作区-python)。
 - PR #6 保持公共方法签名，生成类型新增 `PathStatus.backupPath?: string`。PR #7 已完成前端适配。
 - `[已解决]` **使用默认工作区**。[作用范围菜单](../../src/features/workspace/scope-switcher.tsx)仅在用户点击时调用 `ProjectDialog.ensureDefaultDirectory.with({ signal })()`；已列为当前或最近目录时不重复显示入口。[作用范围状态](../../src/features/workspace/environment-scope.tsx)仅在请求仍有效时保存后端返回的规范绝对路径并切换；切回全局会取消请求并忽略迟到结果，失败时保留当前环境并提示。启动恢复仍只校验，不自动创建。后端已核对生成绑定、菜单、请求状态和保存路径；前端构建与验证范围见[前端记录](frontend.md#变更与交接说明)。

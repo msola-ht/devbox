@@ -90,9 +90,13 @@ func fetchAssetSHA256(ctx context.Context, client *http.Client, downloadURL stri
 }
 
 func fetchChecksumList(ctx context.Context, client *http.Client, checksumURL string) (string, error) {
+	return fetchReleaseText(ctx, client, checksumURL, maxChecksumBytes)
+}
+
+func fetchReleaseText(ctx context.Context, client *http.Client, url string, maxBytes int64) (string, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, checksumURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
@@ -104,12 +108,12 @@ func fetchChecksumList(ctx context.Context, client *http.Client, checksumURL str
 	if response.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("发行服务返回 HTTP %d", response.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxChecksumBytes+1))
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
 	if err != nil {
 		return "", err
 	}
-	if len(body) > maxChecksumBytes {
-		return "", errors.New("发行包校验文件超出允许大小")
+	if int64(len(body)) > maxBytes {
+		return "", errors.New("发行服务响应超出允许大小")
 	}
 	return string(body), nil
 }

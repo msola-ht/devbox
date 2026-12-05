@@ -25,11 +25,11 @@
 - [scoped_binary_record.go](scoped_binary_record.go) 定义工作区工具入口，检查目录和安装记录，并核验文件摘要。
 - [binary_release.go](binary_release.go) 提供共用的 HTTPS 下载客户端和校验清单读取，管理独立二进制的下载与提取。
 - [binary_release_sources.go](binary_release_sources.go) 定义 uv、ripgrep、jq 和 GitHub CLI 的官方文件名、校验文件和包内入口。
-- [node_release.go](node_release.go) 从 Node.js 24 LTS 官方清单选择平台发行包，在同一私有暂存文件上下载、校验并解包。
+- [node_release.go](node_release.go) 从官方索引和精确版本的校验清单选择 Node.js 22、24、26 LTS 平台发行包，在同一私有暂存文件上下载、校验并解包。
 - [node_platform_darwin.go](node_platform_darwin.go)、[node_platform_windows.go](node_platform_windows.go)、[node_platform_other.go](node_platform_other.go) 核对官方 Node.js 渠道支持的最低系统版本。
 - [workspace_bundle.go](workspace_bundle.go) 提供私有归档下载、目录摘要、整目录发布和回退，供 Node.js、pnpm 和工作区 Python 组合使用。
-- [scoped_node_record.go](scoped_node_record.go) 校验工作区 Node.js 和 npm 的入口与安装记录。
-- [scoped_node_install.go](scoped_node_install.go) 按同一任务安装、更新或卸载 Node.js 和 npm，整目录发布并在失败时恢复。
+- [scoped_node_record.go](scoped_node_record.go) 校验活动的 Node.js 和 npm 入口与记录，定位可切回的上一套运行时。
+- [scoped_node_install.go](scoped_node_install.go) 编排工作区 Node.js 和 npm 的安装、更新、版本切换、离线切回和卸载。
 - [pnpm_release.go](pnpm_release.go) 从 npm Registry 验签并准备同版本的 pnpm 主程序与随附工具。
 - [scoped_pnpm.go](scoped_pnpm.go) 定义工作区 pnpm 的本地检测、记录、维护和离线卸载。
 - [pnpm_platform_darwin.go](pnpm_platform_darwin.go)、[pnpm_platform_linux.go](pnpm_platform_linux.go)、[pnpm_platform_windows.go](pnpm_platform_windows.go)、[pnpm_platform_other.go](pnpm_platform_other.go) 判断工作区渠道适用性，核对各平台候选二进制的兼容条件。

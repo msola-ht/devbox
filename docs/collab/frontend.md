@@ -5,6 +5,7 @@
 
 ## 当前状态
 
+- **工作区 Node.js LTS 切换**：`feat/workspace-node-versions` 的管理弹窗已接入 22、24、26 LTS 和离线切回。重试保留选版，备份问题可查看和重新检测，待桌面交互验收。
 - **工作区 Python**：`feat/workspace-python` 的管理弹窗已接入新建版本后切换、移除、恢复和永久删除备份；三端实机验收待进行。
 - **已完成**：
   - 全量前端 UI 组件规范化与用户体验审查（见 [FRONTEND_UI_REVIEW.md](../../FRONTEND_UI_REVIEW.md)）。
@@ -48,6 +49,10 @@
 `[已解决]` 已使用[后端生成接口](../../src/mygo.ts)接入 Python 工作区卡片。新建版本后切换明确提示不继承第三方包；「已保留的环境」按时间展示备份，可恢复原有依赖，或单独确认永久删除。「删除未完成」只提供继续删除。恢复和删除提交备份 ID 与确认修订号，仍回读既有任务进度、取消和日志。独立全量复审与修复后二次独立复审均已通过（补齐退出确认页/点击「重新确认」时焦点交回弹窗内容区，确认页不再展示仅备份读取超时的红色提示，详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区-python)），已通过 `bun run build:web` 与 `git diff --check`，绑定与后端契约不变；可进入 macOS、Windows、Ubuntu 三端实机验收。
 
 `[已解决]` **工作区 Python 前端专项复审**。已在 `feat/workspace-python` 的 [workspace-python-action.tsx](../../src/features/devtools/workspace-python-action.tsx) 修复复审提出的两项前端交互问题（新任务返回前复用「等待输出…」占位、检测请求失败后重试期间保留提示与「重新检测」按钮加载态，详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区-python)）。已通过 `bun run build:web` 和 `git diff --check`，绑定与后端契约不变。[后端已复核结项](backend.md#工作区-python-前端复审交接)；macOS、Windows、Ubuntu 实机验收另行推进。
+
+## 工作区 Node.js LTS 切换
+
+`[已解决]` Node.js 管理弹窗已拆出 [workspace-node-section.tsx](../../src/features/devtools/workspace-node-section.tsx) 收敛 LTS 选择、离线切回与备份重试，并通过 [install-policy.ts](../../src/features/devtools/install-policy.ts) 收敛动作策略。已完成前端 UI 组件规范与用户体验修复（提交占位防旧日志残留、单一主按钮层级与明确更新目标、执行期优先展示进度与日志、`Field` 规范、`AlertDescription` 中文自然换行、卸载确认固定 `projectRevision` 并在修订号变化时自动退出、检测失败时去重备份异常「重新检测」入口），并通过两轮独立只读 UI/UX 复审（无残余 P0/P1/P2，详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区-nodejs-lts-切换)）。已通过 `bun run build:web` 与 `git diff --check`，绑定与后端契约不变；桌面键盘、窄窗和操作结果见[验收计划](../../WORKSPACE_NODE_DESIGN.md#验收)。
 
 ## 变更与交接说明
 

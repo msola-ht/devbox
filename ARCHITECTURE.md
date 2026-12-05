@@ -121,7 +121,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | 开发工具检测结果 | `DevToolsService` 的会话内结果，按工具单独刷新 |
 | 工具安装任务与最近输出 | `DevToolsService` 按工具和作用范围保留本次运行中最近的任务与输出，页面负责查询与展示 |
 | 工作区工具安装记录 | `DevToolsService` 按工具标识和规范工作区路径保存发行与入口核验信息。Python 另记录 `.venv` 的实例标识和基础构建，见[工作区工具隔离](#工作区工具隔离) |
-| 工作区 Node.js 运行时记录 | `DevToolsService` 按规范工作区路径保存成套发行文件、Node.js/npm 版本、入口和整目录摘要 |
+| 工作区 Node.js 运行时记录 | `DevToolsService` 按规范工作区路径保存活动运行时和上一套可切回的运行时。记录包含发行包、Node.js/npm 版本、入口和整目录摘要 |
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
 | 已保存的代理设置和写入状态 | 应用级 React Context，供侧栏与设置页读取 |
 | 系统代理展示结果 | `ProxyService` 管理 30 秒缓存，前端共享最新展示结果 |
@@ -289,9 +289,13 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 
 #### 工作区 Node.js 和 npm
 
-`node_release` 在 macOS 13.5+、Windows 10+ 和 Ubuntu 20.04+ 的 amd64、arm64 上启用。渠道跟随 Node.js 24 LTS 补丁版，从官方 `SHASUMS256.txt` 匹配并校验可移植发行包，发布到 `<工作区>/.local/opt/node`。终端入口位于 Unix 的 `bin/` 或 Windows 发行根；Windows 的 npm/npx 启动器直接调用随包的 `node.exe` 和 CLI。应用提示将入口目录放到当前终端 PATH 前面，不修改系统和 Shell 设置。`npm install -g` 需要另选前缀，以免把包写进受管目录并阻止后续维护。
+`node_release` 在 macOS 13.5+、Windows 10+ 和 Ubuntu 20.04+ 的 amd64、arm64 上启用。在线安装和切换提供仍在维护的 Node.js 22、24、26 LTS，首装默认 24。更新跟踪当前主版本。后端从官方发行索引选择带 LTS 标记的最高稳定版本，再从该精确版本的 `SHASUMS256.txt` 匹配并校验平台发行包。结束维护的主版本退出在线安装和更新，本地检测、卸载和切回仍可用。
 
-两张卡片共用 `(node, project)` 任务与检测快照，分别展示 Node.js 和 npm 版本，只有 Node.js 卡片提供管理入口。`getScopedToolInstallOptions()` 返回两项；工作区的 `DetectScopedTool` 分别投影入口，`Start`、`Get` 和 `Cancel` 使用同一任务。检测按记录校验入口，不执行安装文件。任一卡片主动检测后，另一张按同一工作区读取缓存；全部刷新只由 Node.js 触发采集。发布及回退后使该工作区和全局的相关缓存失效。全局发现和维护保持独立。
+Node.js、npm 和 npx 整套发布到 `<工作区>/.local/opt/node`。终端入口位于 Unix 的 `bin/` 或 Windows 发行根，Windows 的 npm/npx 启动器直接调用随包的 `node.exe` 和 CLI。应用提示将入口目录放到当前终端 PATH 前面。`npm install -g` 需要另选前缀，以免把包写进受管目录并阻止后续维护。
+
+两张卡片共用 `(node, project)` 任务和检测快照，分别展示 Node.js 和 npm 版本，管理入口在 Node.js 卡片。`detectScopedTool` 为 Node.js 返回 `workspaceNode`、`projectRevision` 和入口。首装指定主版本和跨主版本切换通过 `startWorkspaceNodeAction(project, action, major, projectRevision)` 提交，切回传 `restore_node` 和主版本参数 `0`。原调用继续处理默认安装、同主版本更新和卸载。检测按记录校验入口，本地读取和切回均可离线使用。任一卡片主动检测后，另一张读取共享快照。发布及回退后使工作区和全局相关缓存失效。
+
+跨主版本发布后，活动记录同时引用本次移出的运行时，同主版本更新沿用已有引用。切回时按确认的修订号、目录身份和整树摘要核对上一套，将两套目录交换后更新同一份记录。备份校验失败时，会话内的检测结果通过 `workspaceNode.previousIssue` 返回原因和可核验的路径，并收起切回入口。主动刷新重新核验这套备份。旧版 24.x 安装记录可直接读取。更早的运行时沿用目录事务的保留方式，位置见任务日志。
 
 下载写入目标文件系统的私有暂存目录，校验和解包使用同一个已打开的文件。Windows 创建时应用受保护的当前用户 ACL；macOS 按已打开的目录检查是否带有扩展 ACL，不能确认私有时停止。首次安装不覆盖已有目录；更新在下载前核对整树，同版本返回前复核入口和目录身份，更新或卸载移走旧目录后再核对实际移走的树。无覆盖发布整套目录并更新记录，失败时尝试恢复原目录；恢复未完成时报告实际保留位置。曾发布过的树不自动递归清理：更新和卸载后保留旧树，回退时保留已短暂发布的新树；确认没有进程使用后可手动清理。目录事务复用原有取消和退出边界，独立二进制的维护规则不变。
 
