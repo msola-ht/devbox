@@ -120,7 +120,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | Shell PATH 标记块 | `ShellEnvService` 按用户显式操作读写 Unix 登录 Shell 配置文件（Zsh 的 `.zshrc`，Bash 的 `.bash_profile`、`.bash_login`、`.profile` 或 `.bashrc`）中的 `# >>> devbox path >>>` 标记块；修改已有文件时在同目录保留恢复副本 |
 | 开发工具检测结果 | `DevToolsService` 的会话内结果，按工具单独刷新 |
 | 工具安装任务与最近输出 | `DevToolsService` 按工具和作用范围保留本次运行中最近的任务与输出，页面负责查询与展示 |
-| 工作区工具安装记录 | `DevToolsService` 按工具标识和规范工作区路径保存版本、平台、发行文件名和入口摘要，见[工作区工具隔离](#工作区工具隔离) |
+| 工作区工具安装记录 | `DevToolsService` 按工具标识和规范工作区路径保存发行与入口核验信息。Python 另记录 `.venv` 的实例标识和基础构建，见[工作区工具隔离](#工作区工具隔离) |
 | 工作区 Node.js 运行时记录 | `DevToolsService` 按规范工作区路径保存成套发行文件、Node.js/npm 版本、入口和整目录摘要 |
 | 代理设置 | `ProxyService` 和 `os.UserConfigDir()/devbox/proxy.json` |
 | 已保存的代理设置和写入状态 | 应用级 React Context，供侧栏与设置页读取 |
@@ -272,11 +272,11 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 - `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
 
-演进约定：开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在工作区模式下于顶部摘要行单行展示就绪数、目录路径及复制/打开快捷操作，并由后端 `DevToolsService.getScopedToolInstallOptions()` 动态决定哪些工具启用目录隔离安装（未支持目录隔离的工具自动回退全局检测与渠道）。后续接入其他工具的目录隔离检测、安装或运行时，统一复用 `ApplyHomeEnv` 构造子进程环境，仅在实测工具不识别 `HOME` 时按需追加个别工具专属变量。
+开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在工作区模式下展示就绪数、目录路径及复制／打开快捷操作。通用工具通过 `DevToolsService.getScopedToolInstallOptions()` 启用目录隔离，未支持的工具继续使用全局检测与渠道。工作区 Python 始终检测所选目录，创建资格不影响读取、任务回读或离线移除。确实需要在工作区运行的子进程可复用 `ApplyHomeEnv`；Python 的准备命令在应用私有目录运行。
 
 ### 工作区工具隔离
 
-`DevToolsService` 使用统一的按作用域检测与多动作任务接口。macOS、Linux 和 Windows 的 amd64 与 arm64 支持 uv（`astral`）、ripgrep、jq 和 GitHub CLI（`github_release`）的工作区安装、替换、更新和卸载。工作区工具定义入口文件，渠道准备并校验文件，工作区事务负责发布、卸载和恢复。Node.js 和 npm 成套维护，pnpm 单独维护其发行目录，其他工具继续使用既有全局渠道。工作区安装管理的是工具文件，例如 GitHub CLI 的登录和配置不随安装目录迁移。
+`DevToolsService` 使用统一的按作用域检测与多动作任务接口。macOS、Linux 和 Windows 的 amd64 与 arm64 支持 uv（`astral`）、ripgrep、jq 和 GitHub CLI（`github_release`）的工作区安装、替换、更新和卸载。工作区工具定义入口文件，渠道准备并校验文件，工作区事务负责发布、卸载和恢复。Node.js 和 npm 成套维护，pnpm 单独维护其发行目录，Python 只管理工作区的标准 `.venv`。工作区安装管理的是工具文件，例如 GitHub CLI 的登录和配置不随安装目录迁移。
 
 - **落盘位置**：`<工作区>/.local/bin/`，入口为 `uv`、`uvx`、`rg`、`jq`、`gh`；Windows 使用对应的 `.exe`。检测返回会话内 `projectRevision`，工作区身份、入口身份或检测状态发生变化时更新版本；`unverified` 快照也绑定各现有入口的内容摘要，内容变化时即使文件元数据相同也更新版本。提交用该版本取得检测快照；替换要求快照为 `unverified`，并在下载前核对目录、入口身份和内容。前端在替换弹窗打开期间保留原快照版本；检测失败时暂停操作，检测恢复后若版本变化，要求用户重新确认再提交。任务通过受限目录根执行检查、暂存、发布和清理。目录发生变化或工具路径包含符号链接时，返回具体错误。同一工具目录的文件操作共用一个安装槽位。
 - **下载与校验**：[binary_release.go](internal/devtools/binary_release.go) 复用 [github_release.go](internal/devtools/github_release.go) 通过应用代理从 GitHub 的最新发行版跳转取得版本，下载并核验官方 SHA-256。[发行配置](internal/devtools/binary_release_sources.go) 定义平台文件名、校验文件和包内入口：uv 和 ripgrep 使用各包的 `.sha256`，jq 和 GitHub CLI 从发行版校验清单匹配完整文件名。jq 发布独立可执行文件，归档发行包仅提取工具所需的普通文件。
@@ -302,6 +302,16 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 入口与 `dist/` 发布到 `<工作区>/.local/opt/pnpm`，不调用安装脚本，不修改 PATH、项目版本声明、依赖、缓存或用户配置。前端显示受管版本、可复制的终端目录和卸载保留提示。普通检测只读记录、主入口和随附 `node-gyp` 的启动器及脚本；不启动 pnpm。安装结果表示文件校验通过，不能替代原生运行验证。
 
 本地检测和离线卸载不依赖发行服务或其当前主版本。首装前允许其他工具创建原来不存在的共享父目录，仍核对 pnpm 目标身份。更新与卸载前核验整树；安装和更新还须在双包准备与系统检查通过后才进入共用目录提交。同版本复检后不下载、不自动降级。未知或关键文件已变化的树不覆盖；只有确认目录身份后，卡片才提供可复制的原目录路径。提交失败尝试回退，未恢复时在任务输出标明保留位置。提交或回退后使本工作区及 pnpm 的全局检测缓存失效；全局检测的搜索路径、离线探测和安装渠道保持原样。
+
+#### 工作区 Python
+
+Python 卡片读取所选工作区根的 `.venv` 和该工作区已保留的环境。[`detectScopedTool("python", project, refresh)`](internal/devtools/install_catalog.go) 返回状态、`projectRevision`、新建候选及已核验的备份；主动刷新同时复检工作区 uv，普通读取复用已有结果。[`startWorkspacePythonAction(project, action, targetID, projectRevision)`](internal/devtools/workspace_python.go) 沿用确认时的快照：创建（`install`）和新建版本后切换（`update`）传构建 ID；移除当前环境（`uninstall`）传空串；恢复（`restore_venv`）和永久删除备份（`delete_venv_backup`）传备份 ID。任务按 `(python, project)` 回读与取消；全局 Python 不变。
+
+[`python_uv`](internal/devtools/python_uv.go) 提供 macOS 13+、Windows 10 1709+ x64／Windows 11+ arm64、Ubuntu 20.04+ glibc amd64／arm64 的候选，兼容性还由私有运行验证确认。首版候选固定到 uv 0.13.12 元数据中的原生 CPython 3.11–3.14 稳定构建，适配器使用已核验的工作区 uv 0.13.12 或以上副本。ARM64 主机仿真运行 x64 版 Devbox 时，卡片提示换用 ARM64 版才可创建或切换；已有环境的检测和离线移除不受影响。Go 经应用代理下载并核验；uv 离线从单条本地清单安装到应用私有数据目录 `os.UserConfigDir()/devbox/python-runtime/`，再以精确补丁和平台创建空环境。已用构建保留原路径，Go 复制已验证的空环境到工作区同盘暂存；外部命令不访问工作区的项目配置或写入工作区。
+
+安装记录绑定实例标记、基础构建、`pyvenv.cfg` 和解释器入口。检测不执行工作区入口，也不校验依赖目录；基础解释器缺失时，当前环境仍可移除，备份仍可删除。备份记录保存在应用配置中，目录仍在工作区同盘。备份列表独立限时，只读目录身份、实例标记及基础解释器状态；保留已读结果和当前环境状态。操作前复核确认的目录身份及完整入口记录。旧版无记录的目录和不明故障现场不自动接管。
+
+新建、切换、移除和恢复沿用[目录事务](internal/devtools/workspace_bundle.go)：保存当前记录、移走旧目录、无覆盖发布、复核后写活动记录。恢复把选中的备份连同依赖移动到标准 `.venv`，若有受管活动环境则将其保留，后续可切回；非受管 `.venv` 阻止恢复。发布失败无覆盖退回原位，无法退回时保留现场并报告。永久删除在原受管备份容器内移入 `deleting` 再删除，不遍历链接或跨挂载；失败后标为「删除未完成」，可继续删除，不能恢复。恢复、删除、移除不依赖 uv 或网络。正常退出等待提交和回退，切页不取消任务。不会自动清理备份，也不修改项目声明、锁文件、系统 PATH 或用户级 Python 安装设置。
 
 ## 代理设置
 

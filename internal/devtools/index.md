@@ -27,7 +27,7 @@
 - [binary_release_sources.go](binary_release_sources.go) 定义 uv、ripgrep、jq 和 GitHub CLI 的官方文件名、校验文件和包内入口。
 - [node_release.go](node_release.go) 从 Node.js 24 LTS 官方清单选择平台发行包，在同一私有暂存文件上下载、校验并解包。
 - [node_platform_darwin.go](node_platform_darwin.go)、[node_platform_windows.go](node_platform_windows.go)、[node_platform_other.go](node_platform_other.go) 核对官方 Node.js 渠道支持的最低系统版本。
-- [workspace_bundle.go](workspace_bundle.go) 提供私有归档下载、目录摘要、整目录发布和回退，供 Node.js 与 pnpm 组合使用。
+- [workspace_bundle.go](workspace_bundle.go) 提供私有归档下载、目录摘要、整目录发布和回退，供 Node.js、pnpm 和工作区 Python 组合使用。
 - [scoped_node_record.go](scoped_node_record.go) 校验工作区 Node.js 和 npm 的入口与安装记录。
 - [scoped_node_install.go](scoped_node_install.go) 按同一任务安装、更新或卸载 Node.js 和 npm，整目录发布并在失败时恢复。
 - [pnpm_release.go](pnpm_release.go) 从 npm Registry 验签并准备同版本的 pnpm 主程序与随附工具。
@@ -35,6 +35,11 @@
 - [pnpm_platform_darwin.go](pnpm_platform_darwin.go)、[pnpm_platform_linux.go](pnpm_platform_linux.go)、[pnpm_platform_windows.go](pnpm_platform_windows.go)、[pnpm_platform_other.go](pnpm_platform_other.go) 判断工作区渠道适用性，核对各平台候选二进制的兼容条件。
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。
+- [workspace_python.go](workspace_python.go) 编排标准 `.venv` 的候选、确认、任务和目录提交。
+- [workspace_python_backup.go](workspace_python_backup.go) 读取和核验保留的 Python 环境，管理备份记录与显式删除。
+- [workspace_venv.go](workspace_venv.go) 校验环境归属与入口，复制已准备的空环境。
+- [python_uv.go](python_uv.go) 通过已核验的工作区 uv 离线安装固定构建、准备并验证空环境；[候选目录](python_uv_builds.json)来自 uv 0.13.12 的官方元数据。
+- [python_platform_darwin.go](python_platform_darwin.go)、[python_platform_windows.go](python_platform_windows.go)、[python_platform_other.go](python_platform_other.go) 选择支持的原生 Python 平台。
 - [apple_tools.go](apple_tools.go) 为 Git 和 Python 定位 Apple 开发工具目录中的实际命令。
 - [homebrew.go](homebrew.go) 检测 Homebrew，并保存安装后复检使用的路径和 Cellar 位置。
 - [homebrew_install.go](homebrew_install.go) 执行 Homebrew 安装，协调同前缀任务，并复检已安装入口。

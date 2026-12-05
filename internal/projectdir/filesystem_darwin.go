@@ -13,6 +13,14 @@ import (
 
 const fileCheckFlags = unix.O_NONBLOCK
 
+func directoryMountID(dir *os.File) (string, error) {
+	var stat unix.Statfs_t
+	if err := unix.Fstatfs(int(dir.Fd()), &stat); err != nil {
+		return "", err
+	}
+	return fmt.Sprint(stat.Fsid.Val), nil
+}
+
 type darwinACLCalls struct {
 	get   func(int32) uintptr
 	free  func(uintptr) int32

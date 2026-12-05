@@ -5,6 +5,7 @@
 
 ## 当前状态
 
+- **工作区 Python**：`feat/workspace-python` 已接入新建版本后切换、保留、恢复和永久删除备份。见[前端接入](frontend.md#工作区-python)；下一步是 macOS、Windows、Ubuntu 实机验收。
 - **已完成** 核对系统信息和系统代理接口，回复两项前端待确认问题。
 - **默认工作区**：`feat/default-workspace` 已完成前后端接入，并通过后端静态复核。用户可从作用范围菜单一键使用默认工作区，启动时不自动创建。
 - **jq / GitHub CLI**：`feat/default-workspace` 的工作区安装选项已包含 `jq` 和 `gh`；现有开发工具卡片按渠道自动接入。
@@ -25,10 +26,16 @@
 
 ## 接口变更通知
 
+- `[已解决]` **工作区 Python**。`detectScopedTool("python", project, refresh)` 返回状态、候选、已保留的环境和修订号，主动刷新同时复检工作区 uv。`startWorkspacePythonAction(project, action, targetID, projectRevision)` 用同一个入口提交：创建或新建版本后切换传构建 ID，移除传空串，恢复或删除备份传备份 ID。新增能力已接入[生成绑定](../../src/mygo.ts)及前端；恢复与删除不依赖 uv，备份无可信记录时不接管。见[行为契约](../../ARCHITECTURE.md#工作区-python)。
 - PR #6 保持公共方法签名，生成类型新增 `PathStatus.backupPath?: string`。PR #7 已完成前端适配。
 - `[已解决]` **使用默认工作区**。[作用范围菜单](../../src/features/workspace/scope-switcher.tsx)仅在用户点击时调用 `ProjectDialog.ensureDefaultDirectory.with({ signal })()`；已列为当前或最近目录时不重复显示入口。[作用范围状态](../../src/features/workspace/environment-scope.tsx)仅在请求仍有效时保存后端返回的规范绝对路径并切换；切回全局会取消请求并忽略迟到结果，失败时保留当前环境并提示。启动恢复仍只校验，不自动创建。后端已核对生成绑定、菜单、请求状态和保存路径；前端构建与验证范围见[前端记录](frontend.md#变更与交接说明)。
 - **jq / GitHub CLI 工作区安装**。`getScopedToolInstallOptions()` 在 macOS、Linux 和 Windows 的 amd64／arm64 返回 `jq`、`gh` 的 `github_release`。已核对现有卡片沿用工作区安装、替换确认、更新和卸载，切回全局后恢复原检测和渠道；工作区中只支持全局安装的工具会提示操作目标。GitHub CLI 安装只管理 `gh` 可执行文件，不改变其登录配置。见[全量复审与验证](../../BACKEND_REVIEW.md#jq-与-github-cli-工作区安装全量复审)。
 - **工作区 Node.js 和 npm**。`node_release` 在 macOS 13.5+、Windows 10+、Ubuntu 20.04+ 的 amd64／arm64 为两张卡片返回工作区能力；对同一工作区使用同一任务和修订号，前端从 Node.js 卡片提交。更新、卸载保留旧目录，位置见任务输出。生成绑定只扩展 `InstallChannel`；全局调用语义不变。详情见[行为契约](../../ARCHITECTURE.md#工作区-nodejs-和-npm)及[复审与验证](../../BACKEND_REVIEW.md#工作区-nodejs-与-npm)。
+
+## 工作区 Python 前端复审交接
+
+- `[已解决]` **工作区 Python 前端专项复审**。`feat/workspace-python` 上的[前端交接](frontend.md#工作区-python)已确认两项修复：新任务返回前只显示等待输出，取消时保留当前任务日志；检测重试期间保留提示区和按钮。后端复核确认仍沿用原有任务、刷新和生成绑定。`bun run build:web` 与 `git diff --check` 通过，详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区-python)。
+- 前后端下一步按[验收计划](../../WORKSPACE_PYTHON_DESIGN.md#验收)推进 macOS、Windows、Ubuntu 实机验收。备份操作按检测时的目录身份复核；删除在原受管容器内保留待删除状态，不能跨挂载点。备份独立限时，读取不全时仍可使用活动环境的结果。
 
 ## 工作区 pnpm 前端独立审查
 

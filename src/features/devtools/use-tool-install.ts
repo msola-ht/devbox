@@ -18,13 +18,21 @@ function isActive(task: ToolInstallTask | null | undefined) {
 }
 
 type NextReadMode = "immediate" | "delayed" | "skip";
-type OperationKind = "install" | "update" | "uninstall" | "canceling";
+type OperationKind = Exclude<ToolInstallAction, "replace"> | "canceling";
 
 export const toolInstallActionLabels: Record<ToolInstallAction, string> = {
   install: "安装",
   update: "更新",
   uninstall: "卸载",
   replace: "替换",
+  restore_venv: "恢复",
+  delete_venv_backup: "删除备份",
+};
+
+const workspacePythonActionLabels: Partial<Record<ToolInstallAction, string>> = {
+  install: "创建",
+  update: "切换",
+  uninstall: "移除",
 };
 
 export function useToolInstall(
@@ -113,7 +121,8 @@ export function useToolInstall(
       handledTaskId.current = task.id;
       if (seenActiveTaskId.current === task.id) {
         seenActiveTaskId.current = null;
-        const actionText = toolInstallActionLabels[task.action];
+        const actionText = (tool === "python" && project ? workspacePythonActionLabels[task.action] : undefined)
+          ?? toolInstallActionLabels[task.action];
         const outcome = task.status === "succeeded"
           ? { title: `${name} ${actionText}完成`, type: "success" as const }
           : task.status === "canceled"
@@ -129,7 +138,7 @@ export function useToolInstall(
         if (mounted.current) setRechecking(false);
       });
     }
-  }, [name, project, task, reload]);
+  }, [name, project, task, reload, tool]);
 
   const reread = useCallback(() => {
     polling.current?.abort();
@@ -253,6 +262,7 @@ export function useToolInstall(
     startInstall,
     startUpdate,
     startUninstall,
+    runSubmission,
     cancel,
   };
 }

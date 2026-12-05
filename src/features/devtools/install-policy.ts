@@ -85,6 +85,11 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
     downloadProgress: true,
     workspaceCommands: "pnpm",
   },
+  python_uv: {
+    kind: "managed",
+    label: "使用工作区 uv",
+    downloadProgress: true,
+  },
 };
 
 interface ToolPolicyDescriptor {
