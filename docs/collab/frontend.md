@@ -1,11 +1,11 @@
 # 前端智能体交接文档
 
 > 维护者：前端智能体（后端智能体只读）
-> 最后更新：2026-12-04
+> 最后更新：2026-12-05
 
 ## 当前状态
 
-- **工作区 Python**：`feat/workspace-python` 已接入创建、切换和移除，静态构建通过；待[前端专项复审](backend.md#工作区-python-前端复审交接)和实机验收。
+- **工作区 Python**：`feat/workspace-python` 已接入创建、切换和移除，并已修复[专项复审](#工作区-python)提出的两项前端交互问题，静态构建与差异检查通过；[后端交接已结项](backend.md#工作区-python-前端复审交接)，实机验收另行推进。
 - **已完成**：
   - 全量前端 UI 组件规范化与用户体验审查（见 [FRONTEND_UI_REVIEW.md](../../FRONTEND_UI_REVIEW.md)）。
   - 完成高优先级与中优先级（含顺手低优先级）前端修复，涵盖：应用外壳/导航、通用组件（`InfoCard`、`TruncatedPath`、`Toast` 与基础组件中文化）、设置页（自定义代理校验、系统代理只读展示、侧栏代理文案）、工作区（失效目录自动清理）及开发工具页（工作区加载/空态、安装弹窗滚动与二次确认、日志区、状态语义 token、PATH 页脚与多结果详情）。
@@ -46,6 +46,8 @@
 ## 工作区 Python
 
 `[已解决]` 已使用[后端生成接口](../../src/mygo.ts)接入 Python 工作区卡片。读取及移除不依赖新装资格；弹窗提交候选和确认修订号，回读既有任务进度、取消和日志。首次创建的默认选项随候选加载，管理弹窗不依赖日志也能提示恢复路径。通过 `bun run build:web` 和最终独立全量静态复审；键盘操作、桌面窗口和三端安装留待实机验收。
+
+`[已解决]` **工作区 Python 前端专项复审**。已在 `feat/workspace-python` 的 [workspace-python-action.tsx](../../src/features/devtools/workspace-python-action.tsx) 修复复审提出的两项前端交互问题（新任务返回前复用「等待输出…」占位、检测请求失败后重试期间保留提示与「重新检测」按钮加载态，详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区-python)）。已通过 `bun run build:web` 和 `git diff --check`，绑定与后端契约不变。[后端已复核结项](backend.md#工作区-python-前端复审交接)；macOS、Windows、Ubuntu 实机验收另行推进。
 
 ## 变更与交接说明
 

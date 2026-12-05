@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- **工作区 Python**：`feat/workspace-python` 已完成 Go 渠道、生成绑定和[前端接入](frontend.md#工作区-python)。下一步是[前端专项复审](#工作区-python-前端复审交接)；三端实机验收尚未开始。
+- **工作区 Python**：`feat/workspace-python` 已完成 Go 渠道、生成绑定和[前端接入](frontend.md#工作区-python)，[前端专项复审](#工作区-python-前端复审交接)已结项。下一步是 macOS、Windows、Ubuntu 实机验收。
 - **已完成** 核对系统信息和系统代理接口，回复两项前端待确认问题。
 - **默认工作区**：`feat/default-workspace` 已完成前后端接入，并通过后端静态复核。用户可从作用范围菜单一键使用默认工作区，启动时不自动创建。
 - **jq / GitHub CLI**：`feat/default-workspace` 的工作区安装选项已包含 `jq` 和 `gh`；现有开发工具卡片按渠道自动接入。
@@ -34,8 +34,8 @@
 
 ## 工作区 Python 前端复审交接
 
-- `[待确认]` **工作区 Python 前端专项复审**。在 `feat/workspace-python` 上以 `707ee08` 为实现基线，按[工作区 Python 行为契约](../../ARCHITECTURE.md#工作区-python)和[生成绑定](../../src/mygo.ts)做只读全量复审。重点核对工作区与全局隔离、候选晚到与确认过期、已有环境的离线移除、下载与准备的进度切换、取消、切页回读、重启后的恢复指引，以及对 uv、Node.js／npm、pnpm 通用卡片的影响。发现跨端问题时，指出具体字段或调用语义及建议归属。
-- 已有[独立全量静态复审](../../BACKEND_REVIEW.md#工作区-python)与前端构建结果。桌面交互、键盘／窄窗口及三端实际安装与故障恢复仍待验收；前端专项复审先给出问题和建议，代码修复另行确认。
+- `[已解决]` **工作区 Python 前端专项复审**。`feat/workspace-python` 上的[前端交接](frontend.md#工作区-python)已确认两项修复：新任务返回前只显示等待输出，取消时保留当前任务日志；检测重试期间保留提示区和按钮。后端复核确认仍沿用原有任务、刷新和生成绑定。`bun run build:web` 与 `git diff --check` 通过，详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区-python)。
+- 前后端下一步按[验收计划](../../WORKSPACE_PYTHON_DESIGN.md#验收)推进 macOS、Windows、Ubuntu 实机验收，覆盖安装、激活、故障恢复及键盘／窄窗交互。
 
 ## 工作区 pnpm 前端独立审查
 

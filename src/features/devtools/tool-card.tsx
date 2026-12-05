@@ -203,7 +203,8 @@ export function ToolCard({
               <WorkspacePythonAction
                 project={scopedProject}
                 result={summary}
-                ready={!detecting && !requestFailed}
+                ready={!detecting}
+                requestFailed={requestFailed}
                 reload={reloadAfterInstall}
                 refresh={refreshResults}
               />
