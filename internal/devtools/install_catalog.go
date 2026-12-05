@@ -393,7 +393,7 @@ func (s *Service) DetectScopedTool(ctx context.Context, tool InstallTool, projec
 		target := scopedInstallTarget(tool, project)
 		owner := installRecipes[target.tool]
 		if owner.detectScoped != nil && len(owner.matchingScopedSpecs(detectHostPlatform())) > 0 {
-			observed, err := s.detectInDirectory(ctx, target, refresh, owner.detectScoped)
+			observed, err := s.detectInDirectory(ctx, target, refresh, owner.detectScoped, nil)
 			if err != nil {
 				return nil, err
 			}

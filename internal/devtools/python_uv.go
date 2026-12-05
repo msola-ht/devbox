@@ -96,7 +96,7 @@ func uvWorkspacePythonOptions(ctx context.Context, s *Service, project string, r
 	if len(candidates) == 0 {
 		return nil, "当前平台没有兼容的 Python 构建。"
 	}
-	uv, err := s.detectInDirectory(ctx, scopedInstallTarget(toolUV, project), refresh, scopedUV.inspect)
+	uv, err := s.detectInDirectory(ctx, scopedInstallTarget(toolUV, project), refresh, scopedUV.inspect, nil)
 	if err != nil || uv.result.Status != statusAvailable || !supportsPythonUV(uv.result.Version) {
 		return nil, "请先在工作区 uv 卡片安装或更新到 uv " + minWorkspacePythonUV + " 或更新版本。"
 	}

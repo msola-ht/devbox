@@ -9,6 +9,10 @@ import (
 
 const fileCheckFlags = 0
 
+func directoryMountID(*os.File) (string, error) { return "", errors.ErrUnsupported }
+
+func nativeDirectoryIdentity(*os.File) (string, error) { return "", errors.ErrUnsupported }
+
 func createPrivateDirectory(*os.Root, string) (*os.Root, error) {
 	return nil, errors.ErrUnsupported
 }

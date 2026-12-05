@@ -305,11 +305,13 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 
 #### 工作区 Python
 
-Python 卡片只读所选工作区根的 `.venv`。[`detectScopedTool("python", project, refresh)`](internal/devtools/install_catalog.go) 返回该目录的状态、`projectRevision` 及候选信息。主动刷新同时复检可用的工作区 uv；普通读取复用已有结果。缺少工作区 uv 或兼容构建时仍显示受管环境和任务，非受管环境只提示备份移开。[`startWorkspacePythonAction(project, action, candidateID, projectRevision)`](internal/devtools/workspace_python.go) 以确认时的快照启动创建（`install`）、切换（`update`）或移除（`uninstall`，候选 ID 为空），同一构建不重建。任务按 `(python, project)` 回读与取消；全局 Python 的检测与安装接口不变。
+Python 卡片读取所选工作区根的 `.venv` 和该工作区已保留的环境。[`detectScopedTool("python", project, refresh)`](internal/devtools/install_catalog.go) 返回状态、`projectRevision`、新建候选及已核验的备份；主动刷新同时复检工作区 uv，普通读取复用已有结果。[`startWorkspacePythonAction(project, action, targetID, projectRevision)`](internal/devtools/workspace_python.go) 沿用确认时的快照：创建（`install`）和新建版本后切换（`update`）传构建 ID；移除当前环境（`uninstall`）传空串；恢复（`restore_venv`）和永久删除备份（`delete_venv_backup`）传备份 ID。任务按 `(python, project)` 回读与取消；全局 Python 不变。
 
 [`python_uv`](internal/devtools/python_uv.go) 提供 macOS 13+、Windows 10 1709+ x64／Windows 11+ arm64、Ubuntu 20.04+ glibc amd64／arm64 的候选，兼容性还由私有运行验证确认。首版候选固定到 uv 0.13.12 元数据中的原生 CPython 3.11–3.14 稳定构建，适配器使用已核验的工作区 uv 0.13.12 或以上副本。ARM64 主机仿真运行 x64 版 Devbox 时，卡片提示换用 ARM64 版才可创建或切换；已有环境的检测和离线移除不受影响。Go 经应用代理下载并核验；uv 离线从单条本地清单安装到应用私有数据目录 `os.UserConfigDir()/devbox/python-runtime/`，再以精确补丁和平台创建空环境。已用构建保留原路径，Go 复制已验证的空环境到工作区同盘暂存；外部命令不访问工作区的项目配置或写入工作区。
 
-安装记录绑定实例标记、基础构建、`pyvenv.cfg` 和解释器入口。检测不执行工作区入口，也不校验依赖目录；基础解释器缺失时标为运行受限，但仍可移除。发布沿用[目录事务](internal/devtools/workspace_bundle.go)：移走旧目录、无覆盖发布、复核新入口、写记录。移出或回退时，如果移入私有暂存的实际目录与预期不符，先尝试无覆盖放回实际目录，再处理旧备份；放不回时保留现场并报告位置。切换和移除保留旧环境于 `.devbox-venv-*/old`，重启后仍可在管理弹窗查看手动恢复指引；不会自动回放。正常退出等待已进入的提交或恢复，切页不取消任务。不修改项目声明、锁文件、系统 PATH 或用户级 Python 安装设置。
+安装记录绑定实例标记、基础构建、`pyvenv.cfg` 和解释器入口。检测不执行工作区入口，也不校验依赖目录；基础解释器缺失时，当前环境仍可移除，备份仍可删除。备份记录保存在应用配置中，目录仍在工作区同盘。备份列表独立限时，只读目录身份、实例标记及基础解释器状态；保留已读结果和当前环境状态。操作前复核确认的目录身份及完整入口记录。旧版无记录的目录和不明故障现场不自动接管。
+
+新建、切换、移除和恢复沿用[目录事务](internal/devtools/workspace_bundle.go)：保存当前记录、移走旧目录、无覆盖发布、复核后写活动记录。恢复把选中的备份连同依赖移动到标准 `.venv`，若有受管活动环境则将其保留，后续可切回；非受管 `.venv` 阻止恢复。发布失败无覆盖退回原位，无法退回时保留现场并报告。永久删除在原受管备份容器内移入 `deleting` 再删除，不遍历链接或跨挂载；失败后标为「删除未完成」，可继续删除，不能恢复。恢复、删除、移除不依赖 uv 或网络。正常退出等待提交和回退，切页不取消任务。不会自动清理备份，也不修改项目声明、锁文件、系统 PATH 或用户级 Python 安装设置。
 
 ## 代理设置
 

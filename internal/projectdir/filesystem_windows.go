@@ -2,6 +2,7 @@ package projectdir
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"unsafe"
 
@@ -9,6 +10,18 @@ import (
 )
 
 const fileCheckFlags = 0
+
+// Windows volume mounts and junctions are reparse entries, not directories
+// according to os.Lstat. The tree walk removes the named entry, not its target.
+func directoryMountID(*os.File) (string, error) { return "", nil }
+
+func nativeDirectoryIdentity(dir *os.File) (string, error) {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(dir.Fd()), &info); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d:%d:%d", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
+}
 
 func createPrivateDirectory(parent *os.Root, name string) (*os.Root, error) {
 	rootHandle, err := parent.Open(".")

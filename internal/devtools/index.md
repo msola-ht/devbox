@@ -36,6 +36,7 @@
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。
 - [workspace_python.go](workspace_python.go) 编排标准 `.venv` 的候选、确认、任务和目录提交。
+- [workspace_python_backup.go](workspace_python_backup.go) 读取和核验保留的 Python 环境，管理备份记录与显式删除。
 - [workspace_venv.go](workspace_venv.go) 校验环境归属与入口，复制已准备的空环境。
 - [python_uv.go](python_uv.go) 通过已核验的工作区 uv 离线安装固定构建、准备并验证空环境；[候选目录](python_uv_builds.json)来自 uv 0.13.12 的官方元数据。
 - [python_platform_darwin.go](python_platform_darwin.go)、[python_platform_windows.go](python_platform_windows.go)、[python_platform_other.go](python_platform_other.go) 选择支持的原生 Python 平台。

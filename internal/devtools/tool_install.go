@@ -15,10 +15,12 @@ type ToolInstallStatus string
 type ToolInstallAction string
 
 const (
-	installAction   ToolInstallAction = "install"
-	updateAction    ToolInstallAction = "update"
-	uninstallAction ToolInstallAction = "uninstall"
-	replaceAction   ToolInstallAction = "replace"
+	installAction          ToolInstallAction = "install"
+	updateAction           ToolInstallAction = "update"
+	uninstallAction        ToolInstallAction = "uninstall"
+	replaceAction          ToolInstallAction = "replace"
+	restoreVenvAction      ToolInstallAction = "restore_venv"
+	deleteVenvBackupAction ToolInstallAction = "delete_venv_backup"
 )
 
 const (

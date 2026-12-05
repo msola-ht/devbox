@@ -18,13 +18,15 @@ function isActive(task: ToolInstallTask | null | undefined) {
 }
 
 type NextReadMode = "immediate" | "delayed" | "skip";
-type OperationKind = "install" | "update" | "uninstall" | "canceling";
+type OperationKind = Exclude<ToolInstallAction, "replace"> | "canceling";
 
 export const toolInstallActionLabels: Record<ToolInstallAction, string> = {
   install: "安装",
   update: "更新",
   uninstall: "卸载",
   replace: "替换",
+  restore_venv: "恢复",
+  delete_venv_backup: "删除备份",
 };
 
 const workspacePythonActionLabels: Partial<Record<ToolInstallAction, string>> = {

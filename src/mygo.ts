@@ -114,7 +114,7 @@ export interface ToolEntriesChange {
 }
 
 /** ToolInstallAction identifies the operation performed by an installation task. */
-export type ToolInstallAction = "install" | "update" | "uninstall" | "replace";
+export type ToolInstallAction = "install" | "update" | "uninstall" | "replace" | "restore_venv" | "delete_venv_backup";
 
 /** ToolInstallOption is the installation option exposed on this machine. */
 export interface ToolInstallOption {
@@ -143,6 +143,15 @@ export type ToolSource = "" | "unknown" | "system" | "apple_developer_tools" | "
 /** ToolStatus describes the outcome of detecting a tool. */
 export type ToolStatus = "available" | "not_found" | "failed" | "unsupported" | "project_unavailable" | "unverified" | "execution_blocked";
 
+/** WorkspacePythonBackup describes a verified saved environment, not an install candidate. */
+export interface WorkspacePythonBackup {
+  id: string;
+  version: string;
+  savedAt: number;
+  available: boolean;
+  deleting: boolean;
+}
+
 /** WorkspacePythonCandidate identifies one build offered by a workspace channel. */
 export interface WorkspacePythonCandidate {
   id: string;
@@ -154,6 +163,8 @@ export interface WorkspacePythonCandidate {
 export interface WorkspacePythonOptions {
   candidates: WorkspacePythonCandidate[];
   message: string;
+  backups: WorkspacePythonBackup[];
+  backupMessage?: string;
 }
 
 // ---- Services ----
@@ -242,8 +253,8 @@ export const DevToolsService = {
    * in either global scope (project == "") or a scoped directory.
    */
   startScopedToolAction: bind<[InstallTool, InstallChannel, string, ToolInstallAction, number], ToolInstallTask>("DevToolsService.StartScopedToolAction", (tool: InstallTool, channel: InstallChannel, project: string, action: ToolInstallAction, projectRevision: number) => [tool, channel, project, action, projectRevision]),
-  /** StartWorkspacePythonAction creates, switches, or removes only a standard workspace environment. */
-  startWorkspacePythonAction: bind<[string, ToolInstallAction, string, number], ToolInstallTask>("DevToolsService.StartWorkspacePythonAction", (project: string, action: ToolInstallAction, candidateID: string, projectRevision: number) => [project, action, candidateID, projectRevision]),
+  /** StartWorkspacePythonAction manages a standard environment and its verified backups. */
+  startWorkspacePythonAction: bind<[string, ToolInstallAction, string, number], ToolInstallTask>("DevToolsService.StartWorkspacePythonAction", (project: string, action: ToolInstallAction, targetID: string, projectRevision: number) => [project, action, targetID, projectRevision]),
 } as const;
 
 /** Service exposes workspace directory operations to MyGo. */

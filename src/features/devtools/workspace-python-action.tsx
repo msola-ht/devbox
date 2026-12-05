@@ -1,5 +1,5 @@
 import { AlertCircleIcon, InfoIcon, Settings2Icon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { TruncatedPath } from "@/components/truncated-path";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -18,10 +18,23 @@ import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { DevToolsService, type ToolDetection } from "@/mygo";
+import { DevToolsService, type ToolDetection, type WorkspacePythonBackup } from "@/mygo";
 
 import { ToolInstallOutput } from "./tool-install-output";
 import { useToolInstall } from "./use-tool-install";
+import {
+  WorkspacePythonBackups,
+  pythonBackupSavedAt,
+  type PythonBackupAction,
+} from "./workspace-python-backups";
+
+type Confirmation = { action: "uninstall" } | { action: PythonBackupAction; backup: WorkspacePythonBackup };
+
+const confirmationLabels = {
+  uninstall: { title: "移除当前环境", submit: "确认移除" },
+  restore_venv: { title: "恢复已保留的环境", submit: "确认恢复" },
+  delete_venv_backup: { title: "永久删除环境备份", submit: "永久删除" },
+} as const;
 
 interface WorkspacePythonActionProps {
   project: string;
@@ -41,8 +54,10 @@ export function WorkspacePythonAction({
   refresh,
 }: WorkspacePythonActionProps) {
   const versionFieldId = useId();
+  const bodyRef = useRef<HTMLDivElement>(null);
   const revision = result?.projectRevision ?? 0;
   const options = result?.workspacePython;
+  const backups = options?.backups ?? [];
   const managed = result?.status === "available" || result?.status === "execution_blocked";
   const canCreate = result?.status === "not_found";
   const { task, active, rechecking, operation, readFailed, reread, runSubmission, cancel } =
@@ -50,7 +65,7 @@ export function WorkspacePythonAction({
   const [open, setOpen] = useState(false);
   const [confirmedRevision, setConfirmedRevision] = useState(0);
   const [choice, setChoice] = useState<string | null>(null);
-  const [removing, setRemoving] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [retryingDetection, setRetryingDetection] = useState(false);
 
   const busy = active || operation !== null;
@@ -72,10 +87,17 @@ export function WorkspacePythonAction({
   }, [busy, confirmedRevision, current, open, revision]);
 
   const stale = current && confirmedRevision > 0 && confirmedRevision !== revision;
-  const showRemoving = removing && managed && !stale && !busy;
+  const showConfirmation = !stale && !busy ? confirmation : null;
+  const backup = showConfirmation && "backup" in showConfirmation ? showConfirmation.backup : null;
+  const latestBackup = backup && backups.find(({ id }) => id === backup.id);
+  const canConfirm = current && confirmedRevision > 0 && (
+    showConfirmation?.action === "uninstall" ? managed :
+    showConfirmation?.action === "restore_venv" ? Boolean(latestBackup?.available && (managed || canCreate)) :
+    Boolean(latestBackup)
+  );
   const showOptions =
-    !busy && !showRemoving && (canCreate || managed) && Boolean(options?.candidates.length);
-  const actionLabel = managed ? "切换版本" : "创建环境";
+    !busy && !showConfirmation && (canCreate || managed) && Boolean(options?.candidates.length);
+  const actionLabel = managed ? "新建版本并切换" : "创建环境";
 
   const taskFailed =
     !busy && (task?.status === "failed" || task?.status === "not_detected");
@@ -95,7 +117,11 @@ export function WorkspacePythonAction({
           ? "正在准备切换 Python 版本…"
           : operation === "install"
             ? "正在准备创建 Python 环境…"
-            : task?.message || "正在处理…";
+            : operation === "restore_venv"
+              ? "正在准备恢复环境…"
+              : operation === "delete_venv_backup"
+                ? "正在准备删除环境备份…"
+                : task?.message || "正在处理…";
 
   const triggerDisabled = !result && !task && !busy && !requestFailed && !readFailed;
   const triggerTooltip = busy
@@ -108,8 +134,17 @@ export function WorkspacePythonAction({
           ? "正在检测工作区 Python"
           : "管理工作区 Python";
 
-  const dialogDescription = showRemoving
-    ? "移除后会保留旧目录。请先关闭正在使用这个环境的终端任务和 IDE 进程。"
+  const descriptions = {
+    uninstall: "移除后仍可在这里恢复。请先关闭正在使用这个环境的终端任务和 IDE 进程。",
+    restore_venv: managed
+      ? "原有依赖会随备份恢复；当前环境会保留。请先关闭正在使用当前环境的终端任务和 IDE 进程。"
+      : "恢复到当前工作区的 .venv，保留备份中的依赖。",
+    delete_venv_backup: backup?.deleting
+      ? "继续删除这个备份的剩余文件，不影响当前环境。"
+      : "只删除这个备份和其中的依赖，不影响当前环境。删除后无法恢复。",
+  };
+  const dialogDescription = showConfirmation
+    ? descriptions[showConfirmation.action]
     : result?.status === "available"
       ? `当前目录已安装 Python ${result.version}，仅管理工作区根目录的 .venv。`
       : result?.status === "execution_blocked"
@@ -118,13 +153,19 @@ export function WorkspacePythonAction({
 
   function confirmCurrent() {
     setConfirmedRevision(!busy && current ? revision : 0);
-    setRemoving(false);
+    setConfirmation(null);
     setChoice(null);
+    bodyRef.current?.focus();
+  }
+
+  function leaveConfirmation() {
+    setConfirmation(null);
+    bodyRef.current?.focus();
   }
 
   function changeOpen(next: boolean) {
     if (next) confirmCurrent();
-    else setRemoving(false);
+    else setConfirmation(null);
     setOpen(next);
   }
 
@@ -138,24 +179,19 @@ export function WorkspacePythonAction({
 
   function submit() {
     if (!current || stale || busy || confirmedRevision === 0) return;
+    if (showConfirmation && !canConfirm) return;
     const action =
-      showRemoving && managed
-        ? "uninstall"
-        : candidate && managed
-          ? "update"
-          : candidate && canCreate
-            ? "install"
-            : null;
+      showConfirmation?.action ?? (candidate ? (managed ? "update" : canCreate ? "install" : null) : null);
     if (!action) return;
-    const target = action === "uninstall" ? "" : (candidate?.id ?? "");
+    const target = backup?.id ?? (action === "uninstall" ? "" : (candidate?.id ?? ""));
     const submittedRevision = confirmedRevision;
-    setRemoving(false);
+    setConfirmation(null);
     setChoice(null);
     setConfirmedRevision(0);
     void runSubmission(
       action,
       () => DevToolsService.startWorkspacePythonAction(project, action, target, submittedRevision),
-      action === "uninstall" ? "无法移除 .venv" : "无法启动 Python 环境操作",
+      "无法启动工作区 Python 操作",
     );
   }
 
@@ -190,11 +226,14 @@ export function WorkspacePythonAction({
       </Tooltip>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
         <DialogHeader className="min-w-0 pr-8">
-          <DialogTitle>{showRemoving ? "移除工作区 .venv" : "工作区 Python"}</DialogTitle>
+          <DialogTitle>
+            {showConfirmation ? confirmationLabels[showConfirmation.action].title : "工作区 Python"}
+          </DialogTitle>
           <DialogDescription className="wrap-anywhere">{dialogDescription}</DialogDescription>
         </DialogHeader>
 
         <div
+          ref={bodyRef}
           tabIndex={0}
           className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -203,7 +242,7 @@ export function WorkspacePythonAction({
             <TruncatedPath path={project} copyable />
           </div>
 
-          {!busy && !showRemoving && result?.status === "execution_blocked" && result.message && (
+          {!busy && !showConfirmation && result?.status === "execution_blocked" && result.message && (
             <Alert>
               <InfoIcon aria-hidden />
               <AlertDescription className="wrap-anywhere">{result.message}</AlertDescription>
@@ -230,7 +269,7 @@ export function WorkspacePythonAction({
             </Field>
           )}
 
-          {!busy && !showRemoving && candidate && (
+          {!busy && !showConfirmation && candidate && (
             <p className="text-sm text-muted-foreground wrap-anywhere">
               {managed
                 ? `Python ${result.version} → ${candidate.version}。新环境不继承第三方包；切换前先关闭正在使用旧环境的终端任务和 IDE 进程。`
@@ -238,7 +277,7 @@ export function WorkspacePythonAction({
             </p>
           )}
 
-          {!busy && !showRemoving && !showOptions && !canRetryDetection && (
+          {!busy && !showConfirmation && !showOptions && !canRetryDetection && (
             result?.status === "unverified" && result.message ? (
               <Alert>
                 <InfoIcon aria-hidden />
@@ -256,17 +295,28 @@ export function WorkspacePythonAction({
             )
           )}
 
-          {showRemoving && (
+          {backup && (
+            <p className="text-sm wrap-anywhere">
+              Python {backup.version} · {pythonBackupSavedAt(backup)}
+            </p>
+          )}
+
+          {current && backup && (!latestBackup || (showConfirmation?.action === "restore_venv" && !latestBackup.available)) && (
             <Alert variant="destructive">
               <AlertCircleIcon aria-hidden />
               <AlertDescription className="wrap-anywhere">
-                将移除当前工作区根目录的 .venv，旧目录会保留在{" "}
-                <code className="rounded bg-muted px-1 py-0.5 text-foreground">
-                  .devbox-venv-*/old
-                </code>
-                ，不影响本机全局 Python。
+                {latestBackup ? "备份的基础解释器已不可用。" : "这个备份已不可用，请返回后重新选择。"}
               </AlertDescription>
             </Alert>
+          )}
+
+          {!busy && !showConfirmation && backups.length > 0 && (
+            <WorkspacePythonBackups
+              backups={backups}
+              disabled={!current || stale || confirmedRevision === 0}
+              canRestore={managed || canCreate}
+              onAction={(action, backup) => setConfirmation({ action, backup })}
+            />
           )}
 
           {stale && !busy && (
@@ -278,14 +328,14 @@ export function WorkspacePythonAction({
             </Alert>
           )}
 
-          {canRetryDetection && !busy && (
+          {(canRetryDetection || (!showConfirmation && options?.backupMessage)) && !busy && (
             <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
               <AlertCircleIcon aria-hidden />
               <AlertDescription className="flex min-w-0 flex-col gap-1 wrap-anywhere">
                 <div>
-                  {requestFailed || !detectionIssue
+                  {requestFailed
                     ? "无法读取当前工作区检测结果。"
-                    : detectionIssue.message}
+                    : detectionIssue?.message || options?.backupMessage || "正在重新检测…"}
                 </div>
                 {ready && !requestFailed && detectionIssue?.path && (
                   <TruncatedPath path={detectionIssue.path} copyable />
@@ -345,7 +395,7 @@ export function WorkspacePythonAction({
               </ProgressLabel>
               {progressValue != null && <ProgressValue className="text-xs" />}
             </Progress>
-          ) : taskFailed && !showRemoving ? (
+          ) : taskFailed && !showConfirmation ? (
             <Alert variant="destructive">
               <AlertCircleIcon aria-hidden />
               <AlertDescription className="select-text wrap-anywhere">
@@ -354,7 +404,7 @@ export function WorkspacePythonAction({
             </Alert>
           ) : (
             task &&
-            !showRemoving && (
+            !showConfirmation && (
               <p
                 className="select-text wrap-anywhere text-xs text-muted-foreground"
                 role="status"
@@ -364,22 +414,12 @@ export function WorkspacePythonAction({
             )
           )}
 
-          {!showRemoving && (busy || task?.output) && (
+          {!showConfirmation && (busy || task?.output) && (
             <ToolInstallOutput
               active={busy}
               output={submitting ? "" : (task?.output ?? "")}
               taskId={submitting ? undefined : task?.id}
             />
-          )}
-
-          {!busy && !showRemoving && (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              如需找回旧环境，请在工作区显示隐藏文件并查看{" "}
-              <code className="rounded bg-muted px-1 py-0.5 text-foreground">
-                .devbox-venv-*/old
-              </code>
-              。
-            </p>
           )}
         </div>
 
@@ -422,26 +462,27 @@ export function WorkspacePythonAction({
                 重新确认
               </Button>
             </>
-          ) : showRemoving ? (
+          ) : showConfirmation ? (
             <>
               <Button
                 type="button"
                 size="sm"
+                key="back-from-confirmation"
                 autoFocus
                 variant="outline"
-                onClick={() => setRemoving(false)}
+                onClick={leaveConfirmation}
               >
                 返回
               </Button>
               <Button
                 type="button"
                 size="sm"
-                variant="destructive"
-                disabled={!current}
+                variant={showConfirmation.action === "restore_venv" ? "default" : "destructive"}
+                disabled={!canConfirm}
                 focusableWhenDisabled
                 onClick={submit}
               >
-                确认移除
+                {backup?.deleting ? "继续删除" : confirmationLabels[showConfirmation.action].submit}
               </Button>
             </>
           ) : (
@@ -453,7 +494,7 @@ export function WorkspacePythonAction({
                   variant="outline"
                   disabled={!current}
                   focusableWhenDisabled
-                  onClick={() => setRemoving(true)}
+                  onClick={() => setConfirmation({ action: "uninstall" })}
                 >
                   移除…
                 </Button>

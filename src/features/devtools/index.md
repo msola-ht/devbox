@@ -8,7 +8,8 @@
 - [tool-card.tsx](tool-card.tsx) 组合状态摘要、刷新和详情，并在工作区模式下按渠道切换检测；工作区 npm 展示组件状态，维护由 Node.js 卡片负责。
 - [tool-results.tsx](tool-results.tsx) 渲染检测状态、安装来源、可复制路径提示和安装详情弹窗。
 - [tool-install-action.tsx](tool-install-action.tsx) 在卡片右上角提供外链引导或管理弹窗触发按钮，在弹窗内集中展示多渠道安装、更新、卸载、状态、取消、进度与日志。
-- [workspace-python-action.tsx](workspace-python-action.tsx) 在 Python 卡片提供标准 `.venv` 的版本选择、切换与移除确认，复用任务回读、取消和输出。
+- [workspace-python-action.tsx](workspace-python-action.tsx) 在 Python 卡片提供标准 `.venv` 的版本选择、管理确认，复用任务回读、取消和输出。
+- [workspace-python-backups.tsx](workspace-python-backups.tsx) 展示已保留的环境，并提供恢复和删除入口。
 - [tool-install-output.tsx](tool-install-output.tsx) 直接展示自动滚底、限高滚动与可复制的任务输出面板。
 - [tool-path-action.tsx](tool-path-action.tsx) 针对非默认 `PATH` 目录展示状态提示、一键写入/移除 Shell 配置与复制命令（仅全局模式）。
 - [use-shell-path.ts](use-shell-path.ts) 管理非默认 `PATH` 目录检测、Shell 配置文件读写与跨卡片目录状态同步。

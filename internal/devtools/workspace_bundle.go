@@ -183,6 +183,13 @@ type workspaceBundleChange struct {
 	verifyOld        func(context.Context, *os.Root, string, fs.FileInfo) error
 	verifyPublished  func(context.Context, *os.Root, string, fs.FileInfo) error
 	record           any
+	incoming         *bundleDirectory
+}
+
+type bundleDirectory struct {
+	parent *os.Root
+	name   string
+	info   fs.FileInfo
 }
 
 // commitWorkspaceBundle is the shared cancellable boundary for directory publishing.
@@ -202,7 +209,7 @@ func (i *toolInstallation) commitWorkspaceBundle(ctx context.Context, job *toolI
 		return "", true, err
 	}
 	if stage.retain {
-		fmt.Fprintf(&job.output, "旧目录保留在 %s；确认不再使用后可手动清理。\n", filepath.Join(stage.root.Name(), "old"))
+		fmt.Fprintf(&job.output, "旧目录保留在 %s。\n", filepath.Join(stage.root.Name(), "old"))
 		return "旧目录已保留，位置见任务输出。", true, nil
 	}
 	return "", true, nil
@@ -210,6 +217,15 @@ func (i *toolInstallation) commitWorkspaceBundle(ctx context.Context, job *toolI
 
 func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *workspaceBundleStage, c workspaceBundleChange) (bool, error) {
 	store, staging := stage.store, stage.root
+	incoming := c.incoming
+	if incoming == nil && stage.prepared != nil {
+		incoming = &bundleDirectory{staging, "new", stage.prepared}
+	}
+	if c.incoming != nil {
+		if err := projectdir.CheckLocationContext(ctx, incoming.parent); err != nil {
+			return false, err
+		}
+	}
 	var old, published fs.FileInfo
 	recoveryIncomplete := func(err error) (bool, error) {
 		return true, errors.Join(err, fmt.Errorf("恢复未完成，保留目录：%s", staging.Name()))
@@ -218,7 +234,7 @@ func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *work
 		var restoreErr error
 		if published != nil {
 			var retained bool
-			_, retained, restoreErr = moveBundleIntoStage(store, c.name, staging, "new", published)
+			_, retained, restoreErr = moveBundleIntoStage(store, c.name, incoming.parent, incoming.name, published)
 			if retained {
 				return recoveryIncomplete(errors.Join(cause, restoreErr))
 			}
@@ -230,7 +246,7 @@ func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *work
 		if restoreErr != nil {
 			return recoveryIncomplete(errors.Join(cause, restoreErr))
 		}
-		if published != nil {
+		if published != nil && c.incoming == nil {
 			return true, errors.Join(cause, fmt.Errorf("已恢复原状态；曾发布的目录保留在 %s", filepath.Join(staging.Name(), "new")))
 		}
 		if old != nil {
@@ -251,12 +267,15 @@ func publishWorkspaceBundle(ctx context.Context, workspace *os.Root, stage *work
 			return rollback(err)
 		}
 	}
-	if stage.prepared != nil {
-		var err error
-		published, err = moveBundleDirectory(staging, "new", store, c.name, stage.prepared)
+	if incoming != nil {
+		moved, retained, err := moveBundleIntoStage(incoming.parent, incoming.name, store, c.name, incoming.info)
 		if err != nil {
+			if retained {
+				return recoveryIncomplete(err)
+			}
 			return rollback(err)
 		}
+		published = moved
 	}
 	if err := errors.Join(projectdir.CheckLocationContext(ctx, workspace), projectdir.CheckLocationContext(ctx, store), projectdir.CheckLocationContext(ctx, staging)); err != nil {
 		return rollback(err)

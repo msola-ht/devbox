@@ -1,7 +1,10 @@
 package projectdir
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,4 +22,19 @@ func executionBlocked(fd uintptr) (bool, error) {
 	var stat unix.Statfs_t
 	err := unix.Fstatfs(int(fd), &stat)
 	return stat.Flags&unix.ST_NOEXEC != 0, err
+}
+
+func directoryMountID(dir *os.File) (string, error) {
+	// fdinfo exposes the mount ID even for bind mounts on the same device and
+	// on Ubuntu 20.04 kernels predating STATX_MNT_ID.
+	data, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", dir.Fd()))
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if id, ok := strings.CutPrefix(line, "mnt_id:"); ok && strings.TrimSpace(id) != "" {
+			return strings.TrimSpace(id), nil
+		}
+	}
+	return "", errors.New("无法核验目录挂载边界")
 }

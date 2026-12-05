@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,6 +66,12 @@ type scopedToolInspection struct {
 	entries        scopedEntrySnapshot
 	replaceDigests []string
 	entryKey       string
+	relatedEntries map[string]scopedRelatedEntry
+}
+
+type scopedRelatedEntry struct {
+	slot string
+	info fs.FileInfo
 }
 
 type scopedToolDetection struct {
@@ -75,7 +82,7 @@ type scopedToolDetection struct {
 
 const scopedDetectionTimeout = 5 * time.Second
 
-func (s *Service) detectInDirectory(ctx context.Context, target installTarget, refresh bool, inspect func(context.Context, *os.Root) scopedToolInspection) (scopedToolDetection, error) {
+func (s *Service) detectInDirectory(ctx context.Context, target installTarget, refresh bool, inspect func(context.Context, *os.Root) scopedToolInspection, supplement func(context.Context, *os.Root, *scopedToolInspection)) (scopedToolDetection, error) {
 	if err := ctx.Err(); err != nil {
 		return scopedToolDetection{}, err
 	}
@@ -86,8 +93,12 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, scopedDetectionTimeout)
 	defer cancel()
+	cacheCtx := probeCtx
+	if supplement != nil {
+		cacheCtx = ctx
+	}
 	shared := target.tool == toolUV || scopedCompanion(target.tool) != ""
-	return cache.Read(probeCtx, refresh, 0, func(probeCtx context.Context) (scopedToolDetection, error) {
+	return cache.Read(cacheCtx, refresh, 0, func(context.Context) (scopedToolDetection, error) {
 		previous, _ := cache.Peek()
 		// Cards can request a shared detection concurrently. A result
 		// published while waiting for the slot already satisfies this request.
@@ -109,6 +120,12 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 		if err := probeCtx.Err(); err != nil {
 			return scopedToolDetection{}, err
 		}
+		if root != nil && err == nil && supplement != nil {
+			supplement(ctx, root, &inspection)
+		}
+		if err := ctx.Err(); err != nil {
+			return scopedToolDetection{}, err
+		}
 		if inspection.result.Status == statusProjectUnavailable {
 			directory = nil
 		}
@@ -117,7 +134,10 @@ func (s *Service) detectInDirectory(ctx context.Context, target installTarget, r
 				previous.result.Status == inspection.result.Status && previous.result.Version == inspection.result.Version &&
 				previous.companion.Version == inspection.companion.Version &&
 				previous.entryKey == inspection.entryKey &&
-				previous.entries.same(inspection.entries) && slices.Equal(previous.replaceDigests, inspection.replaceDigests) {
+				previous.entries.same(inspection.entries) && slices.Equal(previous.replaceDigests, inspection.replaceDigests) &&
+				maps.EqualFunc(previous.relatedEntries, inspection.relatedEntries, func(a, b scopedRelatedEntry) bool {
+					return a.slot == b.slot && os.SameFile(a.info, b.info)
+				}) {
 				inspection.result.ProjectRevision = previous.result.ProjectRevision
 			} else {
 				inspection.result.ProjectRevision = int(s.scopedRevision.Add(1))

@@ -18,7 +18,7 @@ import (
 
 const venvInstanceFile = ".devbox-instance"
 
-var errUnmanagedVenv = errors.New("现有 .venv 不受 Devbox 管理。要创建新环境，请先备份并移开现有 .venv。")
+var errUnmanagedVenv = errors.New("现有 .venv 不受 Devbox 管理。请先备份并移开，再创建或恢复环境。")
 
 type venvKeys struct {
 	Config   string
@@ -32,6 +32,15 @@ type workspaceVenvRecord struct {
 	Version  string   `json:"version"`
 	Base     string   `json:"base"`
 	Keys     venvKeys `json:"keys"`
+}
+
+func (record workspaceVenvRecord) valid() bool {
+	return record.Instance != "" && record.Build != "" && record.Version != "" && filepath.IsAbs(record.Base)
+}
+
+func (record workspaceVenvRecord) baseAvailable() bool {
+	base, err := os.Stat(record.Base)
+	return err == nil && base.Mode().IsRegular() && (runtime.GOOS == "windows" || base.Mode().Perm()&0111 != 0)
 }
 
 type workspaceVenvState struct {
@@ -63,8 +72,7 @@ func inspectWorkspacePython(ctx context.Context, workspace *os.Root) scopedToolI
 	result := ToolDetection{
 		Status: statusAvailable, Path: filepath.Join(workspace.Name(), workspaceVenv, venvEntryName()), Version: state.record.Version,
 	}
-	if base, err := os.Stat(state.record.Base); err != nil || !base.Mode().IsRegular() ||
-		(runtime.GOOS != "windows" && base.Mode().Perm()&0111 == 0) {
+	if !state.record.baseAvailable() {
 		result.Status, result.Path = statusExecutionBlocked, ""
 		result.Message = "此环境受 Devbox 管理，但基础解释器缺失或不可用。"
 	}
@@ -89,8 +97,7 @@ func readWorkspaceVenv(ctx context.Context, workspace *os.Root) (workspaceVenvSt
 		return workspaceVenvState{}, err
 	}
 	var record workspaceVenvRecord
-	if !found || json.Unmarshal(data, &record) != nil || record.Instance == "" ||
-		record.Build == "" || record.Version == "" || !filepath.IsAbs(record.Base) {
+	if !found || json.Unmarshal(data, &record) != nil || !record.valid() {
 		return workspaceVenvState{}, errUnmanagedVenv
 	}
 	if err := record.verify(ctx, workspace, workspaceVenv, entry); err != nil {
@@ -108,15 +115,29 @@ func (record workspaceVenvRecord) verify(ctx context.Context, parent *os.Root, n
 	if !os.SameFile(info, expected) {
 		return errors.New(".venv 已变化，请重新检测。")
 	}
-	instance, err := readVenvText(root, venvInstanceFile)
-	if err != nil || instance != record.Instance {
-		return errUnmanagedVenv
+	if err := record.verifyInstance(root); err != nil {
+		return err
 	}
 	keys, err := readVenvKeys(ctx, root, record.Base)
 	if err != nil || keys != record.Keys {
 		return errUnmanagedVenv
 	}
 	return checkScopedBinaryDirectory(parent, name, expected)
+}
+
+func (record workspaceVenvRecord) verifyInstance(root *os.Root) error {
+	instance, err := readVenvText(root, venvInstanceFile)
+	if err != nil || instance != record.Instance {
+		return errUnmanagedVenv
+	}
+	return nil
+}
+
+func (record workspaceVenvRecord) verifyRestored(ctx context.Context, parent *os.Root, name string, expected fs.FileInfo) error {
+	if !record.baseAvailable() {
+		return errors.New("备份的基础解释器不可用。")
+	}
+	return record.verify(ctx, parent, name, expected)
 }
 
 func readVenvText(root *os.Root, name string) (string, error) {
