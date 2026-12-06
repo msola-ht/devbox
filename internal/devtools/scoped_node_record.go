@@ -98,16 +98,24 @@ func nodeRecordName(workspace *os.Root) string {
 }
 
 func inspectNodeBundle(ctx context.Context, workspace *os.Root) scopedToolInspection {
+	return inspectNodeBundleState(ctx, workspace).scopedToolInspection
+}
+
+func inspectNodeBundleState(ctx context.Context, workspace *os.Root) scopedBundleObservation {
 	state, err := readNodeBundle(ctx, workspace)
+	var observed scopedBundleObservation
 	if locationErr := projectdir.CheckLocationContext(ctx, workspace); locationErr != nil {
-		return scopedToolInspection{result: ToolDetection{Status: statusProjectUnavailable, Message: locationErr.Error()}}
+		observed.result = ToolDetection{Status: statusProjectUnavailable, Message: locationErr.Error()}
+		return observed
 	}
 	if err != nil {
 		location, message := nodeBundleReadFailure(ctx, workspace, state, err)
-		return scopedToolInspection{result: ToolDetection{Status: statusFailed, Path: location, Message: message}}
+		observed.result = ToolDetection{Status: statusFailed, Path: location, Message: message}
+		return observed
 	}
 	if state.entry == nil {
-		return scopedToolInspection{result: ToolDetection{Status: statusNotFound, Message: "当前工作区未安装 Node.js 和 npm。"}}
+		observed.result = ToolDetection{Status: statusNotFound, Message: "当前工作区未安装 Node.js 和 npm。"}
+		return observed
 	}
 	nodePath, npmPath, _ := nodeBundlePaths()
 	base := filepath.Join(workspace.Name(), workspaceBundleStore, nodeBundleName)
@@ -115,13 +123,15 @@ func inspectNodeBundle(ctx context.Context, workspace *os.Root) scopedToolInspec
 	if state.blocked {
 		status, message = statusExecutionBlocked, scopedBinaryExecutionBlockedMessage
 	}
-	return scopedToolInspection{
+	observed.scopedToolInspection = scopedToolInspection{
 		result:     ToolDetection{Status: status, Version: state.record.Version, Path: filepath.Join(base, nodePath), Message: message},
 		companion:  ToolDetection{Status: status, Version: state.record.NPM, Path: filepath.Join(base, npmPath), Message: message},
 		entries:    scopedEntrySnapshot{bin: state.store, files: []fs.FileInfo{state.entry}},
 		entryKey:   state.record.Tree,
 		nodeBackup: state.record.Previous,
 	}
+	observed.tree = state.record.Tree
+	return observed
 }
 
 func (s *Service) inspectWorkspaceNodeBackup(ctx context.Context, target installTarget, workspace *os.Root, inspection *scopedToolInspection, refresh bool) {

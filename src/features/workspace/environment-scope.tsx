@@ -1,4 +1,4 @@
-import { isMyGo } from "mygo-runtime";
+import { isMyGo, runtime } from "mygo-runtime";
 import {
   createContext,
   useCallback,
@@ -14,7 +14,7 @@ import { toast } from "@/components/ui/toast";
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { getStoredValue, setStoredValue } from "@/lib/storage";
 import { getErrorMessage } from "@/lib/utils";
-import { EnvironmentService, ProjectDialog } from "@/mygo";
+import { EnvironmentService, ProjectDialog, WorkspaceTerminalService } from "@/mygo";
 
 const directoryStorageKey = "devbox:tool-project";
 const defaultDirectoryStorageKey = "devbox:default-project";
@@ -42,6 +42,7 @@ export interface EnvironmentScopeValue {
   selectDefaultDirectory: () => Promise<boolean>;
   selectDirectory: () => Promise<boolean>;
   openDirectory: () => Promise<boolean>;
+  openTerminal: () => Promise<boolean>;
 }
 
 const EnvironmentScopeContext = createContext<EnvironmentScopeValue | null>(null);
@@ -335,29 +336,70 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     [directory, directoryRequest.start, mode, persistDirectory, persistMode, removeInvalidDirectory, selectDirectory, updateOperation],
   );
 
-  const openDirectory = useCallback(async (): Promise<boolean> => {
-    if (busyRef.current || !isMyGo() || !directory) return false;
-    const gen = ++generationRef.current;
-    const signal = directoryRequest.start();
-    updateOperation("opening");
-    try {
-      await ProjectDialog.openDirectory.with({ signal })(directory);
-      return true;
-    } catch (err) {
-      if (mounted.current && !signal.aborted && gen === generationRef.current) {
-        toast.add({
-          title: "打开目录失败",
-          description: getErrorMessage(err, "无法打开工作区目录。"),
-          type: "error",
-        });
-      }
-      return false;
-    } finally {
-      if (mounted.current && !signal.aborted && gen === generationRef.current) {
+  const openLocation = useCallback(
+    async (target: "directory" | "terminal"): Promise<boolean> => {
+      if (busyRef.current || !isMyGo() || !directory) return false;
+      const terminal = target === "terminal";
+      if (terminal && (mode !== "project" || runtime().platform !== "win32")) return false;
+      const gen = ++generationRef.current;
+      const signal = directoryRequest.start();
+      updateOperation("opening");
+      let pending: string | null = null;
+      const closePending = () => {
+        if (pending === null) return;
+        const id = pending;
+        pending = null;
+        toast.close(id);
+      };
+      const cancelOpening = () => {
+        if (gen !== generationRef.current || signal.aborted) return;
+        generationRef.current += 1;
+        directoryRequest.abort();
         updateOperation(null);
+      };
+      if (terminal) {
+        pending = toast.add({
+          title: "正在打开工作区终端…",
+          type: "loading",
+          timeout: 0,
+          onClose: () => {
+            if (pending === null) return;
+            pending = null;
+            cancelOpening();
+          },
+          actionProps: {
+            children: "取消",
+            onClick: cancelOpening,
+          },
+        });
+        signal.addEventListener("abort", closePending, { once: true });
       }
-    }
-  }, [directory, directoryRequest.start, updateOperation]);
+      try {
+        const open = terminal ? WorkspaceTerminalService.open : ProjectDialog.openDirectory;
+        await open.with({ signal })(directory);
+        return !signal.aborted;
+      } catch (err) {
+        if (mounted.current && !signal.aborted && gen === generationRef.current) {
+          const title = terminal ? "打开工作区终端失败" : "打开目录失败";
+          toast.add({
+            title,
+            description: getErrorMessage(err, terminal ? "请重试。" : "无法打开工作区目录。"),
+            type: "error",
+          });
+        }
+        return false;
+      } finally {
+        signal.removeEventListener("abort", closePending);
+        closePending();
+        if (mounted.current && !signal.aborted && gen === generationRef.current) {
+          updateOperation(null);
+        }
+      }
+    },
+    [directory, directoryRequest.abort, directoryRequest.start, mode, updateOperation],
+  );
+  const openDirectory = useCallback(() => openLocation("directory"), [openLocation]);
+  const openTerminal = useCallback(() => openLocation("terminal"), [openLocation]);
 
   const activeProject = mode === "project" ? directory : "";
 
@@ -375,6 +417,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       selectDefaultDirectory,
       selectDirectory,
       openDirectory,
+      openTerminal,
     }),
     [
       mode,
@@ -389,6 +432,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       selectDefaultDirectory,
       selectDirectory,
       openDirectory,
+      openTerminal,
     ],
   );
 

@@ -8,8 +8,9 @@ import {
   FolderPlusIcon,
   GlobeIcon,
   HomeIcon,
+  TerminalIcon,
 } from "lucide-react";
-import { isMyGo } from "mygo-runtime";
+import { isMyGo, runtime } from "mygo-runtime";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -86,6 +87,7 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
 
   const canSelectDirectory = isMyGo();
+  const canOpenTerminal = canSelectDirectory && runtime().platform === "win32";
   const hasDefaultDirectoryInList = Boolean(
     scope.defaultDirectory &&
       (scope.directory === scope.defaultDirectory ||
@@ -93,7 +95,6 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   );
   const showUseDefaultDirectory = canSelectDirectory && !hasDefaultDirectoryInList;
   const showDirectoryActions = isProjectMode && Boolean(scope.directory);
-  const hasFooterActions = canSelectDirectory || showDirectoryActions;
 
   const triggerText = isProjectMode ? currentDirName : "全局环境";
   const triggerLabel = isProjectMode
@@ -121,6 +122,11 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   async function changeDirectory(action: () => Promise<boolean>) {
     const dismissal = mobileDrawerOpen ? startDismissal() : null;
     if (await action() && dismissal && !dismissal.aborted) closeMobileSidebar();
+  }
+
+  function handleOpenAction(action: () => Promise<boolean>) {
+    if (mobileDrawerOpen) closeMobileSidebar();
+    void action();
   }
 
   function handleScopeValueChange(value: string) {
@@ -230,7 +236,7 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
             </>
           )}
         </DropdownMenuRadioGroup>
-        {hasFooterActions && (
+        {canSelectDirectory && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
@@ -243,25 +249,40 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
                   <span>使用默认工作区</span>
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem
+                disabled={scope.busy}
+                onClick={() => void changeDirectory(scope.selectDirectory)}
+              >
+                <FolderPlusIcon aria-hidden />
+                <span>选择工作区目录…</span>
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </>
+        )}
+        {showDirectoryActions && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => void copy(scope.directory)}>
+                <CopyIcon aria-hidden />
+                <span>复制工作区路径</span>
+              </DropdownMenuItem>
               {canSelectDirectory && (
                 <DropdownMenuItem
                   disabled={scope.busy}
-                  onClick={() => void changeDirectory(scope.selectDirectory)}
+                  onClick={() => handleOpenAction(scope.openDirectory)}
                 >
-                  <FolderPlusIcon aria-hidden />
-                  <span>选择工作区目录…</span>
-                </DropdownMenuItem>
-              )}
-              {showDirectoryActions && (
-                <DropdownMenuItem onClick={() => void copy(scope.directory)}>
-                  <CopyIcon aria-hidden />
-                  <span>复制工作区路径</span>
-                </DropdownMenuItem>
-              )}
-              {canSelectDirectory && showDirectoryActions && (
-                <DropdownMenuItem disabled={scope.busy} onClick={() => void scope.openDirectory()}>
                   <FolderOpenIcon aria-hidden />
                   <span>在文件管理器中打开</span>
+                </DropdownMenuItem>
+              )}
+              {canOpenTerminal && (
+                <DropdownMenuItem
+                  disabled={scope.busy}
+                  onClick={() => handleOpenAction(scope.openTerminal)}
+                >
+                  <TerminalIcon aria-hidden />
+                  <span>在终端中打开</span>
                 </DropdownMenuItem>
               )}
             </DropdownMenuGroup>

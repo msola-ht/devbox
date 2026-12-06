@@ -284,6 +284,10 @@ export const ProjectDialog = {
   validateDirectory: bind<[string], void>("ProjectDialog.ValidateDirectory", (path: string) => [path]),
 } as const;
 
+export const WorkspaceTerminalService = {
+  open: bind<[string], void>("WorkspaceTerminalService.Open", (project: string) => [project]),
+} as const;
+
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */

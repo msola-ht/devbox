@@ -48,6 +48,9 @@ flowchart TD
     ShellEnv --> Environment
     Service --> DevTools[开发工具检测与安装]
     Service --> ProjectDialog[项目目录绑定]
+    Service --> WorkspaceTerminal[工作区终端]
+    WorkspaceTerminal --> DevTools
+    WorkspaceTerminal --> ProjectDirectory
     DevTools --> ProjectDirectory[项目目录]
     ProjectDialog --> ProjectDirectory
     Service --> Proxy[代理设置]
@@ -79,7 +82,7 @@ flowchart TD
 
 ### 当前通信入口
 
-Go 在 `main.go` 中注册系统信息服务 `SystemService`、运行环境服务 `EnvironmentService`、Shell 环境服务 `ShellEnvService`、开发工具服务 `DevToolsService`、代理设置服务 `ProxyService` 和目录操作 `ProjectDialog`。前端通过 `src/mygo.ts` 中生成的接口调用它们。
+Go 在 `main.go` 中注册系统信息服务 `SystemService`、运行环境服务 `EnvironmentService`、Shell 环境服务 `ShellEnvService`、开发工具服务 `DevToolsService`、代理设置服务 `ProxyService`、目录操作 `ProjectDialog` 和工作区终端服务 `WorkspaceTerminalService`。前端通过 `src/mygo.ts` 中生成的接口调用它们。
 
 `src/mygo.ts` 是生成产物，类型与方法签名以 Go 定义为源。修改 Go 对外契约后运行 `bun run generate`，同步调整调用方并检查类型。前端共用生成类型与调用入口。
 
@@ -275,6 +278,14 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
 
 开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在工作区模式下展示就绪数、目录路径及复制／打开快捷操作。通用工具通过 `DevToolsService.getScopedToolInstallOptions()` 启用目录隔离，未支持的工具继续使用全局检测与渠道。工作区 Python 始终检测所选目录，创建资格不影响读取、任务回读或离线移除。确实需要在工作区运行的子进程可复用 `ApplyHomeEnv`；Python 的准备命令在应用私有目录运行。
+
+### 工作区终端
+
+Windows 桌面端的工作区菜单提供「在终端中打开」。[WorkspaceTerminalService.open(project)](internal/workspaceterminal/service_windows.go) 打开已确认的工作区目录，在三套发行共用的 30 秒核验预算内读取 PortableGit、Node.js/npm 和 pnpm 的本地活动记录，复用入口和整树核验。普通缺装仍可打开，记录与目录不一致或核验失败时提示对应工具。启动前复核工作区及已核验发行的目录身份。点击通知中的「取消」、关闭该通知或切回全局，都会取消尚在准备的调用。
+
+服务以当前工作区为起始目录，启动独立的系统 Windows PowerShell 会话。会话 PATH 优先使用已核验的入口，去除继承 PATH 中当前工作区的已知入口、相对路径和空项，其余绝对路径保持顺序。用户主目录、凭据、全局 PATH 和 Shell 配置继续使用原有值。共享 `.local/bin` 和 Python `.venv` 由用户按需使用。
+
+创建进程是启动边界，系统接受启动后释放进程句柄。会话由 Windows 控制台宿主管理，Devbox 的安装任务、请求取消与退出守卫不管理已创建的终端。 [终端方案与验收](WORKSPACE_TERMINAL_DESIGN.md)
 
 ### 工作区工具隔离
 

@@ -5,6 +5,7 @@
 
 ## 当前状态
 
+- **Windows 工作区终端**：`feat/workspace-terminal` 完成前端用户体验与 UI 组件规范修复及独立只读复审复核（见 [environment-scope.tsx](../../src/features/workspace/environment-scope.tsx)、[scope-switcher.tsx](../../src/features/workspace/scope-switcher.tsx)、[index.md](../../src/features/workspace/index.md)）：加载通知补充「取消」动作与关闭/滑动同步取消，中止或切回全局时立即关闭加载通知，作用范围菜单底部按「切换目录 / 当前目录操作」拆组分隔，窄窗口抽屉触发打开操作时自动收起。已通过 `bun run build:web` 与 `git diff --check`，未改动 `src/mygo.ts` 或后端契约，待 Windows 实机验收。
 - **Shell PATH 读取失败**：全局卡片显示错误和重试。复制命令使用当前目录状态中的 `PathStatus.exportCommand`，要求读取成功且支持当前 Shell。前端构建及独立只读复审通过。见[复审记录](../../FRONTEND_UI_REVIEW.md#shell-path-读取失败)。
 - **全量前端 UI 组件规范、架构收敛与用户体验整改（2026-12-06）**：在 `feat/workspace-portable-git` 完成全量审查、分模块修复、两路独立只读复审及全部 P1/P2/P3 复审发现整改（含抽离 `tool-action-dialog.tsx` 组合底座、声明式收敛 `devtools` 工具特判、修复 `useToolInstall` 首读基线与 `DevToolsPage` 降级/统计状态、修复设置页 `FieldSet` 误禁用与状态竞态、解耦 `AppSidebar` 插槽与基础组件 Base UI 规范）。已通过 `bun run build:web` 与 `git diff --check`，未改动 `src/mygo.ts` 或后端契约。详见[复审记录](../../FRONTEND_UI_REVIEW.md#2026-12-06-全量前端规范架构收敛与用户体验复审)。
 

@@ -10,6 +10,7 @@ import (
 	"devbox/internal/runtimeenv"
 	"devbox/internal/shellenv"
 	"devbox/internal/systeminfo"
+	"devbox/internal/workspaceterminal"
 
 	"github.com/egoist/mygo"
 )
@@ -62,6 +63,7 @@ func main() {
 	mygo.BindAs("ProxyService", proxyService)
 	mygo.BindAs("DevToolsService", toolsService)
 	mygo.BindAs("ProjectDialog", projectdir.Service{})
+	mygo.BindAs("WorkspaceTerminalService", workspaceterminal.Service{})
 
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{
