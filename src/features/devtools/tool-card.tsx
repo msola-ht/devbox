@@ -3,12 +3,12 @@ import { isMyGo, type CallOptions, type Cancellable } from "mygo-runtime";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -187,7 +187,7 @@ export function ToolCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex min-w-0 items-center" aria-live="polite">
+        <CardTitle className="flex min-w-0 items-center gap-2" aria-live="polite">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -225,12 +225,10 @@ export function ToolCard({
               </div>
             </TooltipContent>
           </Tooltip>
+          {inProjectScope && !scopedProject && (
+            <Badge variant="outline">全局</Badge>
+          )}
         </CardTitle>
-        {inProjectScope && (
-          <CardDescription className="text-xs">
-            {scopedProject ? "工作区" : "本机全局"}
-          </CardDescription>
-        )}
         {summary?.status !== "unsupported" && (
           <CardAction className="flex items-center gap-1">
             {results.length > 1 && (
