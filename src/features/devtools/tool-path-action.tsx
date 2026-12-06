@@ -37,8 +37,8 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
   if (!visible) return null;
 
   const showProfileToggle = Boolean(!error && status && needsAction);
-  const showCopyCommand = Boolean(exportCommand && (error || saveError || needsAction));
-  const showActions = Boolean(error || showProfileToggle || showCopyCommand);
+  const copyCommand = saveError || needsAction ? exportCommand : null;
+  const showActions = Boolean(error || showProfileToggle || copyCommand);
   const showRemovedNotice = Boolean(
     !error && !needsAction && backupPath && status && lastAction === "remove" && !status.managed,
   );
@@ -66,7 +66,7 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
             ? status.inProcessPath
               ? `已由 Devbox 写入 ${status.profilePath}。`
               : `已由 Devbox 写入 ${status.profilePath}，新开终端生效。`
-            : `终端可能尚未识别此目录，可写入 ${status.profilePath} 或复制命令。`}
+            : `终端可能尚未识别此目录，可写入 ${status.profilePath}${copyCommand ? " 或复制命令" : ""}。`}
         </p>
       ) : showRemovedNotice && status ? (
         <p className="text-xs text-muted-foreground wrap-anywhere">
@@ -135,7 +135,7 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
               </TooltipContent>
             </Tooltip>
           )}
-          {showCopyCommand && exportCommand && (
+          {copyCommand && (
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -143,7 +143,7 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={() => void copy(exportCommand)}
+                    onClick={() => void copy(copyCommand)}
                   />
                 }
               >
@@ -155,7 +155,7 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
                 {copied ? "已复制" : "复制命令"}
               </TooltipTrigger>
               <TooltipContent className="max-w-sm wrap-anywhere">
-                <code>{exportCommand}</code>
+                <code>{copyCommand}</code>
               </TooltipContent>
             </Tooltip>
           )}
