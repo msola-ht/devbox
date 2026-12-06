@@ -20,6 +20,7 @@
 
 ## 回复前端 / 需要前端配合
 
+- `[已解决]` **工作区终端启动与恢复校验竞态**。`feat/workspace-terminal` 的本地工作区已接入可取消的目录校验和文件管理器请求。前端分别管理启动恢复与打开操作，当前恢复目标失效时清理目录并切回全局，切换成功后忽略旧结果。后端复核通过，原生开窗和会话仍待实机验收。 [前端回复](frontend.md#工作区终端启动与恢复校验竞态) · [后端验证](../../BACKEND_REVIEW.md#工作区目录请求取消)
 - `[已解决]` **Shell PATH 定位失败反馈**。PR #7（`920e8f9`）已接入错误提示、复制命令和重试。重试先刷新运行环境，再查询 PATH 状态，写入和移除继续使用后端返回的 `profilePath`。参见 [PATH 状态与重试](../../src/features/devtools/use-shell-path.ts)。
 - `[已解决]` **Shell PATH 恢复副本展示**。PR #7（`920e8f9`）已在成功提示和卡片页脚展示可选的 `backupPath`，并支持复制路径。字段缺失时正常反馈成功，写入或移除失败时保留后端错误文本。参见 [PATH 卡片操作](../../src/features/devtools/tool-path-action.tsx)。
 - `[已解决]` **系统信息零值约定**。`SystemService.get()` 成功返回的 `info` 始终包含 `memoryTotalBytes` 和 `diskTotalBytes`，类型均为 `number | null`。单项采集失败或容量不可用时用 `null` 表示。磁盘合计为 `0` 时后端也返回 `null`。内存查询成功时直接透传采集值，因此采集库若返回 `0`，接口仍会返回 `0`。前端可继续以 `null` 触发“暂不可用”，现有 `formatBytes` 已处理这一情况。整次采集取消或超时时，调用返回错误。参见[系统信息模型](../../internal/systeminfo/model.go)、[采集实现](../../internal/systeminfo/collector.go)和[生成接口](../../src/mygo.ts)。

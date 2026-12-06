@@ -30,7 +30,7 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { formatPathForDisplay } from "@/lib/utils";
 
-import { getDirectoryDisplayName, useEnvironmentScope } from "./environment-scope";
+import { getDirectoryLabel, useEnvironmentScope } from "./environment-scope";
 
 const globalRadioValue = "__global__";
 
@@ -79,9 +79,7 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   const isDefaultDirectory = (path: string) =>
     Boolean(path && scope.defaultDirectory && path === scope.defaultDirectory);
   const getScopeDirectoryLabel = (path: string) =>
-    isDefaultDirectory(path)
-      ? "默认工作区"
-      : formatPathForDisplay(getDirectoryDisplayName(path));
+    getDirectoryLabel(path, scope.defaultDirectory);
   const currentDirName = getScopeDirectoryLabel(scope.directory);
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
 

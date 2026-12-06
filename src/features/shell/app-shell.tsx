@@ -43,7 +43,7 @@ function SidebarToggleButton() {
           />
         }
       />
-      <TooltipContent>{tooltipLabel}</TooltipContent>
+      <TooltipContent side="bottom">{tooltipLabel}</TooltipContent>
     </Tooltip>
   );
 }

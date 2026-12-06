@@ -20,8 +20,8 @@ func (Service) EnsureDefaultDirectory(ctx context.Context) (string, error) {
 	return path, nil
 }
 
-func (Service) ValidateDirectory(path string) error {
-	root, err := Open(path)
+func (Service) ValidateDirectory(ctx context.Context, path string) error {
+	root, err := OpenContext(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -29,12 +29,15 @@ func (Service) ValidateDirectory(path string) error {
 }
 
 // OpenDirectory validates and opens an existing directory in the system file manager.
-func (Service) OpenDirectory(path string) error {
-	root, err := Open(path)
+func (Service) OpenDirectory(ctx context.Context, path string) error {
+	root, err := OpenContext(ctx, path)
 	if err != nil {
 		return err
 	}
 	_ = root.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return mygo.Shell.OpenPath(path)
 }
 

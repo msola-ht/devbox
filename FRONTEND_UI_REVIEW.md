@@ -172,3 +172,20 @@ bun run build
 - 两路独立只读复审共检出 3 项 P1（`DevToolsPage` 切作用域清空未卸载全局卡片统计、`useProxySettings` 渲染期读 `pendingWriteRef`、`SystemProxyStatus` 首帧误播报未启用系统代理）、2 项 P2（`ManagedToolInstallDialog` `busy` 态 Footer 冗余按钮溢出风险、`DevToolsPage` 重试时在离线工具分组上方插入骨架屏抖动）及 2 项 P3（`devtools/index.md` 漏登、`BundledWorkspaceConfig.runtimeTool` 未使用），已全部修复。
 - 4 个未使用的基础组件（`avatar.tsx`、`collapsible.tsx`、`navigation-menu.tsx`、`table.tsx`）按规则继续保留。
 - 静态验证：`bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 均通过，未改动 `src/mygo.ts` 或后端契约。
+
+## 工作区终端
+
+在 `feat/workspace-terminal` 分支针对页头「终端」按钮、作用范围上下文与跨端复审发现完成了 UI 组件规范、用户体验优化及竞态修复：
+
+1. **UI 组件规范与交互体验**（[workspace-terminal-button.tsx](src/features/workspace/workspace-terminal-button.tsx)、[button.tsx](src/components/ui/button.tsx)、[theme-toggle.tsx](src/features/theme/theme-toggle.tsx)、[app-shell.tsx](src/features/shell/app-shell.tsx)）：
+   - 终端按钮图标补齐 `data-icon="inline-start"`，`< sm` 窄窗下以 `max-sm:size-7 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0` 保持 28×28 正方形居中并与相邻主题按钮对齐；打开终端期间按钮就地切换为 `<Spinner />`，同步设置 `aria-busy` 与动态 `aria-label`；Tooltip 在已选工作区空闲态展示目标工作区名并配置 `whitespace-break-spaces wrap-anywhere`。
+   - 终端加载 Toast 改为延迟 `300ms` 弹出，快启场景直接由终端窗口反馈，避免右下角通知闪现；失败前先关闭已有加载通知避免叠加。
+   - 基础组件 `Button` 补充 `hover:not-aria-disabled:*`、`active:not-aria-[haspopup]:not-aria-disabled:translate-y-px` 与 `aria-disabled:cursor-not-allowed`，消除 `focusableWhenDisabled` 禁用态的误导性 hover/按压反馈；顶栏 Tooltip 统一为 `side="bottom"`。
+2. **启动恢复校验与打开终端请求隔离**（[environment-scope.tsx](src/features/workspace/environment-scope.tsx)）：
+   - 将启动恢复校验（`startupValidationRequest`）、目录切换/验证（`directoryRequest`）与打开目录/终端（`openRequest`）拆为独立请求通道。
+   - 打开终端时仍有效的启动恢复校验继续执行；校验失败且恢复目标仍是当前工作区、用户未主动切换环境时，取消挂起打开操作、移除失效目录、切回全局并提示；用户主动切换环境时立即中止旧校验并忽略迟到结果；切回全局仍会取消终端准备并重置状态，保留加载反馈与重复点击保护。
+3. **按平台识别路径分隔符**（[environment-scope.tsx](src/features/workspace/environment-scope.tsx)）：
+   - `getDirectoryDisplayName` 与默认工作区路径规范化按平台区分分隔符（Windows 识别 `/` 与 `\`，macOS/POSIX 仅识别 `/`），macOS 上目录名如 `client\server` 在终端 Tooltip 与作用范围切换器中完整显示；打开终端继续传已确认的完整路径。
+
+- **验证结果**：已通过独立只读复审、`bun run build:web`（`tsc --noEmit && vite build`）及 `git diff --check`，未改动 `src/mygo.ts` 或后端接口签名。
+- **待实机确认项**：macOS 含反斜杠目录名（如 `client\server`）的终端 Tooltip 展示与实际开窗目录；启动恢复目录失效期间点击「终端」的回退与提示；慢速启动超过 300ms 时加载通知出现及「取消」/切回全局中止终端准备；macOS 与 Windows 双端实机开窗、会话 PATH 及窄窗页头对齐效果。

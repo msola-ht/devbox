@@ -159,3 +159,9 @@
 绑定生成、前端构建、Go 测试与静态检查、macOS amd64、Windows x64／ARM64 及 Linux x64 交叉构建通过。临时 Shell 样本检查通过目录引用、PATH 优先级、同一目录的别名过滤、分隔符错误和启动文件清理。模拟 MyGo 调用核对平台可用性、重复点击抑制、取消以及文件管理器入口。系统「终端」的原生开窗、PATH 来源与交互仍依实机验收确定。 [验收步骤](WORKSPACE_TERMINAL_DESIGN.md#macos-实机验收)
 
 macOS 和 Windows 的入口后来统一移到页头右侧。前端构建和模拟验证通过，概览、开发工具和设置各显示一个页头按钮。模拟覆盖平台可用性、全局模式禁用、当前工作区参数、重复点击抑制和准备期取消。入口沿用一次 MyGo 调用和共用的作用范围状态。 [入口实现](src/features/workspace/workspace-terminal-button.tsx)
+
+## 工作区目录请求取消
+
+前端已为目录校验和文件管理器调用传入取消信号。Go 服务使用 MyGo 请求上下文，在文件系统操作之间和交给系统文件管理器之前检查取消。`bun run generate` 确认 TypeScript 绑定一致。`CGO_ENABLED=0 go test ./...`、`go vet ./...`、MyGo 静态检查和两个相关包的 Windows x64 交叉编译通过。 [实现](internal/projectdir/service.go)
+
+前端已分别管理启动恢复校验和打开操作。使用模拟 MyGo 回调验证了恢复校验失败后清理目录、回退到全局并取消打开，切换到新工作区后忽略迟到结果，以及切回全局后取消请求并关闭加载通知。目录名提取验证覆盖 macOS 目录名中的反斜杠和 Windows 路径分隔符。前端构建与差异检查通过，原生开窗、会话 PATH 和窄窗布局待实机确认。 [前端复审](FRONTEND_UI_REVIEW.md#工作区终端) · [验收步骤](WORKSPACE_TERMINAL_DESIGN.md)

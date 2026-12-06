@@ -273,6 +273,8 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 
 **默认工作区接口**：[ProjectDialog.ensureDefaultDirectory()](internal/projectdir/service.go) 校验并返回 `<用户主目录>/.heforge-devbox` 的规范绝对路径；目录缺失时仅创建该目录，已有目录和其中的内容保持原样。创建前检查取消；创建成功后保留目录，即使调用随后取消。作用范围菜单在「选择工作区目录…」上方提供「使用默认工作区」，仅在用户点击时调用该接口；当前请求仍有效时直接保存返回路径并切入工作区模式，不再二次校验或清理失效目录，失败时保留当前环境并提示错误；当已确认的默认工作区已出现在当前目录或最近目录列表中时隐藏该入口，移出列表或失效移除后重新显示。此接口不参与启动、恢复或自选目录流程。
 
+[ProjectDialog.validateDirectory(path) 与 openDirectory(path)](internal/projectdir/service.go) 在目录校验的文件系统操作之间检查请求是否取消。`openDirectory` 在把打开请求交给系统文件管理器前再次检查取消，交付后由系统处理。
+
 **子进程用户目录约定**：[home_env.go](internal/projectdir/home_env.go) 提供 `projectdir.ApplyHomeEnv(baseEnv, homeDir)`，供后续确实需要在工作区运行的子进程使用：
 - `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。

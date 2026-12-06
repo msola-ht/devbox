@@ -13,7 +13,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { getStoredValue, setStoredValue } from "@/lib/storage";
-import { getErrorMessage } from "@/lib/utils";
+import { formatPathForDisplay, getErrorMessage } from "@/lib/utils";
 import { EnvironmentService, ProjectDialog, WorkspaceTerminalService } from "@/mygo";
 
 const directoryStorageKey = "devbox:tool-project";
@@ -21,9 +21,10 @@ const defaultDirectoryStorageKey = "devbox:default-project";
 const modeStorageKey = "devbox:env-scope-mode";
 const recentStorageKey = "devbox:recent-projects";
 const maxRecentDirectories = 5;
+const terminalLoadingToastDelayMs = 300;
 
 export type ScopeMode = "global" | "project";
-export type DirectoryOperation = "selecting" | "applying" | "opening";
+export type DirectoryOperation = "selecting" | "applying" | "opening" | "opening-terminal";
 
 export interface EnvironmentScopeValue {
   mode: ScopeMode;
@@ -76,17 +77,36 @@ function readStoredRecents(currentDirectory: string): string[] {
   return parsed.slice(0, maxRecentDirectories);
 }
 
-export function getDirectoryDisplayName(path: string): string {
-  const normalized = path.replace(/[\\/]+$/, "");
+function isWindowsPlatform(platform?: string): boolean {
+  if (platform !== undefined) return platform === "win32";
+  if (isMyGo()) return runtime().platform === "win32";
+  return typeof navigator !== "undefined" && /win/i.test(navigator.platform);
+}
+
+export function getDirectoryDisplayName(path: string, platform?: string): string {
+  const win = isWindowsPlatform(platform);
+  const normalized = path.replace(win ? /[\\/]+$/ : /\/+$/, "");
   if (!normalized) return path;
-  const parts = normalized.split(/[\\/]/);
+  const parts = normalized.split(win ? /[\\/]/ : "/");
   return parts[parts.length - 1] || normalized;
+}
+
+export function getDirectoryLabel(
+  path: string,
+  defaultDirectory = "",
+  platform?: string,
+): string {
+  if (path && defaultDirectory && path === defaultDirectory) {
+    return "默认工作区";
+  }
+  return formatPathForDisplay(getDirectoryDisplayName(path, platform));
 }
 
 const defaultWorkspaceDirName = ".heforge-devbox";
 
-function normalizePathForCompare(path: string): string {
-  return path.replace(/[\\/]+$/, "").replace(/\\/g, "/");
+function normalizePathForCompare(path: string, win = isWindowsPlatform()): string {
+  if (win) return path.replace(/[\\/]+$/, "").replace(/\\/g, "/");
+  return path.replace(/\/+$/, "");
 }
 
 function isDefaultWorkspaceCandidate(path: string): boolean {
@@ -95,10 +115,11 @@ function isDefaultWorkspaceCandidate(path: string): boolean {
 
 function matchesHomeDefaultDirectory(path: string, homeDir: string): boolean {
   if (!path || !homeDir) return false;
-  const normalizedPath = normalizePathForCompare(path);
-  const expected = `${normalizePathForCompare(homeDir)}/${defaultWorkspaceDirName}`;
+  const win = isWindowsPlatform();
+  const normalizedPath = normalizePathForCompare(path, win);
+  const expected = `${normalizePathForCompare(homeDir, win)}/${defaultWorkspaceDirName}`;
   if (normalizedPath === expected) return true;
-  return path.includes("\\") && normalizedPath.toLowerCase() === expected.toLowerCase();
+  return win && normalizedPath.toLowerCase() === expected.toLowerCase();
 }
 
 export function EnvironmentScopeProvider({ children }: { children: ReactNode }) {
@@ -112,10 +133,15 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   );
   const [operation, setOperation] = useState<DirectoryOperation | null>(null);
 
+  const startupValidationRequest = useLatestRequest();
   const directoryRequest = useLatestRequest();
+  const openRequest = useLatestRequest();
   const mounted = useRef(true);
   const generationRef = useRef(0);
+  const scopeVersionRef = useRef(0);
   const busyRef = useRef(false);
+  const operationRef = useRef<DirectoryOperation | null>(null);
+  const modeRef = useRef<ScopeMode>(mode);
   const directoryRef = useRef(directory);
   const recentDirectoriesRef = useRef(recentDirectories);
   const checkedDefaultCandidatesRef = useRef(new Set<string>());
@@ -131,9 +157,15 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   }, []);
 
   const updateOperation = useCallback((next: DirectoryOperation | null) => {
+    operationRef.current = next;
     busyRef.current = next !== null;
     setOperation(next);
   }, []);
+
+  const invalidateStartupValidation = useCallback(() => {
+    scopeVersionRef.current += 1;
+    startupValidationRequest.abort();
+  }, [startupValidationRequest.abort]);
 
   const persistDefaultDirectory = useCallback((path: string) => {
     setStoredValue(defaultDirectoryStorageKey, path);
@@ -154,6 +186,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   }, []);
 
   const persistMode = useCallback((nextMode: ScopeMode) => {
+    modeRef.current = nextMode;
     setStoredValue(modeStorageKey, nextMode);
     setMode(nextMode);
   }, []);
@@ -208,11 +241,25 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     const stored = getStoredValue(directoryStorageKey);
     if (!stored || readStoredMode(true) !== "project") return;
 
-    const signal = directoryRequest.start();
+    const startupScopeVersion = scopeVersionRef.current;
+    const signal = startupValidationRequest.start();
     void ProjectDialog.validateDirectory
       .with({ signal })(stored)
       .catch(() => {
-        if (signal.aborted) return;
+        if (
+          !mounted.current ||
+          signal.aborted ||
+          scopeVersionRef.current !== startupScopeVersion ||
+          modeRef.current !== "project" ||
+          directoryRef.current !== stored
+        ) {
+          return;
+        }
+        if (operationRef.current === "opening" || operationRef.current === "opening-terminal") {
+          generationRef.current += 1;
+          openRequest.abort();
+          updateOperation(null);
+        }
         removeInvalidDirectory(stored);
         persistMode("global");
         toast.add({
@@ -221,14 +268,33 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
           type: "warning",
         });
       });
-  }, [directoryRequest.start, persistMode, removeInvalidDirectory]);
+
+    return () => {
+      startupValidationRequest.abort();
+    };
+  }, [
+    openRequest.abort,
+    persistMode,
+    removeInvalidDirectory,
+    startupValidationRequest.abort,
+    startupValidationRequest.start,
+    updateOperation,
+  ]);
 
   const switchToGlobal = useCallback(() => {
+    invalidateStartupValidation();
     generationRef.current += 1;
     directoryRequest.abort();
+    openRequest.abort();
     updateOperation(null);
     persistMode("global");
-  }, [directoryRequest.abort, persistMode, updateOperation]);
+  }, [
+    directoryRequest.abort,
+    invalidateStartupValidation,
+    openRequest.abort,
+    persistMode,
+    updateOperation,
+  ]);
 
   const selectDefaultDirectory = useCallback(async (): Promise<boolean> => {
     if (busyRef.current || !isMyGo()) return false;
@@ -240,6 +306,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       if (!mounted.current || signal.aborted || gen !== generationRef.current || !path) {
         return false;
       }
+      invalidateStartupValidation();
       persistDefaultDirectory(path);
       persistDirectory(path);
       persistMode("project");
@@ -258,7 +325,14 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         updateOperation(null);
       }
     }
-  }, [directoryRequest.start, persistDefaultDirectory, persistDirectory, persistMode, updateOperation]);
+  }, [
+    directoryRequest.start,
+    invalidateStartupValidation,
+    persistDefaultDirectory,
+    persistDirectory,
+    persistMode,
+    updateOperation,
+  ]);
 
   const selectDirectory = useCallback(async (): Promise<boolean> => {
     if (busyRef.current || !isMyGo()) return false;
@@ -272,6 +346,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       updateOperation("applying");
       await ProjectDialog.validateDirectory.with({ signal })(path);
       if (!mounted.current || signal.aborted || gen !== generationRef.current) return false;
+      invalidateStartupValidation();
       persistDirectory(path);
       persistMode("project");
       return true;
@@ -289,7 +364,13 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         updateOperation(null);
       }
     }
-  }, [directoryRequest.start, persistDirectory, persistMode, updateOperation]);
+  }, [
+    directoryRequest.start,
+    invalidateStartupValidation,
+    persistDirectory,
+    persistMode,
+    updateOperation,
+  ]);
 
   const switchToProject = useCallback(
     async (path?: string): Promise<boolean> => {
@@ -300,6 +381,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       }
 
       if (!isMyGo()) {
+        invalidateStartupValidation();
         persistDirectory(target);
         persistMode("project");
         return true;
@@ -311,6 +393,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       try {
         await ProjectDialog.validateDirectory.with({ signal })(target);
         if (!mounted.current || signal.aborted || gen !== generationRef.current) return false;
+        invalidateStartupValidation();
         persistDirectory(target);
         persistMode("project");
         return true;
@@ -318,6 +401,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         if (mounted.current && !signal.aborted && gen === generationRef.current) {
           removeInvalidDirectory(target);
           if (mode === "project" && target === directory) {
+            invalidateStartupValidation();
             persistMode("global");
           }
           const reason = getErrorMessage(err, "").replace(/[。.]$/, "");
@@ -336,7 +420,17 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         }
       }
     },
-    [directory, directoryRequest.start, mode, persistDirectory, persistMode, removeInvalidDirectory, selectDirectory, updateOperation],
+    [
+      directory,
+      directoryRequest.start,
+      invalidateStartupValidation,
+      mode,
+      persistDirectory,
+      persistMode,
+      removeInvalidDirectory,
+      selectDirectory,
+      updateOperation,
+    ],
   );
 
   const openLocation = useCallback(
@@ -345,10 +439,17 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       const terminal = target === "terminal";
       if (terminal && (!supportsWorkspaceTerminal || !activeProject)) return false;
       const gen = ++generationRef.current;
-      const signal = directoryRequest.start();
-      updateOperation("opening");
+      const signal = openRequest.start();
+      updateOperation(terminal ? "opening-terminal" : "opening");
       let pending: string | null = null;
+      let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearPendingTimer = () => {
+        if (pendingTimer === null) return;
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      };
       const closePending = () => {
+        clearPendingTimer();
         if (pending === null) return;
         const id = pending;
         pending = null;
@@ -357,31 +458,36 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       const cancelOpening = () => {
         if (gen !== generationRef.current || signal.aborted) return;
         generationRef.current += 1;
-        directoryRequest.abort();
+        openRequest.abort();
         updateOperation(null);
       };
       if (terminal) {
-        pending = toast.add({
-          title: "正在打开工作区终端…",
-          type: "loading",
-          timeout: 0,
-          onClose: () => {
-            if (pending === null) return;
-            pending = null;
-            cancelOpening();
-          },
-          actionProps: {
-            children: "取消",
-            onClick: cancelOpening,
-          },
-        });
+        pendingTimer = setTimeout(() => {
+          pendingTimer = null;
+          if (!mounted.current || signal.aborted || gen !== generationRef.current) return;
+          pending = toast.add({
+            title: "正在打开工作区终端…",
+            type: "loading",
+            timeout: 0,
+            onClose: () => {
+              if (pending === null) return;
+              pending = null;
+              cancelOpening();
+            },
+            actionProps: {
+              children: "取消",
+              onClick: cancelOpening,
+            },
+          });
+        }, terminalLoadingToastDelayMs);
         signal.addEventListener("abort", closePending, { once: true });
       }
       try {
         const open = terminal ? WorkspaceTerminalService.open : ProjectDialog.openDirectory;
-        await open.with({ signal })(directory);
+        await open.with({ signal })(terminal ? activeProject : directory);
         return !signal.aborted;
       } catch (err) {
+        closePending();
         if (mounted.current && !signal.aborted && gen === generationRef.current) {
           const title = terminal ? "打开工作区终端失败" : "打开目录失败";
           toast.add({
@@ -399,7 +505,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         }
       }
     },
-    [activeProject, directory, directoryRequest.abort, directoryRequest.start, supportsWorkspaceTerminal, updateOperation],
+    [activeProject, directory, openRequest.abort, openRequest.start, supportsWorkspaceTerminal, updateOperation],
   );
   const openDirectory = useCallback(() => openLocation("directory"), [openLocation]);
   const openTerminal = useCallback(() => openLocation("terminal"), [openLocation]);
