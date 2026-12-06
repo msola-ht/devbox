@@ -281,11 +281,11 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 
 ### 工作区终端
 
-Windows 桌面端的工作区菜单提供「在终端中打开」。[WorkspaceTerminalService.open(project)](internal/workspaceterminal/service_windows.go) 打开已确认的工作区目录，在三套发行共用的 30 秒核验预算内读取 PortableGit、Node.js/npm 和 pnpm 的本地活动记录，复用入口和整树核验。普通缺装仍可打开，记录与目录不一致或核验失败时提示对应工具。启动前复核工作区及已核验发行的目录身份。点击通知中的「取消」、关闭该通知或切回全局，都会取消尚在准备的调用。
+macOS 和 Windows 桌面端在应用页头右侧提供「终端」按钮，选中工作区后可用。[WorkspaceTerminalService.open(project)](internal/workspaceterminal/service.go) 打开已确认的工作区目录，在 30 秒核验预算内读取当前平台支持的本地活动记录，复用入口和整树核验。两端接入 Node.js/npm 和 pnpm，Windows 另接入 PortableGit。普通缺装仍可打开，记录与目录不一致或核验失败时提示对应工具。启动前复核工作区及已核验发行的目录身份。点击通知中的「取消」、关闭该通知或切回全局，都会取消尚在准备的调用。
 
-服务以当前工作区为起始目录，启动独立的系统 Windows PowerShell 会话。会话 PATH 优先使用已核验的入口，去除继承 PATH 中当前工作区的已知入口、相对路径和空项，其余绝对路径保持顺序。用户主目录、凭据、全局 PATH 和 Shell 配置继续使用原有值。共享 `.local/bin` 和 Python `.venv` 由用户按需使用。
+两端从当前工作区启动独立会话。会话 PATH 优先使用已核验的入口，去除继承 PATH 中当前工作区的已知入口、相对路径和空项，其余绝对路径保持顺序。Windows 使用系统 PowerShell 和 Devbox 进程继承的 PATH。macOS 将一次性启动文件交给系统「终端」，启动文件以「终端」传入的 PATH 为底座，运行免用户启动配置的交互 zsh。用户主目录、凭据、全局 PATH 和 Shell 配置文件继续使用原有值。共享 `.local/bin` 和 Python `.venv` 由用户按需使用。
 
-创建进程是启动边界，系统接受启动后释放进程句柄。会话由 Windows 控制台宿主管理，Devbox 的安装任务、请求取消与退出守卫不管理已创建的终端。 [终端方案与验收](WORKSPACE_TERMINAL_DESIGN.md)
+Windows 以创建进程为启动边界，系统接受启动后释放进程句柄。macOS 以向系统「终端」派发启动文件为边界，启动文件开始执行时自行删除。交付后由系统终端宿主管理会话，独立于 Devbox 的安装任务、打开请求和退出守卫。 [终端方案与验收](WORKSPACE_TERMINAL_DESIGN.md)
 
 ### 工作区工具隔离
 

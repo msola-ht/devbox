@@ -8,9 +8,8 @@ import {
   FolderPlusIcon,
   GlobeIcon,
   HomeIcon,
-  TerminalIcon,
 } from "lucide-react";
-import { isMyGo, runtime } from "mygo-runtime";
+import { isMyGo } from "mygo-runtime";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -87,7 +86,6 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
 
   const canSelectDirectory = isMyGo();
-  const canOpenTerminal = canSelectDirectory && runtime().platform === "win32";
   const hasDefaultDirectoryInList = Boolean(
     scope.defaultDirectory &&
       (scope.directory === scope.defaultDirectory ||
@@ -124,9 +122,9 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
     if (await action() && dismissal && !dismissal.aborted) closeMobileSidebar();
   }
 
-  function handleOpenAction(action: () => Promise<boolean>) {
+  function openDirectory() {
     if (mobileDrawerOpen) closeMobileSidebar();
-    void action();
+    void scope.openDirectory();
   }
 
   function handleScopeValueChange(value: string) {
@@ -270,19 +268,10 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
               {canSelectDirectory && (
                 <DropdownMenuItem
                   disabled={scope.busy}
-                  onClick={() => handleOpenAction(scope.openDirectory)}
+                  onClick={openDirectory}
                 >
                   <FolderOpenIcon aria-hidden />
                   <span>在文件管理器中打开</span>
-                </DropdownMenuItem>
-              )}
-              {canOpenTerminal && (
-                <DropdownMenuItem
-                  disabled={scope.busy}
-                  onClick={() => handleOpenAction(scope.openTerminal)}
-                >
-                  <TerminalIcon aria-hidden />
-                  <span>在终端中打开</span>
                 </DropdownMenuItem>
               )}
             </DropdownMenuGroup>

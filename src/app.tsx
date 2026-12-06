@@ -12,6 +12,7 @@ import { ThemeToggle } from "@/features/theme/theme-toggle";
 import { EnvironmentScopeProvider } from "@/features/workspace/environment-scope";
 import { MobileScopeSwitcher, ScopeSwitcher } from "@/features/workspace/scope-switcher";
 import { WorkspacePage } from "@/features/workspace/workspace-page";
+import { WorkspaceTerminalButton } from "@/features/workspace/workspace-terminal-button";
 
 const pageComponents: Record<AppPath, ComponentType> = {
   "/": WorkspacePage,
@@ -44,6 +45,7 @@ export function App() {
         headerAction={
           <>
             <MobileScopeSwitcher />
+            <WorkspaceTerminalButton />
             <ThemeToggle />
           </>
         }

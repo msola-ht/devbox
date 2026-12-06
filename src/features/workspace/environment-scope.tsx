@@ -33,6 +33,7 @@ export interface EnvironmentScopeValue {
   defaultDirectory: string;
   /** 当前生效的工作区目录，全局模式为空字符串 */
   activeProject: string;
+  supportsWorkspaceTerminal: boolean;
   /** 最近确认过的工作区目录列表（最多 5 条） */
   recentDirectories: readonly string[];
   operation: DirectoryOperation | null;
@@ -119,6 +120,8 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   const recentDirectoriesRef = useRef(recentDirectories);
   const checkedDefaultCandidatesRef = useRef(new Set<string>());
   const busy = operation !== null;
+  const activeProject = mode === "project" ? directory : "";
+  const supportsWorkspaceTerminal = isMyGo() && ["darwin", "win32"].includes(runtime().platform);
 
   useEffect(() => {
     mounted.current = true;
@@ -340,7 +343,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     async (target: "directory" | "terminal"): Promise<boolean> => {
       if (busyRef.current || !isMyGo() || !directory) return false;
       const terminal = target === "terminal";
-      if (terminal && (mode !== "project" || runtime().platform !== "win32")) return false;
+      if (terminal && (!supportsWorkspaceTerminal || !activeProject)) return false;
       const gen = ++generationRef.current;
       const signal = directoryRequest.start();
       updateOperation("opening");
@@ -396,12 +399,10 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         }
       }
     },
-    [directory, directoryRequest.abort, directoryRequest.start, mode, updateOperation],
+    [activeProject, directory, directoryRequest.abort, directoryRequest.start, supportsWorkspaceTerminal, updateOperation],
   );
   const openDirectory = useCallback(() => openLocation("directory"), [openLocation]);
   const openTerminal = useCallback(() => openLocation("terminal"), [openLocation]);
-
-  const activeProject = mode === "project" ? directory : "";
 
   const value = useMemo<EnvironmentScopeValue>(
     () => ({
@@ -409,6 +410,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       directory,
       defaultDirectory,
       activeProject,
+      supportsWorkspaceTerminal,
       recentDirectories,
       operation,
       busy,
@@ -424,6 +426,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       directory,
       defaultDirectory,
       activeProject,
+      supportsWorkspaceTerminal,
       recentDirectories,
       operation,
       busy,

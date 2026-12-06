@@ -1,3 +1,5 @@
+//go:build windows || (darwin && !ios)
+
 package workspaceterminal
 
 import (
@@ -8,13 +10,12 @@ import (
 	"time"
 
 	"devbox/internal/devtools"
-	"devbox/internal/localcmd"
 	"devbox/internal/projectdir"
 )
 
 type Service struct{}
 
-// Open starts an independent Windows PowerShell session for the confirmed workspace.
+// Open starts an independent terminal session for the confirmed workspace.
 func (Service) Open(ctx context.Context, project string) error {
 	workspace, err := projectdir.OpenContext(ctx, project)
 	if err != nil {
@@ -34,19 +35,15 @@ func (Service) Open(ctx context.Context, project string) error {
 	if err != nil {
 		return err
 	}
-	env, err := terminalEnvironment(os.Environ(), paths)
-	if err != nil {
-		return err
-	}
-	powershell, err := localcmd.SystemWindowsPowerShellPath()
-	if err != nil {
-		return fmt.Errorf("无法定位系统 Windows PowerShell：%w", err)
-	}
+	return launch(ctx, workspace, paths)
+}
+
+func checkWorkspaceForLaunch(ctx context.Context, workspace *os.Root, paths devtools.WorkspaceTerminalPaths) error {
 	if err := paths.Recheck(ctx, workspace); err != nil {
 		return err
 	}
 	if err := projectdir.CheckLocationContext(ctx, workspace); err != nil {
 		return fmt.Errorf("无法使用工作区目录：%w", err)
 	}
-	return startConsole(powershell, workspace.Name(), env)
+	return nil
 }

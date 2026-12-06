@@ -285,6 +285,7 @@ export const ProjectDialog = {
 } as const;
 
 export const WorkspaceTerminalService = {
+  /** Open starts an independent terminal session for the confirmed workspace. */
   open: bind<[string], void>("WorkspaceTerminalService.Open", (project: string) => [project]),
 } as const;
 
