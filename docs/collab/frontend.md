@@ -5,6 +5,7 @@
 
 ## 当前状态
 
+- **工作区终端选择**在 `feat/workspace-terminal` 接入「设置 → 工作区终端」。设置卡片展示可用性和自动保存结果，刷新失败时保留已有选项并提供重试。设置与页头共用保存状态，保存期间暂停打开。前端接入启动交付 Channel，进入交付阶段后等待宿主响应。前端构建通过，实际授权、键盘操作与跨页切换待桌面验收。 [设置卡片](../../src/features/settings/terminal-settings-card.tsx) · [验收步骤](../../WORKSPACE_TERMINAL_DESIGN.md#终端选择验收)
 - **工作区终端**：`feat/workspace-terminal` 在 macOS 和 Windows 的应用右上角共用「终端」按钮。选中工作区后可打开（Tooltip 按平台分隔符展示目标工作区名，macOS 下完整保留含反斜杠的目录名），窄窗以正方形图标与相邻按钮对齐，全局模式提示先选择工作区。打开期间按钮就地显示加载态（`Spinner`、`aria-busy` 与动态 `aria-label`），超过 300ms 仍在准备时再弹出带取消操作的加载通知以避免快启闪烁；启动恢复校验与打开目录/终端拆分独立请求通道，互不取消，切回全局仍会取消全部挂起请求。作用范围菜单内保留文件管理器入口；同步修复 `Button` 在 `aria-disabled` 下的 hover/按压反馈并统一顶栏 Tooltip 向下弹出。详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区终端) · [按钮实现](../../src/features/workspace/workspace-terminal-button.tsx) · [验收步骤](../../WORKSPACE_TERMINAL_DESIGN.md)
 - **Shell PATH 读取失败**：全局卡片显示错误和重试。复制命令使用当前目录状态中的 `PathStatus.exportCommand`，要求读取成功且支持当前 Shell。前端构建及独立只读复审通过。见[复审记录](../../FRONTEND_UI_REVIEW.md#shell-path-读取失败)。
 - **全量前端 UI 组件规范、架构收敛与用户体验整改（2026-12-06）**：在 `feat/workspace-portable-git` 完成全量审查、分模块修复、两路独立只读复审及全部 P1/P2/P3 复审发现整改（含抽离 `tool-action-dialog.tsx` 组合底座、声明式收敛 `devtools` 工具特判、修复 `useToolInstall` 首读基线与 `DevToolsPage` 降级/统计状态、修复设置页 `FieldSet` 误禁用与状态竞态、解耦 `AppSidebar` 插槽与基础组件 Base UI 规范）。已通过 `bun run build:web` 与 `git diff --check`，未改动 `src/mygo.ts` 或后端契约。详见[复审记录](../../FRONTEND_UI_REVIEW.md#2026-12-06-全量前端规范架构收敛与用户体验复审)。

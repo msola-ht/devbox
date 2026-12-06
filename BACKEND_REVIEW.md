@@ -160,6 +160,18 @@
 
 macOS 和 Windows 的入口后来统一移到页头右侧。前端构建和模拟验证通过，概览、开发工具和设置各显示一个页头按钮。模拟覆盖平台可用性、全局模式禁用、当前工作区参数、重复点击抑制和准备期取消。入口沿用一次 MyGo 调用和共用的作用范围状态。 [入口实现](src/features/workspace/workspace-terminal-button.tsx)
 
+## 工作区终端选择
+
+对照生成绑定核对偏好读取、保存和页头启动。配置缺失时使用平台默认项，选项失效时在设置页可重新选择。平台宿主共用工作区核验与会话准备。Go 静态检查、macOS arm64／amd64、Windows amd64／arm64 和 Linux amd64 后端构建通过。原生发现、开窗和会话 PATH 待实机验收。 [工作区终端契约](ARCHITECTURE.md#工作区终端) · [验收步骤](WORKSPACE_TERMINAL_DESIGN.md#终端选择验收)
+
+复审修复 Windows Terminal 配置覆盖会话 PATH 及旧版本参数不兼容。PowerShell 启动后用本次准备的 PATH 设置进程环境。对照 Windows Terminal 1.0 和 1.17 上游解析器确认 `new-tab -d` 参数，窗口归属随宿主设置。macOS 后端构建、Go 静态检查、Windows amd64／arm64 构建和终端模块静态检查通过。待实机验收旧版、当前版本和配置文件覆盖 PATH 的场景。 [Windows 启动实现](internal/workspaceterminal/launch_windows.go) · [验收步骤](WORKSPACE_TERMINAL_DESIGN.md#终端选择验收)
+
+修复 Ghostty 首屏回显 `.command` 路径、`exit` 和 zsh 默认提示符的问题。Ghostty 直接启动工作区窗口，交互登录 zsh 加载用户配置，首次提示符前设置工作区 PATH。Go 构建、Go 与 MyGo 静态检查通过。隔离 zsh 样本核对了 Ghostty 集成、默认和自定义 `ZDOTDIR`、登录配置、提示符、PATH 优先级及启动文件清理。Ghostty 的原生开窗仍待实机验收。 [Ghostty 启动实现](internal/workspaceterminal/ghostty_darwin.go) · [macOS 实机验收](WORKSPACE_TERMINAL_DESIGN.md#macos-实机验收)
+
+iTerm2 打开命令文件时也会向会话输入文件路径和 `exit`。现通过 iTerm2 的原生 AppleScript 接口创建工作区窗口，与 Ghostty 共用登录 zsh 初始化。核对了本机 iTerm2 脚本字典、macOS 应用包中的自动化用途说明和脚本参数传递。隔离 zsh 验证覆盖两个宿主启用及关闭集成、工作区路径、用户配置、PATH 优先级与启动文件清理。原生开窗及系统自动化提示待实机验收。 [iTerm2 启动实现](internal/workspaceterminal/iterm2_darwin.go) · [macOS 实机验收](WORKSPACE_TERMINAL_DESIGN.md#macos-实机验收)
+
+独立复审发现用户登录配置可改变首屏目录，首轮 `precmd` 也可能覆盖工具优先级。三个 macOS 宿主现共用登录 zsh 启动，首次进入行编辑器时应用工作区目录和 PATH 并重绘提示符，系统「终端」一并加载用户配置。伪终端复现并验证了目录与 PATH 覆盖、别名、临时文件清理和后续手动修改。启动调用在目录复核后通过 MyGo Channel 发送交付阶段，iTerm2 等待授权时界面显示等待宿主响应。绑定生成、Go 和 MyGo 静态检查、macOS arm64／amd64、Windows amd64／arm64 和 Linux amd64 构建通过。新版的原生开窗、授权与会话仍待实机核对。 [启动编排](internal/workspaceterminal/service.go) · [登录 zsh 初始化](internal/workspaceterminal/login_zsh_darwin.go)
+
 ## 工作区目录请求取消
 
 前端已为目录校验和文件管理器调用传入取消信号。Go 服务使用 MyGo 请求上下文，在文件系统操作之间和交给系统文件管理器之前检查取消。`bun run generate` 确认 TypeScript 绑定一致。`CGO_ENABLED=0 go test ./...`、`go vet ./...`、MyGo 静态检查和两个相关包的 Windows x64 交叉编译通过。 [实现](internal/projectdir/service.go)

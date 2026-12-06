@@ -10,8 +10,8 @@ import (
 	"devbox/internal/devtools"
 )
 
-func terminalEnvironment(inherited []string, paths devtools.WorkspaceTerminalPaths) ([]string, error) {
-	env := make([]string, 0, len(inherited)+1)
+func terminalEnvironment(inherited []string, paths devtools.WorkspaceTerminalPaths) (env []string, sessionPath string, err error) {
+	env = make([]string, 0, len(inherited)+1)
 	var inheritedPath string
 	for _, entry := range inherited {
 		key, value, _ := strings.Cut(entry, "=")
@@ -24,7 +24,7 @@ func terminalEnvironment(inherited []string, paths devtools.WorkspaceTerminalPat
 	pathEntries := make([]string, 0, len(paths.Verified))
 	for _, dir := range paths.Verified {
 		if strings.ContainsRune(dir, os.PathListSeparator) {
-			return nil, fmt.Errorf("工作区工具路径 %s 含有分号，无法加入终端 PATH", dir)
+			return nil, "", fmt.Errorf("工作区工具路径 %s 含有分号，无法加入终端 PATH", dir)
 		}
 		pathEntries = append(pathEntries, dir)
 	}
@@ -39,5 +39,6 @@ func terminalEnvironment(inherited []string, paths devtools.WorkspaceTerminalPat
 		}
 		pathEntries = append(pathEntries, dir)
 	}
-	return append(env, "PATH="+strings.Join(pathEntries, string(os.PathListSeparator))), nil
+	sessionPath = strings.Join(pathEntries, string(os.PathListSeparator))
+	return append(env, "PATH="+sessionPath), sessionPath, nil
 }

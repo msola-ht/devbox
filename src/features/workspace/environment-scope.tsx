@@ -1,4 +1,4 @@
-import { isMyGo, runtime } from "mygo-runtime";
+import { Channel, isMyGo, runtime } from "mygo-runtime";
 import {
   createContext,
   useCallback,
@@ -16,6 +16,8 @@ import { getStoredValue, setStoredValue } from "@/lib/storage";
 import { formatPathForDisplay, getErrorMessage } from "@/lib/utils";
 import { EnvironmentService, ProjectDialog, WorkspaceTerminalService } from "@/mygo";
 
+import { useTerminalPreference } from "./terminal-preference";
+
 const directoryStorageKey = "devbox:tool-project";
 const defaultDirectoryStorageKey = "devbox:default-project";
 const modeStorageKey = "devbox:env-scope-mode";
@@ -24,7 +26,7 @@ const maxRecentDirectories = 5;
 const terminalLoadingToastDelayMs = 300;
 
 export type ScopeMode = "global" | "project";
-export type DirectoryOperation = "selecting" | "applying" | "opening" | "opening-terminal";
+export type DirectoryOperation = "selecting" | "applying" | "opening" | "opening-terminal" | "handing-off-terminal";
 
 export interface EnvironmentScopeValue {
   mode: ScopeMode;
@@ -132,6 +134,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     readStoredRecents(directory),
   );
   const [operation, setOperation] = useState<DirectoryOperation | null>(null);
+  const { getPendingSave } = useTerminalPreference();
 
   const startupValidationRequest = useLatestRequest();
   const directoryRequest = useLatestRequest();
@@ -283,10 +286,12 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
 
   const switchToGlobal = useCallback(() => {
     invalidateStartupValidation();
-    generationRef.current += 1;
-    directoryRequest.abort();
-    openRequest.abort();
-    updateOperation(null);
+    if (operationRef.current !== "handing-off-terminal") {
+      generationRef.current += 1;
+      directoryRequest.abort();
+      openRequest.abort();
+      updateOperation(null);
+    }
     persistMode("global");
   }, [
     directoryRequest.abort,
@@ -437,12 +442,13 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
     async (target: "directory" | "terminal"): Promise<boolean> => {
       if (busyRef.current || !isMyGo() || !directory) return false;
       const terminal = target === "terminal";
-      if (terminal && (!supportsWorkspaceTerminal || !activeProject)) return false;
+      if (terminal && (!supportsWorkspaceTerminal || !activeProject || getPendingSave())) return false;
       const gen = ++generationRef.current;
       const signal = openRequest.start();
       updateOperation(terminal ? "opening-terminal" : "opening");
       let pending: string | null = null;
       let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+      let handoffHost = "";
       const clearPendingTimer = () => {
         if (pendingTimer === null) return;
         clearTimeout(pendingTimer);
@@ -456,7 +462,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         toast.close(id);
       };
       const cancelOpening = () => {
-        if (gen !== generationRef.current || signal.aborted) return;
+        if (handoffHost || gen !== generationRef.current || signal.aborted) return;
         generationRef.current += 1;
         openRequest.abort();
         updateOperation(null);
@@ -466,7 +472,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
           pendingTimer = null;
           if (!mounted.current || signal.aborted || gen !== generationRef.current) return;
           pending = toast.add({
-            title: "正在打开工作区终端…",
+            title: handoffHost ? `正在等待 ${handoffHost} 响应…` : "正在准备工作区终端…",
             type: "loading",
             timeout: 0,
             onClose: () => {
@@ -474,7 +480,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
               pending = null;
               cancelOpening();
             },
-            actionProps: {
+            actionProps: handoffHost ? undefined : {
               children: "取消",
               onClick: cancelOpening,
             },
@@ -483,8 +489,19 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         signal.addEventListener("abort", closePending, { once: true });
       }
       try {
-        const open = terminal ? WorkspaceTerminalService.open : ProjectDialog.openDirectory;
-        await open.with({ signal })(terminal ? activeProject : directory);
+        if (terminal) {
+          const handoff = new Channel<string>((host) => {
+            if (signal.aborted || gen !== generationRef.current) return;
+            handoffHost = host;
+            updateOperation("handing-off-terminal");
+            if (pending !== null) {
+              toast.update(pending, { title: `正在等待 ${host} 响应…`, actionProps: undefined });
+            }
+          });
+          await WorkspaceTerminalService.open.with({ signal })(activeProject, handoff);
+        } else {
+          await ProjectDialog.openDirectory.with({ signal })(directory);
+        }
         return !signal.aborted;
       } catch (err) {
         closePending();
@@ -505,7 +522,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         }
       }
     },
-    [activeProject, directory, openRequest.abort, openRequest.start, supportsWorkspaceTerminal, updateOperation],
+    [activeProject, directory, getPendingSave, openRequest.abort, openRequest.start, supportsWorkspaceTerminal, updateOperation],
   );
   const openDirectory = useCallback(() => openLocation("directory"), [openLocation]);
   const openTerminal = useCallback(() => openLocation("terminal"), [openLocation]);

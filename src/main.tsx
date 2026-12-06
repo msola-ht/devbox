@@ -5,6 +5,7 @@ import { HashRouter } from "react-router";
 import { Toaster } from "@/components/ui/toast";
 import { ProxyConfigProvider } from "@/features/settings/proxy-config";
 import { SystemProxyProvider } from "@/features/settings/system-proxy";
+import { TerminalPreferenceProvider } from "@/features/workspace/terminal-preference";
 import { App } from "./app";
 import { restoreLastRoute } from "./app-routes";
 import "./style.css";
@@ -16,7 +17,9 @@ createRoot(document.getElementById("root")!).render(
     <HashRouter>
       <ProxyConfigProvider>
         <SystemProxyProvider>
-          <App />
+          <TerminalPreferenceProvider>
+            <App />
+          </TerminalPreferenceProvider>
         </SystemProxyProvider>
       </ProxyConfigProvider>
       <Toaster />

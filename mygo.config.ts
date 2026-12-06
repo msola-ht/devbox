@@ -12,6 +12,11 @@ export default defineConfig({
   frontendDist: "dist",
   bindings: "src/mygo.ts",
   out: "build",
+  macos: {
+    infoPlist: {
+      NSAppleEventsUsageDescription: "Devbox 需要在 iTerm2 中打开当前工作区的终端窗口。",
+    },
+  },
   // Phones: `mygo dev -platform ios` and `-platform android` run the app on a
   // simulator, an emulator or a device (`mygo devices` lists them, and
   // `mygo doctor` tells what is missing). What devices and stores need:

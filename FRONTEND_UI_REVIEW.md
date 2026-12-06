@@ -175,6 +175,10 @@ bun run build
 
 ## 工作区终端
 
+设置页新增「工作区终端」卡片，使用现有 shadcn/ui 组件显示已保存选择及宿主可用性。复审后由应用级状态协调跨路由的保存，保存期间页头按钮与打开操作同时等待。读取在离开页面时取消，重新进入时等正在进行的保存完成。`bun run build:web` 与差异检查通过，保存等待提示、键盘操作和窄窗布局待桌面验收。 [设置卡片](src/features/settings/terminal-settings-card.tsx) · [验收步骤](WORKSPACE_TERMINAL_DESIGN.md#终端选择验收)
+
+本轮修复窗口聚焦后刷新失败时选项消失的问题，已有选项继续可用，并保留错误和重试入口。页头与加载通知根据本次启动的 Channel 消息切换为等待宿主响应，交付期间移除取消操作并保持重复打开保护。前端构建和差异检查通过，iTerm2 授权阶段的交互待实机验收。 [设置卡片](src/features/settings/terminal-settings-card.tsx) · [启动状态](src/features/workspace/environment-scope.tsx)
+
 在 `feat/workspace-terminal` 分支针对页头「终端」按钮、作用范围上下文与跨端复审发现完成了 UI 组件规范、用户体验优化及竞态修复：
 
 1. **UI 组件规范与交互体验**（[workspace-terminal-button.tsx](src/features/workspace/workspace-terminal-button.tsx)、[button.tsx](src/components/ui/button.tsx)、[theme-toggle.tsx](src/features/theme/theme-toggle.tsx)、[app-shell.tsx](src/features/shell/app-shell.tsx)）：

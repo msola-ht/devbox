@@ -5,8 +5,7 @@
 
 ## 当前状态
 
-- **macOS 工作区终端**：`feat/workspace-terminal` 已通过应用右上角的「终端」按钮接入系统「终端」。系统启动方案和实现分别通过独立全量静态复审。实机验收包含冷、热启动、会话 PATH 和开窗后的清理。 [复审记录](../../BACKEND_REVIEW.md#macos-工作区终端) · [验收步骤](../../WORKSPACE_TERMINAL_DESIGN.md#macos-实机验收)
-- **Windows 工作区终端**：`feat/workspace-terminal` 通过应用右上角的「终端」按钮启动系统 PowerShell。会话启动和原菜单版已完成独立静态复审，待 Windows 打包应用实机验收。 [复审记录](../../BACKEND_REVIEW.md#windows-工作区终端) · [实机验收步骤](../../WORKSPACE_TERMINAL_DESIGN.md#windows-实机验收)
+- **工作区终端选择**在 `feat/workspace-terminal` 接入。macOS 的系统「终端」、iTerm2 和 Ghostty 共用登录 zsh 初始化。加载用户配置后，在首次交互时恢复工作区目录和工具优先级，已通过隔离 zsh 验证。iTerm2 等待自动化授权时显示等待宿主响应，拒绝时由启动错误通知提示系统设置入口。Windows 支持系统默认终端与 Windows Terminal，均启动系统 PowerShell。Windows Terminal 使用早期版本支持的参数，PATH 在 PowerShell 中设置。Go 和 MyGo 静态检查、macOS arm64／amd64、Windows amd64／arm64 和 Linux amd64 构建通过。待实机核对宿主可用性、开窗、自动化权限与会话 PATH。 [验收步骤](../../WORKSPACE_TERMINAL_DESIGN.md#终端选择验收)
 - **Windows 工作区 PortableGit**：`feat/workspace-portable-git` 的方案、实现和整改后复核已完成。PortableGit 与 pnpm 共用目录安装流程，各渠道负责发行准备。Windows 原生安装、占用回退及离线卸载待实机验收。见[实现复审](../../BACKEND_REVIEW.md#windows-工作区-portablegit)及[验收步骤](../../WORKSPACE_GIT_DESIGN.md#验收)。
 - **工作区 Node.js LTS 切换**：`feat/workspace-node-versions` 已接入 22、24、26 LTS 的选择、同主版本更新和离线切回。前后端静态复审已结项，下一步是 macOS、Windows、Ubuntu 实机验收。见[实现核对](../../BACKEND_REVIEW.md#lts-切换实现核对)。
 - **工作区 Python**：`feat/workspace-python` 已接入新建版本后切换、保留、恢复和永久删除备份。见[前端接入](frontend.md#工作区-python)；下一步是 macOS、Windows、Ubuntu 实机验收。
@@ -31,8 +30,9 @@
 
 ## 接口变更通知
 
-- `[已解决]` **macOS 工作区终端**。前端在 macOS 与 Windows 共用页头「终端」按钮、取消信号和 `WorkspaceTerminalService.open(project)` 调用。macOS 启动文件在系统「终端」内打开会话并设置 PATH，交付阶段的错误由现有通知展示。 [工作区终端契约](../../ARCHITECTURE.md#工作区终端)
-- `[已解决]` **Windows 工作区终端**。`feat/workspace-terminal` 新增 `WorkspaceTerminalService.open(project)`。页头「终端」按钮通过生成绑定传入当前工作区和取消信号。成功时关闭加载通知，由终端窗口反馈。失败时显示后端给出的原因。前端在用户点击「取消」、关闭加载通知或切回全局时取消准备。 [生成绑定](../../src/mygo.ts) · [工作区终端契约](../../ARCHITECTURE.md#工作区终端)
+- `[已解决]` **工作区终端选择**。设置页调用 `WorkspaceTerminalService.getSettings()` 和 `saveTerminal(id)`。`open(project, handoff)` 使用后端保存的宿主，在交付前通过请求专属 Channel 报告宿主名称。前端已接入该状态，准备阶段可取消，交付阶段等待结果。绑定生成和两端构建通过，iTerm2 授权阶段待实机验收。 [生成绑定](../../src/mygo.ts) · [工作区终端契约](../../ARCHITECTURE.md#工作区终端)
+- `[已解决]` **macOS 工作区终端**。前端在 macOS 与 Windows 共用页头「终端」按钮和 `WorkspaceTerminalService.open(project, handoff)` 调用。后端根据已选的 macOS 宿主打开工作区会话并设置 PATH，交付阶段的错误由现有通知展示。 [工作区终端契约](../../ARCHITECTURE.md#工作区终端)
+- `[已解决]` **Windows 工作区终端**。页头「终端」按钮通过共用的启动绑定打开当前工作区。准备阶段可取消，交付阶段等待结果。成功时关闭通知，由终端窗口反馈，失败时显示后端错误。 [生成绑定](../../src/mygo.ts) · [工作区终端契约](../../ARCHITECTURE.md#工作区终端)
 - `[已解决]` **Windows 工作区 PortableGit**。`getScopedToolInstallOptions()` 在受支持的 Windows 主机为 Git 返回 `portable_git`。现有按工作区检测与任务接口提供安装、更新、卸载和取消。前端已接入生成渠道类型，使用检测的 `cmd/git.exe` 路径显示可复制的 `cmd` 目录，更新和卸载的保留目录见任务日志。[Git 工作区契约](../../ARCHITECTURE.md#windows-工作区-portablegit)
 - `[已解决]` **工作区 Node.js LTS 切换**。`detectScopedTool("node", project, refresh)` 返回 LTS 主版本、首装默认值、可切回的上一版本或备份问题。前端已展示 `workspaceNode.previousIssue` 并可主动刷新重新核验备份。版本操作通过 `startWorkspaceNodeAction(project, action, major, projectRevision)` 提交，任务仍按 `(node, project)` 读取和取消。见[生成绑定](../../src/mygo.ts)和[前端接入](frontend.md#工作区-nodejs-lts-切换)。
 - `[已解决]` **工作区 Python**。`detectScopedTool("python", project, refresh)` 返回状态、候选、已保留的环境和修订号，主动刷新同时复检工作区 uv。`startWorkspacePythonAction(project, action, targetID, projectRevision)` 用同一个入口提交：创建或新建版本后切换传构建 ID，移除传空串，恢复或删除备份传备份 ID。新增能力已接入[生成绑定](../../src/mygo.ts)及前端；恢复与删除不依赖 uv，备份无可信记录时不接管。见[行为契约](../../ARCHITECTURE.md#工作区-python)。

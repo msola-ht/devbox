@@ -5,20 +5,31 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { getDirectoryLabel, useEnvironmentScope } from "./environment-scope";
+import { useTerminalPreference } from "./terminal-preference";
 
 export function WorkspaceTerminalButton() {
   const scope = useEnvironmentScope();
+  const { saving } = useTerminalPreference();
   if (!scope.supportsWorkspaceTerminal) return null;
 
   const openingTerminal = scope.operation === "opening-terminal";
+  const handingOffTerminal = scope.operation === "handing-off-terminal";
   const workspaceLabel = scope.activeProject
     ? getDirectoryLabel(scope.activeProject, scope.defaultDirectory)
     : "";
-  const label = openingTerminal ? "正在打开工作区终端…" : "在终端中打开工作区";
-  const hint = !scope.activeProject
-    ? "请先选择工作区"
+  const opening = openingTerminal || handingOffTerminal;
+  const working = opening || Boolean(scope.activeProject && saving);
+  const label = handingOffTerminal
+    ? "正在等待终端响应…"
     : openingTerminal
-      ? label
+      ? "正在准备工作区终端…"
+      : working
+        ? "正在保存终端选择…"
+        : "在终端中打开工作区";
+  const hint = working
+    ? label
+    : !scope.activeProject
+      ? "请先选择工作区"
       : scope.busy
         ? "正在处理工作区操作"
         : `在终端中打开「${workspaceLabel}」`;
@@ -33,14 +44,14 @@ export function WorkspaceTerminalButton() {
             size="sm"
             className="max-sm:size-7 max-sm:px-0 max-sm:has-data-[icon=inline-start]:pl-0"
             aria-label={label}
-            aria-busy={openingTerminal}
-            disabled={!scope.activeProject || scope.busy}
+            aria-busy={working}
+            disabled={!scope.activeProject || scope.busy || saving}
             focusableWhenDisabled
             onClick={() => void scope.openTerminal()}
           />
         }
       >
-        {openingTerminal ? (
+        {working ? (
           <Spinner data-icon="inline-start" aria-hidden />
         ) : (
           <TerminalIcon data-icon="inline-start" aria-hidden />

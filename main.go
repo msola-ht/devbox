@@ -63,7 +63,7 @@ func main() {
 	mygo.BindAs("ProxyService", proxyService)
 	mygo.BindAs("DevToolsService", toolsService)
 	mygo.BindAs("ProjectDialog", projectdir.Service{})
-	mygo.BindAs("WorkspaceTerminalService", workspaceterminal.Service{})
+	mygo.BindAs("WorkspaceTerminalService", &workspaceterminal.Service{})
 
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{

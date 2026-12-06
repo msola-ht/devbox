@@ -11,12 +11,24 @@ import (
 
 	"devbox/internal/devtools"
 	"devbox/internal/projectdir"
+
+	"github.com/egoist/mygo"
 )
 
-type Service struct{}
+// Open starts an independent terminal session and reports the host before handing it off.
+func (s *Service) Open(ctx context.Context, project string, handoff *mygo.Channel[string]) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	host, err := s.readHost()
+	if err != nil {
+		return err
+	}
+	target, err := host.resolve()
+	if err != nil {
+		return err
+	}
 
-// Open starts an independent terminal session for the confirmed workspace.
-func (Service) Open(ctx context.Context, project string) error {
 	workspace, err := projectdir.OpenContext(ctx, project)
 	if err != nil {
 		return fmt.Errorf("无法打开工作区目录：%w", err)
@@ -35,7 +47,19 @@ func (Service) Open(ctx context.Context, project string) error {
 	if err != nil {
 		return err
 	}
-	return launch(ctx, workspace, paths)
+	beforeHandoff := func() error {
+		if err := checkWorkspaceForLaunch(ctx, workspace, paths); err != nil {
+			return err
+		}
+		if err := handoff.Send(host.label); err != nil {
+			return err
+		}
+		return ctx.Err()
+	}
+	if err := host.launch(workspace, paths, target, beforeHandoff); err != nil {
+		return fmt.Errorf("通过 %s 打开工作区失败：%w", host.label, err)
+	}
+	return nil
 }
 
 func checkWorkspaceForLaunch(ctx context.Context, workspace *os.Root, paths devtools.WorkspaceTerminalPaths) error {
