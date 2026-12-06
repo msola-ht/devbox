@@ -85,6 +85,12 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
     downloadProgress: true,
     workspaceCommands: "pnpm",
   },
+  portable_git: {
+    kind: "managed",
+    label: "从官方发行包安装",
+    downloadProgress: true,
+    workspaceCommands: "git",
+  },
   python_uv: {
     kind: "managed",
     label: "使用工作区 uv",
@@ -94,6 +100,7 @@ const channelDescriptors: Record<InstallChannel, ChannelDescriptor> = {
 
 interface ToolPolicyDescriptor {
   companion?: InstallTool;
+  scopedCompanion?: InstallTool;
   prerequisite?: {
     tool: InstallTool;
     hint: string;
@@ -110,7 +117,11 @@ interface ToolPolicyDescriptor {
 }
 
 const toolDescriptors: Partial<Record<InstallTool, ToolPolicyDescriptor>> = {
+  git: {
+    targetName: (name, channel) => (channel === "portable_git" ? "PortableGit" : name),
+  },
   uv: {
+    scopedCompanion: "python",
     scopedReplaceDescription:
       "已有入口的来源待确认。继续会用核验后的官方版本替换目标目录中已有的 uv 和 uvx。",
   },
@@ -168,7 +179,12 @@ export function getChannelDescriptor(channel: InstallChannel): ChannelDescriptor
 }
 
 export function actionUsesDownloadProgress(action: ToolInstallAction | undefined): boolean {
-  return action !== "uninstall" && action !== "restore_node";
+  return (
+    action === "install" ||
+    action === "update" ||
+    action === "replace" ||
+    action === "switch_node"
+  );
 }
 
 export function getScopedActionLabelOverride(
@@ -178,8 +194,10 @@ export function getScopedActionLabelOverride(
   return toolDescriptors[tool]?.scopedActionLabels?.[action];
 }
 
-export function getCompanionTool(tool: InstallTool): InstallTool | undefined {
-  return toolDescriptors[tool]?.companion;
+export function getCompanionTool(tool: InstallTool, scoped = false): InstallTool | undefined {
+  const descriptor = toolDescriptors[tool];
+  if (!descriptor) return undefined;
+  return scoped ? (descriptor.scopedCompanion ?? descriptor.companion) : descriptor.companion;
 }
 
 export function getPrerequisite(tool: InstallTool) {

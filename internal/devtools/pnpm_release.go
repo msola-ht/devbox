@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,26 +43,35 @@ func (pnpmReleaseEngine) run(ctx context.Context, ic installContext) (ToolInstal
 			client.CloseIdleConnections()
 		}
 	}()
-	return runScopedPNPM(ctx, ic, func(ctx context.Context) (pnpmPreparedRelease, error) {
+	return scopedPNPMBundle.run(ctx, ic, inspectPNPMBundleState, func(ctx context.Context, installedVersion string) (scopedBundleRelease, error) {
 		i.updateMessage(ic.job, fmt.Sprintf("正在查询 pnpm %d…", pnpmReleaseMajor))
 		raw, err := i.proxy.DownloadClient(ctx)
 		if err != nil {
-			return pnpmPreparedRelease{}, err
+			return scopedBundleRelease{}, fmt.Errorf("无法查询 pnpm 发行版本：%w", err)
 		}
 		client = pnpmRegistryClient(raw)
 		common, err := readPNPMPackage(ctx, client, "pnpm", pnpmReleaseTag)
 		if err != nil {
-			return pnpmPreparedRelease{}, err
+			return scopedBundleRelease{}, fmt.Errorf("无法查询 pnpm 发行版本：%w", err)
 		}
-		return pnpmPreparedRelease{version: common.Version, prepare: func(stage, bundle *os.Root) error {
+		candidate, _ := parsePNPMVersion(common.Version)
+		if installed, ok := parsePNPMVersion(installedVersion); ok && slices.Compare(candidate[:], installed[:]) < 0 {
+			return scopedBundleRelease{}, errors.New("发行版本低于已安装的 pnpm，已保留当前版本。")
+		}
+		return scopedBundleRelease{version: common.Version, prepare: func(staging, bundle *os.Root) (scopedBundlePublication, error) {
 			native, err := readPNPMPackage(ctx, client, pnpmPlatformPackage(detectHostPlatform()), common.Version)
 			if err != nil {
-				return fmt.Errorf("无法查询 pnpm 平台发行包：%w", err)
+				return scopedBundlePublication{}, fmt.Errorf("无法查询 pnpm 平台发行包：%w", err)
 			}
 			fmt.Fprintf(&ic.job.output, "pnpm %s：%s 和 %s\n", common.Version, native.Name, common.Name)
-			return preparePNPMRelease(ctx, client, stage, bundle, native, common, func(message string) {
+			if err := preparePNPMRelease(ctx, client, staging, bundle, native, common, func(message string) {
 				i.updateMessage(ic.job, message)
-			})
+			}); err != nil {
+				return scopedBundlePublication{}, err
+			}
+			i.updateMessage(ic.job, "正在核对 pnpm 与随附工具…")
+			record, err := preparePNPMRecord(ctx, bundle, common.Version)
+			return scopedBundlePublication{record: record}, err
 		}}, nil
 	})
 }

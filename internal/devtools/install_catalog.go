@@ -49,6 +49,7 @@ const (
 	channelGitHubRelease InstallChannel = "github_release"
 	channelNodeRelease   InstallChannel = "node_release"
 	channelPNPMRelease   InstallChannel = "pnpm_release"
+	channelPortableGit   InstallChannel = "portable_git"
 	channelPythonUV      InstallChannel = "python_uv"
 )
 
@@ -173,13 +174,17 @@ var installRecipes = map[InstallTool]installRecipe{
 		},
 	},
 	toolGit: {
-		name:   "Git",
-		bin:    "git",
-		detect: (*Service).DetectGit,
+		name:         "Git",
+		bin:          "git",
+		detect:       (*Service).DetectGit,
+		detectScoped: inspectPortableGit,
 		specs: []installSpec{
 			{channel: channelHomebrew, platforms: []string{"darwin"}, packageID: "git"},
 			{channel: channelWinGet, platforms: []string{"windows"}, packageID: "Git.Git"},
 			{channel: channelAPT, platforms: []string{"ubuntu"}, packages: []string{"git"}},
+		},
+		scopedSpecs: []installSpec{
+			{channel: channelPortableGit, platforms: []string{"windows"}, arches: []string{"amd64", "arm64"}, compatible: portableGitReleaseSupported},
 		},
 	},
 	toolGH: {

@@ -1,4 +1,5 @@
 import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
+import { useId } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ function systemDisplayEntries(info: SystemProxyInfo) {
 }
 
 export function SystemProxyStatus() {
+  const titleId = useId();
   const { info, error, loading, reload } = useSystemProxy();
   const rows = info ? systemDisplayEntries(info) : [];
   const refreshLabel = loading ? "正在刷新系统代理状态" : "刷新系统代理状态";
@@ -70,7 +72,7 @@ export function SystemProxyStatus() {
   return (
     <div className="@container flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">当前系统代理</span>
+        <span id={titleId} className="text-sm font-medium">当前系统代理</span>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -111,7 +113,7 @@ export function SystemProxyStatus() {
           </AlertAction>
         </Alert>
       )}
-      {!info && loading ? (
+      {!info && !error ? (
         <div
           className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @lg:grid-cols-3"
           role="status"
@@ -129,11 +131,11 @@ export function SystemProxyStatus() {
       ) : rows.length > 0 ? (
         <ItemGroup
           className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @lg:grid-cols-3"
-          aria-label="系统代理状态"
+          aria-labelledby={titleId}
           aria-busy={loading}
         >
-          {rows.map(({ name, address }) => (
-            <Item key={name} className="min-w-0 p-0" role="listitem">
+          {rows.map(({ name, address }, index) => (
+            <Item key={`${name}-${index}`} className="min-w-0 p-0" role="listitem">
               <ItemContent className="min-w-0">
                 <ItemDescription>{name}</ItemDescription>
                 <ItemTitle className="line-clamp-none">
@@ -143,13 +145,11 @@ export function SystemProxyStatus() {
             </Item>
           ))}
         </ItemGroup>
-      ) : (
-        !error && (
-          <p className="text-sm text-muted-foreground" role="status">
-            当前未启用系统代理设置
-          </p>
-        )
-      )}
+      ) : info ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          当前未启用系统代理设置
+        </p>
+      ) : null}
     </div>
   );
 }

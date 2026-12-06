@@ -11,6 +11,7 @@ import {
 } from "@/mygo";
 
 import { getScopedActionLabelOverride } from "./install-policy";
+import { buildToolScopeKey } from "./tool-catalog";
 
 // Keep a submission visible to the next card if the user navigates away during IPC.
 const submissions = new Map<string, Promise<ToolInstallTask | null>>();
@@ -40,7 +41,7 @@ export function useToolInstall(
   project = "",
   projectRevision = 0,
 ) {
-  const submissionKey = `${tool}\0${project}`;
+  const submissionKey = buildToolScopeKey(tool, project);
   const [task, setTask] = useState<ToolInstallTask | null>();
   const [operation, setOperation] = useState<OperationKind | null>(null);
   const [readFailed, setReadFailed] = useState(false);
@@ -51,6 +52,7 @@ export function useToolInstall(
   const lastKnownActive = useRef(false);
   const seenActiveTaskId = useRef<number | null>(null);
   const handledTaskId = useRef<number>(0);
+  const baselineCaptured = useRef(false);
   const nextReadMode = useRef<NextReadMode>("immediate");
 
   useEffect(() => {
@@ -59,6 +61,18 @@ export function useToolInstall(
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    polling.current?.abort();
+    lastKnownActive.current = false;
+    seenActiveTaskId.current = null;
+    handledTaskId.current = 0;
+    baselineCaptured.current = false;
+    nextReadMode.current = "immediate";
+    setTask(undefined);
+    setReadFailed(false);
+    setRechecking(false);
+  }, [submissionKey]);
 
   useEffect(() => {
     if (operation) return;
@@ -87,6 +101,12 @@ export function useToolInstall(
         lastKnownActive.current = activeNow;
         if (activeNow && latest) {
           seenActiveTaskId.current = latest.id;
+        }
+        if (!baselineCaptured.current) {
+          baselineCaptured.current = true;
+          if (latest && !activeNow) {
+            handledTaskId.current = latest.id;
+          }
         }
         setTask(latest);
         setReadFailed(false);
@@ -159,6 +179,7 @@ export function useToolInstall(
         submissions.set(submissionKey, request);
         const latest = await request;
         const activeNow = isActive(latest);
+        baselineCaptured.current = true;
         lastKnownActive.current = activeNow;
         if (activeNow && latest) {
           seenActiveTaskId.current = latest.id;

@@ -1,5 +1,5 @@
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -14,11 +14,15 @@ interface TruncatedPathProps {
 }
 
 export function TruncatedPath({ path, className, copyable = false, copyLabel = "复制路径" }: TruncatedPathProps) {
-  const { copied, copy } = useCopyText("复制路径失败");
+  const { copied, copy, reset } = useCopyText(`${copyLabel}失败`);
   const displayPath = formatPathForDisplay(path);
   const singleLinePath = displayPath.replace(/\r?\n/g, " ");
   const codeRef = useRef<HTMLElement | null>(null);
   const [truncated, setTruncated] = useState(false);
+
+  useEffect(() => {
+    reset();
+  }, [path, reset]);
 
   useLayoutEffect(() => {
     const element = codeRef.current;

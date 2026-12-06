@@ -75,12 +75,12 @@ export function ToolResultsDialog({
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] sm:max-w-lg">
-        <DialogHeader className="min-h-7 justify-center pr-8">
+        <DialogHeader className="min-h-7 min-w-0 justify-center pr-8">
           <DialogTitle>{name} 安装详情</DialogTitle>
-          <DialogDescription>共检测到 {results.length} 个安装入口</DialogDescription>
+          <DialogDescription>共 {results.length} 条检测结果</DialogDescription>
         </DialogHeader>
         <ItemGroup
-          className="min-h-0 gap-3 overflow-y-auto"
+          className="-mx-1 -my-0.5 min-h-0 gap-3 overflow-y-auto rounded-sm px-1 py-0.5 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label={`${name} 检测结果`}
           tabIndex={0}
         >
@@ -114,7 +114,7 @@ export function ToolResult({
         <TooltipTrigger
           render={
             <span
-              className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-sm focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               tabIndex={0}
             />
           }
@@ -162,7 +162,7 @@ export function ToolResult({
         <Alert variant="destructive">
           <AlertTitle>{title}</AlertTitle>
           <AlertDescription className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-            <div>{result.message}</div>
+            {result.message && <div>{result.message}</div>}
             {path}
           </AlertDescription>
         </Alert>

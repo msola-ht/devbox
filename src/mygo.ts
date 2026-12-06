@@ -16,7 +16,7 @@ export interface GPUInfo {
 }
 
 /** InstallChannel identifies the platform installer used by a tool card. */
-export type InstallChannel = "homebrew" | "homebrew_setup" | "winget" | "app_installer" | "chocolatey" | "apt" | "astral" | "npm" | "github_release" | "node_release" | "pnpm_release" | "python_uv";
+export type InstallChannel = "homebrew" | "homebrew_setup" | "winget" | "app_installer" | "chocolatey" | "apt" | "astral" | "npm" | "github_release" | "node_release" | "pnpm_release" | "portable_git" | "python_uv";
 
 /** InstallTool is the fixed identifier of a tool Devbox can install. */
 export type InstallTool = "homebrew" | "winget" | "chocolatey" | "uv" | "ripgrep" | "jq" | "git" | "gh" | "python" | "node" | "npm" | "pnpm" | "zsh" | "powershell";

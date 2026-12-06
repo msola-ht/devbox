@@ -1,10 +1,13 @@
 # 前端智能体交接文档
 
 > 维护者：前端智能体（后端智能体只读）
-> 最后更新：2026-12-05
+> 最后更新：2026-12-06
 
 ## 当前状态
 
+- **全量前端 UI 组件规范、架构收敛与用户体验整改（2026-12-06）**：在 `feat/workspace-portable-git` 完成全量审查、分模块修复、两路独立只读复审及全部 P1/P2/P3 复审发现整改（含抽离 `tool-action-dialog.tsx` 组合底座、声明式收敛 `devtools` 工具特判、修复 `useToolInstall` 首读基线与 `DevToolsPage` 降级/统计状态、修复设置页 `FieldSet` 误禁用与状态竞态、解耦 `AppSidebar` 插槽与基础组件 Base UI 规范）。已通过 `bun run build:web` 与 `git diff --check`，未改动 `src/mygo.ts` 或后端契约。详见[复审记录](../../FRONTEND_UI_REVIEW.md#2026-12-06-全量前端规范架构收敛与用户体验复审)。
+
+- **Windows 工作区 PortableGit**：`feat/workspace-portable-git` 的 Git 卡片复用现有管理弹窗，显示 PortableGit 操作及可复制的 `cmd` 路径。整改后独立复核和前端构建通过，待 Windows 桌面验收。见[前端复审](../../FRONTEND_UI_REVIEW.md#windows-工作区-portablegit)。
 - **工作区 Node.js LTS 切换**：`feat/workspace-node-versions` 的管理弹窗已接入 22、24、26 LTS 和离线切回。重试保留选版，备份问题可查看和重新检测，待桌面交互验收。
 - **工作区 Python**：`feat/workspace-python` 的管理弹窗已接入新建版本后切换、移除、恢复和永久删除备份；三端实机验收待进行。
 - **已完成**：

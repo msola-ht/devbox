@@ -40,23 +40,27 @@ export function WorkspacePythonBackups({
                   {savedAt}{backup.deleting ? " · 删除未完成" : !backup.available && " · 基础解释器不可用"}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {!backup.deleting && <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-label={`恢复 ${label}`}
-                  disabled={disabled || !canRestore || !backup.available}
-                  onClick={() => onAction("restore_venv", backup)}
-                >
-                  恢复
-                </Button>}
+              <div className="ml-auto flex flex-wrap gap-2">
+                {!backup.deleting && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label={`恢复 ${label}`}
+                    disabled={disabled || !canRestore || !backup.available}
+                    focusableWhenDisabled
+                    onClick={() => onAction("restore_venv", backup)}
+                  >
+                    恢复
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
                   aria-label={`${backup.deleting ? "继续删除" : "删除"} ${label} 的备份`}
                   disabled={disabled}
+                  focusableWhenDisabled
                   onClick={() => onAction("delete_venv_backup", backup)}
                 >
                   {backup.deleting ? "继续删除…" : "删除…"}

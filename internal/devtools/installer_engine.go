@@ -35,6 +35,7 @@ var channelEngines = map[InstallChannel]installerEngine{
 	channelGitHubRelease: githubReleaseEngine{},
 	channelNodeRelease:   nodeReleaseEngine{},
 	channelPNPMRelease:   pnpmReleaseEngine{},
+	channelPortableGit:   portableGitEngine{},
 }
 
 type githubReleaseEngine struct{}

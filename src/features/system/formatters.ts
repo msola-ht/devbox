@@ -1,5 +1,5 @@
 export function formatBytes(bytes: number | null | undefined) {
-  if (bytes == null) return undefined;
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return undefined;
 
   const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
   let value = bytes;

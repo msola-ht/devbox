@@ -129,7 +129,7 @@ export function ToolPathAction({ executablePath }: { executablePath: string }) {
                 ) : (
                   <div className="flex flex-col gap-1">
                     <span>将以 Devbox 标记块追加到 {status.profilePath}：</span>
-                    <code>{status.exportCommand}</code>
+                    {exportCommand && <code>{exportCommand}</code>}
                   </div>
                 )}
               </TooltipContent>

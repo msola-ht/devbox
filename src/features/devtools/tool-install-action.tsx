@@ -9,17 +9,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { TruncatedPath } from "@/components/truncated-path";
-import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,10 +19,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import type { InstallChannel, InstallTool, ToolDetection } from "@/mygo";
 
 import {
@@ -40,14 +29,21 @@ import {
   getChannelDescriptor,
   getChannelInstallLabel,
 } from "./install-policy";
-import { ToolInstallOutput } from "./tool-install-output";
+import { DetectionRetryAlert, ToolActionDialog, ToolTaskFeedback } from "./tool-action-dialog";
+import {
+  buildToolScopeKey,
+  getPrimaryToolResult,
+  type ToolDefinition,
+} from "./tool-catalog";
 import { toolInstallActionLabels, useToolInstall } from "./use-tool-install";
 import { useWorkspaceNode, WorkspaceNodeSection } from "./workspace-node-section";
+import { WorkspacePythonAction } from "./workspace-python-action";
 
 interface ToolInstallActionProps {
   tool: InstallTool;
   project?: string;
   inProjectScope?: boolean;
+  scopedPanel?: ToolDefinition["scopedPanel"];
   channels: readonly InstallChannel[];
   name: string;
   results: ToolDetection[];
@@ -59,6 +55,19 @@ interface ToolInstallActionProps {
 }
 
 export function ToolInstallAction(props: ToolInstallActionProps) {
+  if (props.project && props.scopedPanel === "python") {
+    return (
+      <WorkspacePythonAction
+        project={props.project}
+        result={getPrimaryToolResult(props.results)}
+        ready={props.ready}
+        requestFailed={props.requestFailed}
+        reload={props.reload}
+        refresh={props.refresh}
+      />
+    );
+  }
+
   const managedChannels = props.channels.filter(
     (channel) => getChannelDescriptor(channel).kind === "managed",
   );
@@ -69,8 +78,7 @@ export function ToolInstallAction(props: ToolInstallActionProps) {
   if (managedChannels.length === 0) {
     const guideChannel = guideChannels[0];
     if (!guideChannel) return null;
-    const summary =
-      props.results.find(({ status }) => status === "available") ?? props.results[0];
+    const summary = getPrimaryToolResult(props.results);
     const descriptor = getChannelDescriptor(guideChannel);
     if (
       descriptor.kind !== "guide" ||
@@ -113,6 +121,118 @@ export function ToolInstallAction(props: ToolInstallActionProps) {
   );
 }
 
+function WorkspacePathHint({
+  executablePath,
+  workspaceCommands,
+  showNodeGlobalHint,
+}: {
+  executablePath: string | undefined;
+  workspaceCommands: string | undefined;
+  showNodeGlobalHint: boolean;
+}) {
+  if (!executablePath || !workspaceCommands) return null;
+  const separatorIndex = Math.max(
+    executablePath.lastIndexOf("/"),
+    executablePath.lastIndexOf("\\"),
+  );
+  if (separatorIndex <= 0) return null;
+  const terminalPath = executablePath.slice(0, separatorIndex);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+      <p className="leading-relaxed">
+        将此目录放到当前终端 PATH 的最前面，即可优先使用这里的 {workspaceCommands}。
+      </p>
+      <TruncatedPath path={terminalPath} copyable copyLabel="复制终端 PATH 目录" />
+      {showNodeGlobalHint && (
+        <p className="leading-relaxed">
+          项目依赖用{" "}
+          <code className="rounded bg-muted px-1 py-0.5 text-foreground">npm install</code>
+          ，临时命令用{" "}
+          <code className="rounded bg-muted px-1 py-0.5 text-foreground">npx</code>。用{" "}
+          <code className="rounded bg-muted px-1 py-0.5 text-foreground">npm install -g</code>{" "}
+          时，请用{" "}
+          <code className="rounded bg-muted px-1 py-0.5 text-foreground">--prefix</code>{" "}
+          指定其他目录，以免改动运行时并阻止更新或卸载。
+        </p>
+      )}
+    </div>
+  );
+}
+
+function InstallChannelMenu({
+  tool,
+  name,
+  disabled,
+  extraManagedChannels,
+  guideChannels,
+  onSelectChannel,
+}: {
+  tool: InstallTool;
+  name: string;
+  disabled: boolean;
+  extraManagedChannels: readonly InstallChannel[];
+  guideChannels: readonly InstallChannel[];
+  onSelectChannel: (channel: InstallChannel) => void;
+}) {
+  const channelPickerLabel = `选择 ${name} 其他安装渠道`;
+
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <DropdownMenuTrigger
+          render={
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="outline"
+                  disabled={disabled}
+                  focusableWhenDisabled
+                  aria-label={channelPickerLabel}
+                />
+              }
+            />
+          }
+        >
+          <ChevronDownIcon aria-hidden />
+        </DropdownMenuTrigger>
+        <TooltipContent>{channelPickerLabel}</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        {extraManagedChannels.length > 0 && (
+          <DropdownMenuGroup>
+            {extraManagedChannels.map((item) => (
+              <DropdownMenuItem key={item} onClick={() => onSelectChannel(item)}>
+                {getChannelInstallLabel(tool, item, name)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+        )}
+        {extraManagedChannels.length > 0 && guideChannels.length > 0 && <DropdownMenuSeparator />}
+        {guideChannels.length > 0 && (
+          <DropdownMenuGroup>
+            {guideChannels.map((item) => {
+              const info = getChannelDescriptor(item);
+              if (info.kind !== "guide") return null;
+              return (
+                <DropdownMenuItem
+                  key={item}
+                  render={<a href={info.help.href} target="_blank" rel="noreferrer" />}
+                >
+                  <ExternalLinkIcon aria-hidden />
+                  {info.help.label}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuGroup>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function ManagedToolInstallDialog({
   tool,
   project = "",
@@ -130,7 +250,7 @@ function ManagedToolInstallDialog({
   managedChannels: readonly InstallChannel[];
   guideChannels: readonly InstallChannel[];
 }) {
-  const scopeKey = `${tool}\0${project}`;
+  const scopeKey = buildToolScopeKey(tool, project);
   const unverifiedSummary = project
     ? results.find(({ status }) => status === "unverified")
     : undefined;
@@ -154,8 +274,7 @@ function ManagedToolInstallDialog({
   const [selectedChannel, setSelectedChannel] = useState<InstallChannel | null>(null);
   const [uninstallConfirmRevision, setUninstallConfirmRevision] = useState<number | null>(null);
   const confirmingUninstall =
-    uninstallConfirmRevision !== null &&
-    uninstallConfirmRevision === currentProjectRevision;
+    uninstallConfirmRevision !== null && uninstallConfirmRevision === currentProjectRevision;
   const bodyRef = useRef<HTMLDivElement>(null);
   const [pinnedReplace, setPinnedReplace] = useState<{
     scopeKey: string;
@@ -180,11 +299,7 @@ function ManagedToolInstallDialog({
       setPinnedReplace(null);
       return;
     }
-    if (
-      replacesExisting &&
-      pinnedReplaceRevision === null &&
-      currentProjectRevision > 0
-    ) {
+    if (replacesExisting && pinnedReplaceRevision === null && currentProjectRevision > 0) {
       setPinnedReplace({ scopeKey, revision: currentProjectRevision });
     }
   }, [open, replacesExisting, pinnedReplaceRevision, currentProjectRevision, scopeKey]);
@@ -210,8 +325,7 @@ function ManagedToolInstallDialog({
   const missingInstaller =
     task?.status === "missing_homebrew" || task?.status === "missing_installer";
   const failed =
-    !busy &&
-    (task?.status === "failed" || task?.status === "not_detected" || missingInstaller);
+    !busy && (task?.status === "failed" || task?.status === "not_detected" || missingInstaller);
 
   const availableSummary = results.find(({ status }) => status === "available");
   const scopedDetectionIssue = project
@@ -288,15 +402,15 @@ function ManagedToolInstallDialog({
     switch_node: "正在准备切换 Node.js 版本…",
     restore_node: "正在准备切回上一套 Node.js 运行时…",
   };
-  const message = (operation ? startingMessages[operation] : undefined) ??
-    (failed ? undefined : taskMessage);
-  const downloadPercent =
-    active && task?.status === "running" ? task.downloadPercent : null;
+  const message =
+    (operation ? startingMessages[operation] : undefined) ?? (failed ? undefined : taskMessage);
+  const downloadPercent = active && task?.status === "running" ? task.downloadPercent : null;
   const activeAction = operation && operation !== "canceling" ? operation : task?.action;
   const channelDescriptor = getChannelDescriptor(channel);
   const workspaceCommands =
     project && channelDescriptor.kind === "managed" ? channelDescriptor.workspaceCommands : undefined;
-  const showsDownloadProgress = channelDescriptor.kind === "managed" && channelDescriptor.downloadProgress;
+  const showsDownloadProgress =
+    channelDescriptor.kind === "managed" && channelDescriptor.downloadProgress;
   const showProgress = Boolean(
     busy && showsDownloadProgress && actionUsesDownloadProgress(activeAction),
   );
@@ -333,23 +447,29 @@ function ManagedToolInstallDialog({
             ? primaryInstallLabel
             : "操作已结束";
   const startDisabled =
-    busy || !ready || rechecking || task === undefined || readFailed ||
+    busy ||
+    !ready ||
+    rechecking ||
+    task === undefined ||
+    readFailed ||
     Boolean(project && (requestFailed || !currentProjectRevision));
   const actionDisabled =
     !canCancel && (!canTriggerPrimary || startDisabled || replaceConfirmationPending);
 
   const showUpdateButton =
     Boolean(updateButtonLabel) &&
-    (workspaceNode.canUpdateCurrent || operation === "update" || (active && task?.action === "update"));
+    (workspaceNode.canUpdateCurrent ||
+      operation === "update" ||
+      (active && task?.action === "update"));
   const showUninstallButton =
     Boolean(policy.uninstallLabel) &&
     (policy.canUninstall ||
       operation === "uninstall" ||
       (active && task?.action === "uninstall"));
   const showInstallOrCancelButton = busy || canTriggerPrimary;
-  const showFooter = showUninstallButton || showUpdateButton || showInstallOrCancelButton;
+  const showFooter =
+    showUninstallButton || showUpdateButton || showInstallOrCancelButton || replaceRevisionChanged;
   const showChannelPicker = !busy && isNewInstall && extraChannelsCount > 0;
-  const channelPickerLabel = `选择 ${name} 其他安装渠道`;
   const prerequisiteOnly =
     Boolean(policy.prerequisiteHint) &&
     !busy &&
@@ -374,23 +494,10 @@ function ManagedToolInstallDialog({
 
   const dialogTitle =
     isNewInstall && !availableSummary ? `安装 ${dialogTarget}` : `管理 ${dialogTarget}`;
-  const workspaceExecutable = workspaceCommands ? availableSummary?.path : undefined;
-  const terminalPathSep = workspaceExecutable
-    ? Math.max(workspaceExecutable.lastIndexOf("/"), workspaceExecutable.lastIndexOf("\\"))
-    : -1;
-  const terminalPath =
-    workspaceExecutable && terminalPathSep > 0
-      ? workspaceExecutable.slice(0, terminalPathSep)
-      : undefined;
-
-  const uninstallBusy =
-    operation === "uninstall" || (active && task?.action === "uninstall");
-  const updateBusy =
-    operation === "update" || (active && task?.action === "update");
+  const uninstallBusy = operation === "uninstall" || (active && task?.action === "uninstall");
+  const updateBusy = operation === "update" || (active && task?.action === "update");
   const primaryBusy =
-    operation === "canceling" ||
-    task?.status === "canceling" ||
-    (busy && !canCancel);
+    operation === "canceling" || task?.status === "canceling" || (busy && !canCancel);
 
   const showGlobalTargetAlert = Boolean(!project && inProjectScope && !prerequisiteOnly);
   const showPrerequisiteAlert = Boolean(policy.prerequisiteHint && !busy && !task && !readFailed);
@@ -416,439 +523,314 @@ function ManagedToolInstallDialog({
       showHelpLink,
   );
 
-  return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <Tooltip>
-        <DialogTrigger
-          render={
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="outline"
-                  aria-label={triggerTooltip}
-                />
-              }
-            />
-          }
-        >
-          {busy ? (
-            <Spinner aria-hidden />
-          ) : failed || readFailed ? (
-            <AlertCircleIcon className="text-destructive" aria-hidden />
-          ) : prerequisiteOnly ? (
-            <InfoIcon className="text-muted-foreground" aria-hidden />
-          ) : showInstallTrigger ? (
-            <DownloadIcon aria-hidden />
-          ) : (
-            <Settings2Icon aria-hidden />
-          )}
-        </DialogTrigger>
-        <TooltipContent>{triggerTooltip}</TooltipContent>
-      </Tooltip>
-      <DialogContent
-        initialFocus={
-          !busy && workspaceNode.showPicker && !startDisabled
-            ? () => workspaceNode.focusRef.current ?? true
-            : undefined
-        }
-        className={cn(
-          "max-h-[calc(100dvh-2rem)] grid-cols-1 sm:max-w-lg",
-          hasBodyContent
-            ? showFooter
-              ? "grid-rows-[auto_minmax(0,1fr)_auto]"
-              : "grid-rows-[auto_minmax(0,1fr)]"
-            : showFooter
-              ? "grid-rows-[auto_auto]"
-              : "grid-rows-[auto]",
-        )}
-      >
-        <DialogHeader className="pr-8">
-          <DialogTitle>{dialogTitle}</DialogTitle>
-          <DialogDescription className="wrap-anywhere">
-            {project
-              ? replacesExisting
-                ? policy.replaceDescription
-                : availableSummary
-                  ? `当前目录已安装 ${availableSummary.version}`
-                  : "在当前工作区中安装与管理"
-              : availableSummary
-                ? `本机当前版本：${availableSummary.version}`
-                : "本机全局环境"}
-          </DialogDescription>
-        </DialogHeader>
+  const triggerIcon = busy ? (
+    <Spinner aria-hidden />
+  ) : failed || readFailed ? (
+    <AlertCircleIcon className="text-destructive" aria-hidden />
+  ) : prerequisiteOnly ? (
+    <InfoIcon className="text-muted-foreground" aria-hidden />
+  ) : showInstallTrigger ? (
+    <DownloadIcon aria-hidden />
+  ) : (
+    <Settings2Icon aria-hidden />
+  );
 
-        {hasBodyContent && (
-          <div
-            ref={bodyRef}
-            tabIndex={0}
-            className="-mx-1 -my-0.5 flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto rounded-sm px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  const dialogDescription = project
+    ? replacesExisting
+      ? policy.replaceDescription
+      : availableSummary
+        ? `当前目录已安装 ${availableSummary.version}`
+        : "在当前工作区中安装与管理"
+    : availableSummary
+      ? `本机当前版本：${availableSummary.version}`
+      : "本机全局环境";
+
+  const footer = showFooter ? (
+    replaceRevisionChanged && !busy ? (
+      <>
+        <Button type="button" size="sm" variant="outline" onClick={() => handleOpenChange(false)}>
+          关闭
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!ready || rechecking || requestFailed}
+          focusableWhenDisabled
+          onClick={() => {
+            setPinnedReplace({ scopeKey, revision: currentProjectRevision });
+            bodyRef.current?.focus();
+          }}
+        >
+          重新确认
+        </Button>
+      </>
+    ) : showConfirmUninstallAlert ? (
+      <>
+        <Button
+          type="button"
+          size="sm"
+          key="back-from-uninstall"
+          autoFocus
+          variant="outline"
+          onClick={() => {
+            setUninstallConfirmRevision(null);
+            bodyRef.current?.focus();
+          }}
+        >
+          返回
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          disabled={startDisabled || !policy.canUninstall}
+          focusableWhenDisabled
+          onClick={() => {
+            const pinnedRevision = uninstallConfirmRevision;
+            setUninstallConfirmRevision(null);
+            void startUninstall(channel, pinnedRevision ?? currentProjectRevision);
+          }}
+        >
+          确认卸载
+        </Button>
+      </>
+    ) : busy ? (
+      <>
+        <Button type="button" size="sm" variant="outline" onClick={() => handleOpenChange(false)}>
+          后台继续
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-label={`${actionLabel} ${policy.target}`}
+          disabled={actionDisabled}
+          focusableWhenDisabled
+          onClick={() => {
+            if (canCancel && task) {
+              void cancel(task.id);
+            }
+          }}
+        >
+          {primaryBusy && <Spinner data-icon="inline-start" aria-hidden />}
+          {actionLabel}
+        </Button>
+      </>
+    ) : (
+      <>
+        {showUninstallButton && (
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            disabled={startDisabled || !policy.canUninstall}
+            focusableWhenDisabled
+            onClick={() => setUninstallConfirmRevision(currentProjectRevision)}
           >
-          {project && (
-            <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-              <span className="shrink-0">目标目录</span>
-              <TruncatedPath path={project} copyable />
-            </div>
-          )}
-          {!busy && (
-            <WorkspaceNodeSection
-              node={workspaceNode}
-              disabled={startDisabled}
-              ready={ready}
-              rechecking={rechecking}
-              showBackupRetry={!canRetryDetection}
-              onSelectMajor={(major) => {
-                setUninstallConfirmRevision(null);
-                workspaceNode.selectMajor(major);
-              }}
-              onAction={handleWorkspaceNodeAction}
-              onRefresh={() => void refresh()}
-            />
-          )}
-          {showGlobalTargetAlert && (
-            <Alert>
-              <InfoIcon aria-hidden />
-              <AlertDescription>
-                该工具暂不支持工作区目录隔离，操作将作用于本机全局环境。
-              </AlertDescription>
-            </Alert>
-          )}
-          {!busy && terminalPath && (
-            <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-              <p className="leading-relaxed">
-                将此目录放到当前终端 PATH 的最前面，即可优先使用这里的 {workspaceCommands}。
-              </p>
-              <TruncatedPath path={terminalPath} copyable copyLabel="复制终端 PATH 目录" />
-              {tool === "node" && (
-                <p className="leading-relaxed">
-                  项目依赖用{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">npm install</code>
-                  ，临时命令用{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">npx</code>。用{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">
-                    npm install -g
-                  </code>{" "}
-                  时，请用{" "}
-                  <code className="rounded bg-muted px-1 py-0.5 text-foreground">--prefix</code>{" "}
-                  指定其他目录，以免改动运行时并阻止更新或卸载。
-                </p>
-              )}
-            </div>
-          )}
-          {unverifiedSummary && (unverifiedSummary.path || unverifiedSummary.message) && (
-            <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-              {unverifiedSummary.path && (
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0">当前入口</span>
-                  <TruncatedPath path={unverifiedSummary.path} copyable />
-                </div>
-              )}
-              {unverifiedSummary.message && (
-                <p className="wrap-anywhere">{unverifiedSummary.message}</p>
-              )}
-            </div>
-          )}
-          {showProgress ? (
-            <Progress
-              value={progressValue}
-              getAriaValueText={(formattedValue, currentValue) =>
-                currentValue == null ? progressLabel : formattedValue
+            {uninstallBusy && <Spinner data-icon="inline-start" aria-hidden />}
+            {policy.uninstallLabel}
+          </Button>
+        )}
+        {showUpdateButton && (
+          <Button
+            type="button"
+            size="sm"
+            variant={workspaceNode.canSwitch ? "outline" : "default"}
+            disabled={startDisabled || !workspaceNode.canUpdateCurrent}
+            focusableWhenDisabled
+            onClick={() => {
+              setUninstallConfirmRevision(null);
+              void startUpdate(channel);
+            }}
+          >
+            {updateBusy && <Spinner data-icon="inline-start" aria-hidden />}
+            {updateButtonLabel}
+          </Button>
+        )}
+        {showInstallOrCancelButton && (
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={busy || policy.canUpdate ? "outline" : "default"}
+              className="flex-1 sm:flex-initial"
+              aria-label={
+                actionLabel === primaryInstallLabel && policy.explicitAriaLabel
+                  ? primaryInstallLabel
+                  : `${actionLabel} ${policy.target}`
               }
-              className="gap-2"
+              disabled={actionDisabled}
+              focusableWhenDisabled
+              onClick={() => {
+                setUninstallConfirmRevision(null);
+                if (canCancel && task) {
+                  void cancel(task.id);
+                  return;
+                }
+                if (replacesExisting) {
+                  if (pinnedReplaceRevision === null || replaceRevisionChanged) return;
+                  void startInstall(channel, true, pinnedReplaceRevision);
+                  return;
+                }
+                if (workspaceNode.enabled && workspaceNode.selectedMajor !== undefined) {
+                  handleWorkspaceNodeAction("install", workspaceNode.selectedMajor);
+                  return;
+                }
+                void startInstall(channel, false);
+              }}
             >
-              <ProgressLabel className="flex min-w-0 items-center gap-2 text-xs font-normal text-muted-foreground wrap-anywhere">
-                <Spinner className="shrink-0 motion-reduce:animate-none" aria-hidden />
-                <span>{progressLabel}</span>
-              </ProgressLabel>
-              {progressValue != null && <ProgressValue className="text-xs" />}
-            </Progress>
-          ) : (
-            message && (
-              <div
-                role="status"
-                className="flex items-center gap-2 text-xs text-muted-foreground wrap-anywhere"
-              >
-                {busy && <Spinner className="shrink-0 motion-reduce:animate-none" aria-hidden />}
-                <span>{message}</span>
-              </div>
-            )
-          )}
-          {showPrerequisiteAlert && (
-            <Alert>
-              <InfoIcon aria-hidden />
-              <AlertDescription>{policy.prerequisiteHint}</AlertDescription>
-            </Alert>
-          )}
-          {failed && (
-            <Alert variant="destructive">
-              <AlertCircleIcon aria-hidden />
-              <AlertDescription className="select-text wrap-anywhere">{taskMessage}</AlertDescription>
-            </Alert>
-          )}
-          {replaceRevisionChanged && !busy && (
-            <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
-              <AlertCircleIcon aria-hidden />
-              <AlertDescription className="wrap-anywhere">
-                目标目录的检测快照已更新，请核对当前入口并重新确认后再继续替换。
-              </AlertDescription>
-              <AlertAction>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!ready || rechecking || requestFailed}
-                  focusableWhenDisabled
-                  onClick={() => {
-                    setPinnedReplace({ scopeKey, revision: currentProjectRevision });
-                    bodyRef.current?.focus();
-                  }}
-                >
-                  重新确认
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-          {canRetryDetection && !busy && (
-            <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
-              <AlertCircleIcon aria-hidden />
-              <AlertDescription className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-                <div>{requestFailed ? "无法读取当前检测结果。" : scopedDetectionIssue?.message}</div>
-                {ready && !requestFailed && scopedDetectionIssue?.path && (
-                  <TruncatedPath path={scopedDetectionIssue.path} copyable />
-                )}
-              </AlertDescription>
-              <AlertAction>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!ready || rechecking}
-                  focusableWhenDisabled
-                  onClick={() => void refresh()}
-                >
-                  {(!ready || rechecking) && <Spinner data-icon="inline-start" aria-hidden />}
-                  重新检测
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-          {readFailed && (
-            <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
-              <AlertCircleIcon aria-hidden />
-              <AlertDescription className="wrap-anywhere">
-                {active
-                  ? "无法读取安装任务状态，正在重试。"
-                  : "无法读取安装任务状态，请重试。"}
-              </AlertDescription>
-              <AlertAction>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={operation !== null}
-                  focusableWhenDisabled
-                  onClick={reread}
-                >
-                  {operation !== null && <Spinner data-icon="inline-start" aria-hidden />}
-                  立即重试
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-          {showConfirmUninstallAlert && (
-            <Alert variant="destructive">
-              <AlertCircleIcon aria-hidden />
-              <AlertDescription>
-                {workspaceCommands
-                  ? `将卸载工作区 ${policy.target}，旧目录会保留，位置见任务输出。不影响本机全局安装。`
-                  : project
-                    ? `将从当前工作区目录移除 ${policy.target}，不会影响本机全局安装。`
-                    : `确认卸载 ${name} 吗？`}
-              </AlertDescription>
-            </Alert>
-          )}
-          {showOutput && (
-            <ToolInstallOutput
-              output={submitting ? "" : (task?.output ?? "")}
-              active={busy}
-              taskId={submitting ? undefined : task?.id}
-            />
-          )}
-          {showHelpLink && policy.help && (
-            <div>
-              <Button
-                size="sm"
-                variant="link"
-                className="h-auto p-0"
-                nativeButton={false}
-                render={<a href={policy.help.href} target="_blank" rel="noreferrer" />}
-              >
-                {policy.help.label}
-                <ExternalLinkIcon data-icon="inline-end" aria-hidden />
-              </Button>
-            </div>
-          )}
+              {primaryBusy && <Spinner data-icon="inline-start" aria-hidden />}
+              {actionLabel}
+            </Button>
+            {showChannelPicker && (
+              <InstallChannelMenu
+                tool={tool}
+                name={name}
+                disabled={startDisabled}
+                extraManagedChannels={extraManagedChannels}
+                guideChannels={guideChannels}
+                onSelectChannel={(item) => {
+                  setUninstallConfirmRevision(null);
+                  setSelectedChannel(item);
+                  void startInstall(item);
+                }}
+              />
+            )}
           </div>
         )}
+      </>
+    )
+  ) : undefined;
 
-        {showFooter && (
-          <DialogFooter>
-            {confirmingUninstall && showUninstallButton && !busy && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setUninstallConfirmRevision(null);
-                  bodyRef.current?.focus();
-                }}
-              >
-                取消
-              </Button>
-            )}
-            {showUninstallButton && (
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                disabled={startDisabled || !policy.canUninstall}
-                focusableWhenDisabled
-                onClick={() => {
-                  if (!confirmingUninstall) {
-                    setUninstallConfirmRevision(currentProjectRevision);
-                    return;
-                  }
-                  const pinnedRevision = uninstallConfirmRevision;
-                  setUninstallConfirmRevision(null);
-                  void startUninstall(channel, pinnedRevision ?? currentProjectRevision);
-                }}
-              >
-                {uninstallBusy && <Spinner data-icon="inline-start" aria-hidden />}
-                {confirmingUninstall ? "确认卸载" : policy.uninstallLabel}
-              </Button>
-            )}
-            {showUpdateButton && (
-              <Button
-                type="button"
-                size="sm"
-                variant={workspaceNode.canSwitch ? "outline" : "default"}
-                disabled={startDisabled || !workspaceNode.canUpdateCurrent}
-                focusableWhenDisabled
-                onClick={() => {
-                  setUninstallConfirmRevision(null);
-                  void startUpdate(channel);
-                }}
-              >
-                {updateBusy && <Spinner data-icon="inline-start" aria-hidden />}
-                {updateButtonLabel}
-              </Button>
-            )}
-            {showInstallOrCancelButton && (
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={busy || policy.canUpdate ? "outline" : "default"}
-                  className="flex-1 sm:flex-initial"
-                  aria-label={
-                    actionLabel === primaryInstallLabel && policy.explicitAriaLabel
-                      ? primaryInstallLabel
-                      : `${actionLabel} ${policy.target}`
-                  }
-                  disabled={actionDisabled}
-                  focusableWhenDisabled
-                  onClick={() => {
-                    setUninstallConfirmRevision(null);
-                    if (canCancel && task) {
-                      void cancel(task.id);
-                      return;
-                    }
-                    if (replacesExisting) {
-                      if (pinnedReplaceRevision === null || replaceRevisionChanged) return;
-                      void startInstall(channel, true, pinnedReplaceRevision);
-                      return;
-                    }
-                    if (workspaceNode.enabled && workspaceNode.selectedMajor !== undefined) {
-                      handleWorkspaceNodeAction("install", workspaceNode.selectedMajor);
-                      return;
-                    }
-                    void startInstall(channel, false);
-                  }}
-                >
-                  {primaryBusy && <Spinner data-icon="inline-start" aria-hidden />}
-                  {actionLabel}
-                </Button>
-                {showChannelPicker && (
-                  <DropdownMenu>
-                    <Tooltip>
-                      <DropdownMenuTrigger
-                        render={
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-sm"
-                                variant="outline"
-                                disabled={startDisabled}
-                                focusableWhenDisabled
-                                aria-label={channelPickerLabel}
-                              />
-                            }
-                          />
-                        }
-                      >
-                        <ChevronDownIcon aria-hidden />
-                      </DropdownMenuTrigger>
-                      <TooltipContent>{channelPickerLabel}</TooltipContent>
-                    </Tooltip>
-                    <DropdownMenuContent align="end" className="w-auto min-w-44">
-                      {extraManagedChannels.length > 0 && (
-                        <DropdownMenuGroup>
-                          {extraManagedChannels.map((item) => (
-                            <DropdownMenuItem
-                              key={item}
-                              onClick={() => {
-                                setUninstallConfirmRevision(null);
-                                setSelectedChannel(item);
-                                void startInstall(item);
-                              }}
-                            >
-                              {getChannelInstallLabel(tool, item, name)}
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuGroup>
-                      )}
-                      {extraManagedChannels.length > 0 && guideChannels.length > 0 && (
-                        <DropdownMenuSeparator />
-                      )}
-                      {guideChannels.length > 0 && (
-                        <DropdownMenuGroup>
-                          {guideChannels.map((item) => {
-                            const info = getChannelDescriptor(item);
-                            if (info.kind !== "guide") return null;
-                            return (
-                              <DropdownMenuItem
-                                key={item}
-                                render={
-                                  <a href={info.help.href} target="_blank" rel="noreferrer" />
-                                }
-                              >
-                                <ExternalLinkIcon aria-hidden />
-                                {info.help.label}
-                              </DropdownMenuItem>
-                            );
-                          })}
-                        </DropdownMenuGroup>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
-            )}
-          </DialogFooter>
-        )}
-      </DialogContent>
-    </Dialog>
+  return (
+    <ToolActionDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      triggerIcon={triggerIcon}
+      triggerTooltip={triggerTooltip}
+      title={dialogTitle}
+      description={dialogDescription}
+      project={project || undefined}
+      hasBody={hasBodyContent}
+      bodyRef={bodyRef}
+      initialFocus={
+        !busy && workspaceNode.showPicker && !startDisabled
+          ? () => workspaceNode.focusRef.current ?? true
+          : undefined
+      }
+      footer={footer}
+    >
+      {!busy && (
+        <WorkspaceNodeSection
+          node={workspaceNode}
+          disabled={startDisabled}
+          ready={ready}
+          rechecking={rechecking}
+          showBackupRetry={!canRetryDetection}
+          onSelectMajor={(major) => {
+            setUninstallConfirmRevision(null);
+            workspaceNode.selectMajor(major);
+          }}
+          onAction={handleWorkspaceNodeAction}
+          onRefresh={() => void refresh()}
+        />
+      )}
+      {showGlobalTargetAlert && (
+        <Alert>
+          <InfoIcon aria-hidden />
+          <AlertDescription>
+            该工具暂不支持工作区目录隔离，操作将作用于本机全局环境。
+          </AlertDescription>
+        </Alert>
+      )}
+      {!busy && (
+        <WorkspacePathHint
+          executablePath={availableSummary?.path}
+          workspaceCommands={workspaceCommands}
+          showNodeGlobalHint={tool === "node"}
+        />
+      )}
+      {unverifiedSummary && (unverifiedSummary.path || unverifiedSummary.message) && (
+        <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+          {unverifiedSummary.path && (
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0">当前入口</span>
+              <TruncatedPath path={unverifiedSummary.path} copyable />
+            </div>
+          )}
+          {unverifiedSummary.message && (
+            <p className="wrap-anywhere">{unverifiedSummary.message}</p>
+          )}
+        </div>
+      )}
+      {showPrerequisiteAlert && (
+        <Alert>
+          <InfoIcon aria-hidden />
+          <AlertDescription>{policy.prerequisiteHint}</AlertDescription>
+        </Alert>
+      )}
+      {replaceRevisionChanged && !busy && (
+        <Alert variant="destructive">
+          <AlertCircleIcon aria-hidden />
+          <AlertDescription className="wrap-anywhere">
+            目标目录的检测快照已更新，请核对当前入口并在下方点击「重新确认」后再继续替换。
+          </AlertDescription>
+        </Alert>
+      )}
+      {canRetryDetection && !busy && (
+        <DetectionRetryAlert
+          message={
+            requestFailed
+              ? "无法读取当前检测结果。"
+              : scopedDetectionIssue?.message || "当前检测失败。"
+          }
+          path={ready && !requestFailed ? scopedDetectionIssue?.path || undefined : undefined}
+          retrying={!ready || rechecking}
+          onRetry={() => void refresh()}
+        />
+      )}
+      {showConfirmUninstallAlert && (
+        <Alert variant="destructive">
+          <AlertCircleIcon aria-hidden />
+          <AlertDescription>
+            {workspaceCommands
+              ? `将卸载工作区 ${policy.target}，旧目录会保留，位置见任务输出。不影响本机全局安装。`
+              : project
+                ? `将从当前工作区目录移除 ${policy.target}，不会影响本机全局安装。`
+                : `确认卸载 ${name} 吗？`}
+          </AlertDescription>
+        </Alert>
+      )}
+      <ToolTaskFeedback
+        busy={busy}
+        active={active}
+        submitting={submitting}
+        showProgress={showProgress}
+        progressValue={progressValue}
+        progressLabel={progressLabel}
+        statusMessage={message ?? undefined}
+        taskFailed={failed}
+        failedMessage={taskMessage ?? undefined}
+        readFailed={readFailed}
+        rereadDisabled={operation !== null}
+        onReread={reread}
+        showOutput={showOutput}
+        task={task}
+      />
+      {showHelpLink && policy.help && (
+        <div>
+          <Button
+            size="sm"
+            variant="link"
+            className="h-auto p-0"
+            nativeButton={false}
+            render={<a href={policy.help.href} target="_blank" rel="noreferrer" />}
+          >
+            {policy.help.label}
+            <ExternalLinkIcon data-icon="inline-end" aria-hidden />
+          </Button>
+        </div>
+      )}
+    </ToolActionDialog>
   );
 }

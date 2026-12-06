@@ -31,7 +31,10 @@
 - [scoped_node_record.go](scoped_node_record.go) 校验活动的 Node.js 和 npm 入口与记录，定位可切回的上一套运行时。
 - [scoped_node_install.go](scoped_node_install.go) 编排工作区 Node.js 和 npm 的安装、更新、版本切换、离线切回和卸载。
 - [pnpm_release.go](pnpm_release.go) 从 npm Registry 验签并准备同版本的 pnpm 主程序与随附工具。
-- [scoped_pnpm.go](scoped_pnpm.go) 定义工作区 pnpm 的本地检测、记录、维护和离线卸载。
+- [scoped_bundle_install.go](scoped_bundle_install.go) 汇总 pnpm 与 PortableGit 的工作区快照确认、安装、更新、离线卸载和结果复检。
+- [scoped_pnpm.go](scoped_pnpm.go) 定义工作区 pnpm 的本地检测、关键文件和安装记录。
+- [portable_git_release_windows.go](portable_git_release_windows.go) 选择并校验官方 PortableGit，自解压初始化后准备整套发行。
+- [scoped_git_windows.go](scoped_git_windows.go)、[scoped_git_other.go](scoped_git_other.go) 提供工作区 PortableGit 的检测和记录，覆盖 Windows 实现及其他平台的能力声明。
 - [pnpm_platform_darwin.go](pnpm_platform_darwin.go)、[pnpm_platform_linux.go](pnpm_platform_linux.go)、[pnpm_platform_windows.go](pnpm_platform_windows.go)、[pnpm_platform_other.go](pnpm_platform_other.go) 判断工作区渠道适用性，核对各平台候选二进制的兼容条件。
 - [python.go](python.go) 查找 Python 3 并读取各解释器的路径与版本。
 - [python_launcher.go](python_launcher.go) 查询 Windows Python 安装管理器的已有解释器。

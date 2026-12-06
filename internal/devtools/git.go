@@ -6,9 +6,15 @@ import (
 	"runtime"
 )
 
+type portableGitEngine struct{}
+
+func (portableGitEngine) cancelMessage(recipe installRecipe) string {
+	return defaultInstallCancelMessage(recipe)
+}
+
 // DetectGit returns cached or newly detected Git executables.
 func (s *Service) DetectGit(ctx context.Context, refresh bool) ([]ToolDetection, error) {
-	return s.git.Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
+	return s.globalBinaryCacheFor(toolGit).Read(ctx, refresh, 0, func(ctx context.Context) ([]ToolDetection, error) {
 		location := s.homebrewPaths.location(toolGit)
 		return detectTools(ctx, "git", "在已检查的路径中没有找到 Git。", location.probe(probeGit),
 			location.paths(macOSBinPaths("git"))...)

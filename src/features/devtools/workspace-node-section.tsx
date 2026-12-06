@@ -1,11 +1,9 @@
-import { AlertCircleIcon, InfoIcon } from "lucide-react";
+import { InfoIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { TruncatedPath } from "@/components/truncated-path";
-import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldTitle } from "@/components/ui/field";
-import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DevToolsService,
@@ -16,6 +14,7 @@ import {
   type ToolInstallTask,
 } from "@/mygo";
 
+import { DetectionRetryAlert } from "./tool-action-dialog";
 import { toolInstallActionLabels } from "./use-tool-install";
 
 type WorkspaceNodeAction = "install" | "switch_node" | "restore_node";
@@ -218,28 +217,13 @@ export function WorkspaceNodeSection({
         </Alert>
       )}
       {node.previousIssue ? (
-        <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-28">
-          <AlertCircleIcon aria-hidden />
-          <AlertDescription className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-            <div>{node.previousIssue.message}</div>
-            {node.previousIssue.path && <TruncatedPath path={node.previousIssue.path} copyable />}
-          </AlertDescription>
-          {showBackupRetry && (
-            <AlertAction>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!ready || rechecking}
-                focusableWhenDisabled
-                onClick={onRefresh}
-              >
-                {(!ready || rechecking) && <Spinner data-icon="inline-start" aria-hidden />}
-                重新检测
-              </Button>
-            </AlertAction>
-          )}
-        </Alert>
+        <DetectionRetryAlert
+          message={node.previousIssue.message}
+          path={node.previousIssue.path || undefined}
+          showRetry={showBackupRetry}
+          retrying={!ready || rechecking}
+          onRetry={onRefresh}
+        />
       ) : (
         node.previousVersion && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

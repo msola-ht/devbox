@@ -6,6 +6,7 @@ import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { getStoredValue, setStoredValue } from "@/lib/storage";
@@ -17,6 +18,34 @@ function getSidebarShortcutLabel() {
     ? runtime().platform === "darwin"
     : typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
   return isMac ? "⌘B" : "Ctrl+B";
+}
+
+function SidebarToggleButton() {
+  const { isMobile, open, openMobile } = useSidebar();
+  const isExpanded = isMobile ? openMobile : open;
+  const label = isMobile
+    ? openMobile
+      ? "关闭侧边栏"
+      : "打开侧边栏"
+    : open
+      ? "折叠侧边栏"
+      : "展开侧边栏";
+  const tooltipLabel = isMobile ? label : `${label} (${getSidebarShortcutLabel()})`;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <SidebarTrigger
+            className="-ml-1"
+            aria-label={label}
+            aria-expanded={isExpanded}
+          />
+        }
+      />
+      <TooltipContent>{tooltipLabel}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 interface AppShellProps {
@@ -43,12 +72,7 @@ export function AppShell({ sidebar, breadcrumb, headerAction, children }: AppShe
         <SidebarInset>
           <header className="flex h-16 shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
             <div className="flex w-full items-center gap-2 px-4">
-              <Tooltip>
-                <TooltipTrigger render={<SidebarTrigger className="-ml-1" />} />
-                <TooltipContent>
-                  {`${sidebarOpen ? "折叠侧边栏" : "展开侧边栏"} (${getSidebarShortcutLabel()})`}
-                </TooltipContent>
-              </Tooltip>
+              <SidebarToggleButton />
               <Separator
                 orientation="vertical"
                 className="mr-2 h-4 data-[orientation=vertical]:self-center"
@@ -59,7 +83,7 @@ export function AppShell({ sidebar, breadcrumb, headerAction, children }: AppShe
               )}
             </div>
           </header>
-          <div className="flex flex-1 flex-col p-4">{children}</div>
+          <div className="flex min-w-0 flex-1 flex-col p-4">{children}</div>
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

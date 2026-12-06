@@ -13,6 +13,12 @@ export function useCopyText(errorTitle = "复制失败") {
     };
   }, []);
 
+  const reset = useCallback(() => {
+    window.clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+    setCopied(false);
+  }, []);
+
   const copy = useCallback(
     async (text: string) => {
       if (!text) return false;
@@ -34,5 +40,5 @@ export function useCopyText(errorTitle = "复制失败") {
     [errorTitle],
   );
 
-  return { copied, copy };
+  return { copied, copy, reset };
 }

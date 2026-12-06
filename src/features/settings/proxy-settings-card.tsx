@@ -1,5 +1,5 @@
 import { AlertCircleIcon, CheckCircle2Icon } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
   FieldSet,
   FieldTitle,
 } from "@/components/ui/field";
@@ -18,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getProxyModeLabel, proxyModes } from "./proxy-config";
-import { addressChoices, useProxySettings } from "./use-proxy-settings";
+import { addressChoices, useProxySettings, validateCustomAddress } from "./use-proxy-settings";
 
 import { SystemProxyStatus } from "./system-proxy-status";
 
@@ -28,6 +29,7 @@ export function ProxySettingsCard() {
   const customAddressId = useId();
   const customAddressDescId = useId();
   const customAddressErrorId = useId();
+  const customAddressInputRef = useRef<HTMLInputElement>(null);
   const state = useProxySettings();
   const { writeAction, checking, dirty, customAddressError, settings, saved, draft, checkResult } = state;
   const busy = writeAction !== null || checking;
@@ -37,6 +39,17 @@ export function ProxySettingsCard() {
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        if (
+          !busy &&
+          dirty &&
+          draft?.mode === "manual" &&
+          draft.choice === "custom" &&
+          validateCustomAddress(draft.customAddress)
+        ) {
+          state.touchCustomAddress();
+          customAddressInputRef.current?.focus();
+          return;
+        }
         void state.save();
       }}
     >
@@ -68,82 +81,89 @@ export function ProxySettingsCard() {
             </Alert>
           )}
           {draft && (
-            <FieldSet disabled={busy}>
-              <FieldGroup>
-                <Field data-disabled={busy || undefined}>
-                  <FieldTitle id={modeLabelId}>代理模式</FieldTitle>
-                  <ToggleGroup
-                    aria-labelledby={modeLabelId}
-                    variant="outline"
-                    className="flex-wrap"
-                    disabled={busy}
-                    value={[draft.mode]}
-                    onValueChange={([value]) => {
-                      const mode = proxyModes.find((option) => option.value === value)?.value;
-                      if (mode) state.change({ mode });
-                    }}
-                  >
-                    {proxyModes.map(({ value, label }) => (
-                      <ToggleGroupItem key={value} value={value}>
-                        {label}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
-                </Field>
-                {draft.mode === "system" && <SystemProxyStatus />}
-                {draft.mode === "manual" && (
-                  <>
-                    <Field data-disabled={busy || undefined}>
-                      <FieldTitle id={addressLabelId}>代理地址</FieldTitle>
-                      <ToggleGroup
-                        aria-labelledby={addressLabelId}
-                        variant="outline"
-                        className="flex-wrap"
-                        disabled={busy}
-                        value={[draft.choice]}
-                        onValueChange={([value]) => {
-                          const choice = addressChoices.find((option) => option.value === value)?.value;
-                          if (choice) state.change({ choice });
-                        }}
-                      >
-                        {addressChoices.map(({ value, label }) => (
-                          <ToggleGroupItem key={value} value={value}>
-                            {label}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                    </Field>
-                    {draft.choice === "custom" && (
-                      <Field
-                        data-invalid={Boolean(customAddressError) || undefined}
-                        data-disabled={busy || undefined}
-                      >
-                        <FieldLabel htmlFor={customAddressId}>自定义地址</FieldLabel>
-                        <Input
-                          id={customAddressId}
-                          value={draft.customAddress}
-                          placeholder="127.0.0.1:7890"
-                          aria-invalid={Boolean(customAddressError) || undefined}
-                          aria-describedby={
-                            customAddressError
-                              ? `${customAddressDescId} ${customAddressErrorId}`
-                              : customAddressDescId
-                          }
-                          onBlur={state.touchCustomAddress}
-                          onChange={(event) => state.change({ customAddress: event.target.value })}
-                        />
-                        <FieldDescription id={customAddressDescId}>
-                          填写主机和端口（如 127.0.0.1:7890），自动识别 HTTP 与 SOCKS5，暂不支持认证信息。
-                        </FieldDescription>
-                        {customAddressError && (
-                          <FieldError id={customAddressErrorId}>{customAddressError}</FieldError>
-                        )}
+            <div className="flex flex-col gap-5">
+              <FieldSet disabled={busy}>
+                <FieldLegend className="sr-only">代理设置</FieldLegend>
+                <FieldGroup>
+                  <Field data-disabled={busy || undefined}>
+                    <FieldTitle id={modeLabelId}>代理模式</FieldTitle>
+                    <ToggleGroup
+                      aria-labelledby={modeLabelId}
+                      variant="outline"
+                      className="flex-wrap"
+                      disabled={busy}
+                      value={[draft.mode]}
+                      onValueChange={([value]) => {
+                        const mode = proxyModes.find((option) => option.value === value)?.value;
+                        if (mode) state.change({ mode });
+                      }}
+                    >
+                      {proxyModes.map(({ value, label }) => (
+                        <ToggleGroupItem key={value} value={value}>
+                          {label}
+                        </ToggleGroupItem>
+                      ))}
+                    </ToggleGroup>
+                  </Field>
+                  {draft.mode === "manual" && (
+                    <>
+                      <Field data-disabled={busy || undefined}>
+                        <FieldTitle id={addressLabelId}>代理地址</FieldTitle>
+                        <ToggleGroup
+                          aria-labelledby={addressLabelId}
+                          variant="outline"
+                          className="flex-wrap"
+                          disabled={busy}
+                          value={[draft.choice]}
+                          onValueChange={([value]) => {
+                            const choice = addressChoices.find((option) => option.value === value)?.value;
+                            if (choice) state.change({ choice });
+                          }}
+                        >
+                          {addressChoices.map(({ value, label }) => (
+                            <ToggleGroupItem key={value} value={value}>
+                              {label}
+                            </ToggleGroupItem>
+                          ))}
+                        </ToggleGroup>
                       </Field>
-                    )}
-                  </>
-                )}
-              </FieldGroup>
-            </FieldSet>
+                      {draft.choice === "custom" && (
+                        <Field
+                          data-invalid={Boolean(customAddressError) || undefined}
+                          data-disabled={busy || undefined}
+                        >
+                          <FieldLabel htmlFor={customAddressId}>自定义地址</FieldLabel>
+                          <Input
+                            ref={customAddressInputRef}
+                            id={customAddressId}
+                            className="font-mono"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={draft.customAddress}
+                            placeholder="127.0.0.1:7890"
+                            aria-invalid={Boolean(customAddressError) || undefined}
+                            aria-describedby={
+                              customAddressError
+                                ? `${customAddressDescId} ${customAddressErrorId}`
+                                : customAddressDescId
+                            }
+                            onBlur={state.touchCustomAddress}
+                            onChange={(event) => state.change({ customAddress: event.target.value })}
+                          />
+                          <FieldDescription id={customAddressDescId}>
+                            填写主机和端口（如 127.0.0.1:7890），自动识别 HTTP 与 SOCKS5，暂不支持认证信息。
+                          </FieldDescription>
+                          {customAddressError && (
+                            <FieldError id={customAddressErrorId}>{customAddressError}</FieldError>
+                          )}
+                        </Field>
+                      )}
+                    </>
+                  )}
+                </FieldGroup>
+              </FieldSet>
+              {draft.mode === "system" && <SystemProxyStatus />}
+            </div>
           )}
         </CardContent>
         {(settings.status === "failed" || settings.status === "invalid") && (
@@ -201,7 +221,7 @@ export function ProxySettingsCard() {
                   >
                     放弃修改
                   </Button>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground" aria-live="polite">
                     {saved && draft.mode !== saved.mode && savedModeLabel
                       ? `当前生效：${savedModeLabel}，修改尚未保存`
                       : "修改尚未保存"}

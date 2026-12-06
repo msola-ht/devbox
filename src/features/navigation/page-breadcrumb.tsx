@@ -13,7 +13,7 @@ export function PageBreadcrumb({ items }: { items: readonly string[] }) {
     <Breadcrumb className="min-w-0">
       <BreadcrumbList className="flex-nowrap">
         {items.map((label, index) => (
-          <Fragment key={label}>
+          <Fragment key={`${index}-${label}`}>
             {index > 0 && <BreadcrumbSeparator className="shrink-0" />}
             <BreadcrumbItem className="min-w-0">
               {index === items.length - 1 ? (

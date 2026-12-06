@@ -118,6 +118,10 @@ bun run build
 - **用户体验与组件规范修复**：提交新操作返回前清空旧输出占位（与 Python 弹窗对齐）；切换主版本时将页脚更新按钮明确为「更新 Node.js X LTS」并降级为 `outline` 保持单一主操作；执行中收起非执行区优先展示进度与日志；版本选择器改用 `Field` + `FieldTitle` + `FieldDescription`（`data-disabled`、`aria-labelledby`、`aria-describedby`、`flex-wrap`）；从 [alert.tsx](src/components/ui/alert.tsx) 移除 `text-balance md:text-pretty` 修复中文提示词中异常折行。
 - **独立只读复审与 P2 收尾**：首轮独立 UI/UX 复审无 P0/P1，已修复 3 项 P2（卸载确认「取消」与「重新确认」卸载按钮时交回焦点至 `bodyRef`、EOL 提示纳入 `FieldDescription` 关联 `aria-describedby`、弹窗滚动区预留内边距防焦点环裁切）。随后按复审反馈补修 2 项 P2：卸载二次确认改为固定 `uninstallConfirmRevision` 并在修订号变化时自动退出确认、提交时透传固定修订号；检测请求失败（`canRetryDetection`）时在备份异常 Alert 中保留错误文案与可复制路径但隐藏重复的「重新检测」按钮。二次独立只读 UI/UX 复审确认无残余 P0/P1/P2，已通过 `bun run build:web` 与 `git diff --check`，待桌面实机验收键盘、窄窗及任务结束后的卡片刷新。
 
+## Windows 工作区 PortableGit
+
+独立复审发现工作区弹窗未使用发行渠道文案，首装仅显示 Git。现由[工具策略](src/features/devtools/install-policy.ts)标明 PortableGit，首装显示「安装 PortableGit」，装好后提供「管理 PortableGit」以及更新和卸载。沿用原弹窗和 `cmd` 路径的复制入口。复核了相应的按钮文案、未知目录禁用安装、pnpm 执行受阻时仍可卸载，以及全局 WinGet 入口。前端构建通过，Windows 桌面交互随实机验收。
+
 ## 工作区 Python
 
 全量静态复核了全局和工作区入口、创建、切换、移除、过期确认、取消、切页回读与复制路径。版本使用现有切换控件，选中不会自动提交；移除确认默认聚焦「返回」。卡片布局和其他工具的渠道选择保持原样。一个 Python 专用弹窗复用现有任务及输出，未增加通用面板或第二套轮询。前端构建通过，桌面键盘与窄窗交互留待实机验收。
@@ -132,3 +136,29 @@ bun run build
 以上两项已修复并通过 `bun run build:web` 与 `git diff --check`，未发现需要后端更改的接口；键盘、窄窗及三端运行留待实机验收。
 
 **已保留环境的应用内管理**：管理弹窗区分「新建版本并切换」和「恢复」；备份显示版本和时间，只对「删除未完成」提供继续删除。删除确认重新挂载「返回」按钮以应用默认焦点。沿用原有弹窗、修订号和任务状态，日常操作无需打开隐藏目录。独立全量静态复审发现并修复两项细节：点击「返回」或「重新确认」时将焦点交回弹窗可滚动内容区（`bodyRef`），避免聚焦按钮卸载后焦点回落；仅备份读取超时（活动环境正常）时的红色重试提示收敛至主视图展示、不干扰确认页。修复后已通过独立只读复审（无 P0/P1/P2）及 `bun run build:web`、`git diff --check`；需实机核对键盘确认、窄窗和任务完成后的列表更新。
+
+## 2026-12-06 全量前端规范、架构收敛与用户体验复审
+
+本次围绕用户体验、shadcn/ui（`base-nova` / `@base-ui/react` + Tailwind v4）规范、组合式模块化收敛及多引擎/多渠道扩展解耦，完成了全量前端审查、分模块修复、双路独立只读复审与复审整改。
+
+### 已完成的架构收敛与修复
+
+1. **开发工具弹窗组合底座与多渠道/面板解耦**：
+   - 新增 [tool-action-dialog.tsx](src/features/devtools/tool-action-dialog.tsx)，抽离 `ToolActionDialog`、`DetectionRetryAlert`、`ToolTaskFeedback`，收敛 `ManagedToolInstallDialog`、`WorkspacePythonAction` 与 `WorkspaceNodeSection` 的弹窗外壳、滚动区焦点环补偿、检测/备份重试提示与任务进度/失败/日志展示。
+   - [tool-install-action.tsx](src/features/devtools/tool-install-action.tsx) 统一作为卡片动作分发入口，拆出 `WorkspacePathHint` 与 `InstallChannelMenu`，并拉齐运行中「后台继续」、卸载二次确认聚焦安全「返回」按钮、以及陈旧快照「重新确认」位于 Footer 的交互心智。
+   - [tool-catalog.ts](src/features/devtools/tool-catalog.ts) 与 [install-policy.ts](src/features/devtools/install-policy.ts) 以声明式能力字段（`scopedDetection`、`scopedPanel`、`bundledInWorkspace`、`watchScopedToolEvents`、`paired`、`scopedCompanion`）与共享工具函数（`buildToolScopeKey`、`getPrimaryToolResult`）消除 `dev-tools-page.tsx` 和 `tool-card.tsx` 中的工具 ID 硬编码；`actionUsesDownloadProgress` 改为明确下载型动作白名单，避免移除/恢复/删除等本地文件操作显示进度条。
+   - [use-tool-install.ts](src/features/devtools/use-tool-install.ts) 增加首读历史终态基线记录与 `submissionKey` 变更自重置，避免工作区首次挂载因历史已完成任务触发多余 `reload()` 与按钮短暂禁用闪烁。
+   - [tool-card.tsx](src/features/devtools/tool-card.tsx) 在工作区模式下以 `<CardDescription>` 明确标注「工作区 / 本机全局」，卡片内刷新失败 Alert 改为流式按钮布局避免 224px 窄卡挤压；[dev-tools-page.tsx](src/features/devtools/dev-tools-page.tsx) 统一容器查询断点、检测中就绪进度文案及工作区选项失败降级展示；[workspace-python-action.tsx](src/features/devtools/workspace-python-action.tsx) 修复版本 `ToggleGroup` 反选、统一 `size="sm"` 并将说明纳入 `<FieldDescription>`；[workspace-python-backups.tsx](src/features/devtools/workspace-python-backups.tsx) 补齐 `focusableWhenDisabled` 与窄屏右对齐。
+2. **设置、工作区与系统概览修复**：
+   - [proxy-settings-card.tsx](src/features/settings/proxy-settings-card.tsx) 将只读且可独立刷新的 `<SystemProxyStatus />` 移出 `<FieldSet disabled={busy}>`，补充 `sr-only` `<FieldLegend>`、`aria-live="polite"`、自定义地址输入框属性与校验失败自动聚焦。
+   - [use-proxy-settings.ts](src/features/settings/use-proxy-settings.ts) 在 `saved === null` 时清理草稿残留，并以 React state 收敛写入后的 `keepCustom` 同步；[system-proxy.tsx](src/features/settings/system-proxy.tsx) 与 [proxy-config.tsx](src/features/settings/proxy-config.tsx) 稳定化 Context 值；[proxy-mode-switcher.tsx](src/features/settings/proxy-mode-switcher.tsx) 修复设置页 `invalid` 态空焦点菜单；[system-proxy-status.tsx](src/features/settings/system-proxy-status.tsx) 补充 `aria-labelledby` 并消除首帧状态误播报。
+   - [environment-scope.tsx](src/features/workspace/environment-scope.tsx) 改为 `useState` 惰性读取本地存储、收敛重复的默认工作区识别并缓存已校验候选，切目录失败移除历史时明确告知；[scope-switcher.tsx](src/features/workspace/scope-switcher.tsx) 提取 `DirectoryRadioItem`；[formatters.ts](src/features/system/formatters.ts) 与 [system-info-card.tsx](src/features/system/system-info-card.tsx) 补齐非有限数/负数守卫与加载/空态一致性。
+3. **应用外壳、导航与基础 UI 规范修复**：
+   - [app-sidebar.tsx](src/features/navigation/app-sidebar.tsx) 改为 `header`/`footer` 插槽解耦，由 [app.tsx](src/app.tsx) 统一装配并移除冗余外层 `grid`；[app-shell.tsx](src/features/shell/app-shell.tsx) 拆出 `SidebarToggleButton` 同步桌面/移动端侧栏 Tooltip 与 `aria-expanded`。
+   - [sidebar.tsx](src/components/ui/sidebar.tsx) 补齐 `SidebarInset` `min-w-0`、Base UI `<Tooltip disabled>`、移动端 `showCloseButton={false}`、快捷键大小写/修饰键判定与 `SidebarRail` `type="button"`；[spinner.tsx](src/components/ui/spinner.tsx) 消除对 `Button` 内 `data-icon` 尺寸规则的覆盖及 `aria-hidden`/`role="status"` 冲突；[toast.tsx](src/components/ui/toast.tsx) 中文化 `ToastViewport` `aria-label="通知"`；清理 5 个 UI 文件多余 `"use client"` 与 Radix 遗留死选择器；[use-mobile.ts](src/hooks/use-mobile.ts)、[use-refreshable.ts](src/hooks/use-refreshable.ts)、[use-copy-text.ts](src/hooks/use-copy-text.ts) 与 [truncated-path.tsx](src/components/truncated-path.tsx) 补齐首帧初始化、卸载守卫与路径切换重置。
+
+### 独立复审与整改验证
+
+- 两路独立只读复审共检出 3 项 P1（`DevToolsPage` 切作用域清空未卸载全局卡片统计、`useProxySettings` 渲染期读 `pendingWriteRef`、`SystemProxyStatus` 首帧误播报未启用系统代理）、2 项 P2（`ManagedToolInstallDialog` `busy` 态 Footer 冗余按钮溢出风险、`DevToolsPage` 重试时在离线工具分组上方插入骨架屏抖动）及 2 项 P3（`devtools/index.md` 漏登、`BundledWorkspaceConfig.runtimeTool` 未使用），已全部修复。
+- 4 个未使用的基础组件（`avatar.tsx`、`collapsible.tsx`、`navigation-menu.tsx`、`table.tsx`）按规则继续保留。
+- 静态验证：`bun run build:web`（`tsc --noEmit && vite build`）与 `git diff --check` 均通过，未改动 `src/mygo.ts` 或后端契约。

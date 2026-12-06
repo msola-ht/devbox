@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { toast } from "@/components/ui/toast";
 import { useLatestRequest } from "@/hooks/use-latest-request";
@@ -61,7 +61,7 @@ export function ProxyConfigProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
-  async function write(settings: Settings | null, feedback?: WriteFeedback) {
+  const write = useCallback(async (settings: Settings | null, feedback?: WriteFeedback) => {
     if (writing.current) return;
     abort();
     writing.current = true;
@@ -82,10 +82,15 @@ export function ProxyConfigProvider({ children }: { children: ReactNode }) {
       writing.current = false;
       setWriteAction(null);
     }
-  }
+  }, [abort]);
+
+  const value = useMemo(
+    () => ({ config, writeAction, load, write }),
+    [config, writeAction, load, write],
+  );
 
   return (
-    <ProxyConfigContext.Provider value={{ config, writeAction, load, write }}>
+    <ProxyConfigContext.Provider value={value}>
       {children}
     </ProxyConfigContext.Provider>
   );
