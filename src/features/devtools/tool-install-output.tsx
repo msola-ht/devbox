@@ -97,7 +97,7 @@ export function ToolInstallOutput({
         {hasOutput ? (
           output
         ) : (
-          <span className="text-muted-foreground">等待输出…</span>
+          <span className="text-muted-foreground">{active ? "等待输出…" : "暂无输出"}</span>
         )}
       </pre>
     </div>

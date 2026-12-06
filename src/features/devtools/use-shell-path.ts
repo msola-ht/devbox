@@ -52,16 +52,6 @@ function extractOptInPathDir(executablePath: string): string | null {
   return null;
 }
 
-function buildFallbackExportCommand(dir: string): string | null {
-  const trimmed = dir.trim();
-  if (!trimmed.startsWith("/") || /[\r\n\0:]/.test(trimmed)) return null;
-  if (!/["`$\\']/.test(trimmed)) {
-    return `export PATH="${trimmed}:$PATH"`;
-  }
-  const escaped = trimmed.replace(/'/g, "'\\''");
-  return `export PATH='${escaped}':"$PATH"`;
-}
-
 async function copyBackupPath(path: string) {
   try {
     await navigator.clipboard.writeText(path);
@@ -81,7 +71,8 @@ async function copyBackupPath(path: string) {
 
 export function useShellPath(executablePath: string) {
   const dir = extractOptInPathDir(executablePath);
-  const [status, setStatus] = useState<PathStatus | null>(null);
+  const [inspection, setInspection] = useState<{ dir: string; status: PathStatus } | null>(null);
+  const status = inspection?.dir === dir ? inspection.status : null;
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -113,7 +104,7 @@ export function useShellPath(executablePath: string) {
         }
         const next = await ShellEnvService.getPathStatus.with({ signal })(targetDir);
         if (signal.aborted) return;
-        setStatus(next);
+        setInspection({ dir: targetDir, status: next });
         setError(null);
         setSaveError(null);
         broadcastDirEvent(targetDir, { status: next }, selfListenerRef.current);
@@ -131,7 +122,7 @@ export function useShellPath(executablePath: string) {
 
   useEffect(() => {
     saveTokenRef.current += 1;
-    setStatus(null);
+    setInspection(null);
     setError(null);
     setSaveError(null);
     setBackupPath(null);
@@ -146,7 +137,7 @@ export function useShellPath(executablePath: string) {
 
     const listener = (event: DirSyncEvent) => {
       request.abort();
-      setStatus(event.status);
+      setInspection({ dir, status: event.status });
       setError(null);
       setSaveError(null);
       setLoading(false);
@@ -195,7 +186,7 @@ export function useShellPath(executablePath: string) {
         selfListenerRef.current,
       );
       if (mountedRef.current && currentDirRef.current === targetDir) {
-        setStatus(next);
+        setInspection({ dir: targetDir, status: next });
         setError(null);
         setSaveError(null);
         setBackupPath(nextBackupPath);
@@ -238,7 +229,7 @@ export function useShellPath(executablePath: string) {
   const needsAction = Boolean(
     status && status.supported && ((!status.inProcessPath && !status.inProfile) || status.managed),
   );
-  const exportCommand = status?.exportCommand || (dir ? buildFallbackExportCommand(dir) : null);
+  const exportCommand = !error && status?.supported ? status.exportCommand || null : null;
   const visible = Boolean(dir && (error || saveError || needsAction || backupPath));
 
   return {

@@ -3,7 +3,7 @@ import { isMyGo, runtime } from "mygo-runtime";
 import { useCallback, useEffect, useState } from "react";
 
 import { TruncatedPath } from "@/components/truncated-path";
-import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -24,14 +24,17 @@ import { DevToolsService, type InstallChannel, type InstallTool } from "@/mygo";
 
 import { getCompanionTool, getPrerequisite } from "./install-policy";
 import { ToolCard } from "./tool-card";
-import { getDevelopmentToolGroups, type ToolGroupDefinition } from "./tool-catalog";
+import {
+  buildToolScopeKey,
+  getDevelopmentToolGroups,
+  type ToolGroupDefinition,
+} from "./tool-catalog";
 
 // Reserve three 1rem gaps when sizing four cards across a row.
 const toolRow =
   "flex flex-wrap gap-4 *:flex-1 *:min-w-[min(100%,max(14rem,calc((100%_-_3rem)/4)))]";
 
 const emptyChannels: readonly InstallChannel[] = [];
-const toolScopeKey = (tool: InstallTool, project: string) => `${tool}\0${project}`;
 
 interface ToolGroupProps extends ToolGroupDefinition {
   activeProject: string;
@@ -68,9 +71,11 @@ function ToolGroup({
         {tools.map((tool) => {
           const prerequisite = getPrerequisite(tool.id);
           const toolScopedChannels = scopedChannels.get(tool.id);
-          const useScoped = Boolean(activeProject && (tool.id === "python" || toolScopedChannels?.length));
+          const useScoped = Boolean(
+            activeProject && (tool.scopedDetection === "always" || toolScopedChannels?.length),
+          );
           const scopedProject = useScoped ? activeProject : "";
-          const key = toolScopeKey(tool.id, scopedProject);
+          const key = buildToolScopeKey(tool.id, scopedProject);
           return (
             <ToolCard
               key={key}
@@ -152,9 +157,9 @@ export function DevToolsPage() {
   }, [loadInstallOptions]);
 
   const onCompanionRecheck = useCallback((tool: InstallTool, project: string) => {
-    const companion = project && tool === "uv" ? "python" : getCompanionTool(tool);
+    const companion = getCompanionTool(tool, Boolean(project));
     if (!companion) return;
-    const key = toolScopeKey(companion, project);
+    const key = buildToolScopeKey(companion, project);
     setRecheckRevisions((current) => {
       const next = new Map(current);
       next.set(key, (next.get(key) ?? 0) + 1);
@@ -187,13 +192,22 @@ export function DevToolsPage() {
     });
   }, []);
 
-  const platformGroups = groups.filter(
-    ({ id }) => id === "tools-system-packages" || id === "tools-shells",
-  );
-  const showTogether = platformGroups.length === 2;
+  const pairedGroups = groups.filter(({ paired }) => paired);
+  const showTogether = pairedGroups.length === 2;
   const otherGroups = showTogether
-    ? groups.filter((group) => !platformGroups.includes(group))
+    ? groups.filter((group) => !pairedGroups.includes(group))
     : groups;
+
+  const isProjectScope = scope.mode === "project" && Boolean(scope.activeProject);
+  const waitingForProjectOptions = isProjectScope && !optionsResolved;
+
+  const alwaysScopedGroups = groups
+    .map((group) => ({
+      ...group,
+      tools: group.tools.filter(({ scopedDetection }) => scopedDetection === "always"),
+    }))
+    .filter(({ tools }) => tools.length > 0);
+  const hasAlwaysScopedTools = alwaysScopedGroups.length > 0;
 
   const totalTools = groups.reduce((sum, group) => sum + group.tools.length, 0);
   const readyTools = groups.reduce(
@@ -214,27 +228,28 @@ export function DevToolsPage() {
     onDetectingChange,
   };
 
-  const isProjectScope = scope.mode === "project" && Boolean(scope.activeProject);
-  const waitingForProjectOptions = isProjectScope && !optionsResolved;
-
   const summaryStatusText = waitingForProjectOptions
     ? installOptionsFailed && !loadingInstallOptions
-      ? "无法读取工作区工具信息"
+      ? hasAlwaysScopedTools
+        ? "工作区安装选项读取失败，仅显示支持离线管理的工具"
+        : "无法读取工作区工具信息"
       : "正在读取工作区工具信息…"
-    : detectingAny && readyTools === 0
-      ? `正在检测 ${totalTools} 项工具…`
+    : detectingAny
+      ? readyTools > 0
+        ? `正在检测…（已就绪 ${readyTools} / ${totalTools}）`
+        : `正在检测 ${totalTools} 项工具…`
       : `已就绪 ${readyTools} / ${totalTools} 项工具`;
 
   return (
     <div className="@container flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground sm:flex-nowrap">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground @sm:flex-nowrap">
           <p className="shrink-0">{summaryStatusText}</p>
           {isProjectScope && (
             <>
               <Separator
                 orientation="vertical"
-                className="hidden h-3.5 data-[orientation=vertical]:self-center sm:block"
+                className="hidden h-3.5 data-[orientation=vertical]:self-center @sm:block"
               />
               <div className="flex min-w-0 items-center gap-1.5">
                 <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -264,27 +279,34 @@ export function DevToolsPage() {
             </>
           )}
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={detectingAny || loadingInstallOptions}
-          focusableWhenDisabled
-          onClick={refreshAll}
-        >
-          {detectingAny || loadingInstallOptions ? (
-            <Spinner data-icon="inline-start" aria-hidden />
-          ) : (
-            <RefreshCwIcon data-icon="inline-start" aria-hidden />
-          )}
-          {detectingAny || loadingInstallOptions ? "检测中…" : "全部刷新"}
-        </Button>
+        {(!waitingForProjectOptions || hasAlwaysScopedTools) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={detectingAny || loadingInstallOptions}
+            focusableWhenDisabled
+            onClick={refreshAll}
+          >
+            {detectingAny || loadingInstallOptions ? (
+              <Spinner data-icon="inline-start" aria-hidden />
+            ) : (
+              <RefreshCwIcon data-icon="inline-start" aria-hidden />
+            )}
+            {detectingAny || loadingInstallOptions ? "检测中…" : "全部刷新"}
+          </Button>
+        )}
       </div>
-      {installOptionsFailed && !waitingForProjectOptions && (
-        <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-24">
+
+      {installOptionsFailed && (!waitingForProjectOptions || hasAlwaysScopedTools) && (
+        <Alert variant="destructive">
           <AlertCircleIcon aria-hidden />
-          <AlertDescription>无法读取安装选项。</AlertDescription>
-          <AlertAction>
+          <AlertDescription className="flex min-w-0 flex-wrap items-center justify-between gap-2 wrap-anywhere">
+            <span>
+              {waitingForProjectOptions
+                ? "无法读取工作区工具安装选项，当前仅显示支持离线管理的工具。"
+                : "无法读取安装选项。"}
+            </span>
             <Button
               type="button"
               size="sm"
@@ -296,10 +318,11 @@ export function DevToolsPage() {
               {loadingInstallOptions && <Spinner data-icon="inline-start" aria-hidden />}
               {loadingInstallOptions ? "重试中…" : "重试"}
             </Button>
-          </AlertAction>
+          </AlertDescription>
         </Alert>
       )}
-      {waitingForProjectOptions && loadingInstallOptions && (
+
+      {waitingForProjectOptions && loadingInstallOptions && !hasAlwaysScopedTools && (
         <div className={toolRow} role="status" aria-label="正在读取工作区工具信息">
           {Array.from({ length: Math.min(totalTools, 4) }, (_, index) => (
             <Card key={index}>
@@ -313,47 +336,52 @@ export function DevToolsPage() {
           ))}
         </div>
       )}
-      {waitingForProjectOptions && installOptionsFailed && !loadingInstallOptions && (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <AlertCircleIcon aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>无法读取工作区工具安装选项</EmptyTitle>
-            <EmptyDescription>
-              暂时无法获取当前工作区支持的安装方式，请重试。
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={loadingInstallOptions}
-              focusableWhenDisabled
-              onClick={loadInstallOptions}
-            >
-              {loadingInstallOptions ? (
-                <Spinner data-icon="inline-start" aria-hidden />
-              ) : (
-                <RefreshCwIcon data-icon="inline-start" aria-hidden />
-              )}
-              重试
-            </Button>
-          </EmptyContent>
-        </Empty>
-      )}
+
+      {waitingForProjectOptions &&
+        installOptionsFailed &&
+        !loadingInstallOptions &&
+        !hasAlwaysScopedTools && (
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <AlertCircleIcon aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>无法读取工作区工具安装选项</EmptyTitle>
+              <EmptyDescription>
+                暂时无法获取当前工作区支持的安装方式，请重试。
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={loadingInstallOptions}
+                focusableWhenDisabled
+                onClick={loadInstallOptions}
+              >
+                {loadingInstallOptions ? (
+                  <Spinner data-icon="inline-start" aria-hidden />
+                ) : (
+                  <RefreshCwIcon data-icon="inline-start" aria-hidden />
+                )}
+                重试
+              </Button>
+            </EmptyContent>
+          </Empty>
+        )}
+
       {!waitingForProjectOptions && showTogether && (
         <div className="grid items-start gap-6 @min-[30rem]:grid-cols-2">
-          {platformGroups.map((group) => (
+          {pairedGroups.map((group) => (
             <ToolGroup key={group.id} {...group} {...groupProps} />
           ))}
         </div>
       )}
-      {otherGroups.map((group) => {
-        const tools = waitingForProjectOptions ? group.tools.filter(({ id }) => id === "python") : group.tools;
-        return tools.length > 0 && <ToolGroup key={group.id} {...group} {...groupProps} tools={tools} />;
-      })}
+
+      {(waitingForProjectOptions ? alwaysScopedGroups : otherGroups).map((group) => (
+        <ToolGroup key={group.id} {...group} {...groupProps} />
+      ))}
     </div>
   );
 }

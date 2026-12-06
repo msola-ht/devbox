@@ -17,6 +17,14 @@ export function useRefreshable<T>(read: Cancellable<[boolean], T>) {
   });
   const { start: startRequest } = useLatestRequest();
   const manualRefresh = useRef<{ signal: AbortSignal; done: Promise<boolean> } | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const load = useCallback((refresh: boolean, reset = false) => {
     const signal = startRequest();
@@ -57,7 +65,7 @@ export function useRefreshable<T>(read: Cancellable<[boolean], T>) {
     const refresh = manualRefresh.current;
     if (refresh && !supersedeRefresh) {
       await refresh.done;
-      if (refresh.signal.aborted) return;
+      if (!mountedRef.current || refresh.signal.aborted) return;
     }
     await load(false);
   }, [load]);

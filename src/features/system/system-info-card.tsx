@@ -19,6 +19,10 @@ export function SystemInfoCard({ snapshot, busy, failed, onRefresh }: SystemInfo
     .join("、");
   const memory = formatBytes(systemInfo?.memoryTotalBytes);
   const disk = formatBytes(systemInfo?.diskTotalBytes);
+  const memoryAndDisk =
+    memory || disk
+      ? [memory ?? "内存容量暂不可用", disk ?? "硬盘容量暂不可用"].join(" · ")
+      : undefined;
 
   const items: InfoField[] = [
     {
@@ -29,14 +33,10 @@ export function SystemInfoCard({ snapshot, busy, failed, onRefresh }: SystemInfo
       label: isAppleSilicon ? "芯片配置" : "处理器",
       value: systemInfo?.cpuModel,
     },
-    ...(systemInfo && !isAppleSilicon
-      ? [{ label: "图形处理器", value: graphics }]
-      : []),
+    ...(!isAppleSilicon ? [{ label: "图形处理器", value: graphics }] : []),
     {
       label: "内存与存储",
-      value: systemInfo
-        ? [memory ?? "内存容量暂不可用", disk ?? "硬盘容量暂不可用"].join(" · ")
-        : undefined,
+      value: memoryAndDisk,
     },
   ];
 

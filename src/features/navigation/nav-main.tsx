@@ -34,7 +34,7 @@ export function NavMain({ items }: { items: readonly NavigationItem[] }) {
                 aria-current={isActive ? "page" : undefined}
                 render={<Link to={item.url} onClick={handleNavigate} />}
               >
-                <Icon />
+                <Icon aria-hidden />
                 <span>{item.title}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>

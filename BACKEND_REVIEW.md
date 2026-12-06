@@ -122,6 +122,12 @@
 
 **前端独立审查与收尾**：取消操作只在任务运行且后端允许时提供。卡片和弹窗继续用同一检测结果；刷新中或检测调用失败时保留上次结果，但不提供恢复路径的复制操作。无需新增状态、接口或恢复流程。桌面交互和 Windows／Ubuntu 原生安装仍待验收。
 
+## Windows 工作区 PortableGit
+
+独立实现复审发现，PortableGit 的渠道直接编排目录维护，与 pnpm 重复确认快照、提交和复检。整改后两者调用同一个[目录安装流程](internal/devtools/scoped_bundle_install.go)。发行渠道负责版本、下载和准备，各工具负责自己的安装记录和关键入口。沿用原有任务、取消、缓存和回退。
+
+整改后复核通过。pnpm 可读取现有安装记录，保留版本比较、执行受阻、离线卸载与失败回退。PortableGit 在写记录前核对发布后的目录身份和关键入口，安装前核对官方包、SFX 初始化和 MSYS 挂载表。Go vet、macOS 构建、Windows x64／ARM64 与 Linux x64 后端交叉构建通过。实际解压、文件占用、离线卸载和整树核验耗时按[验收步骤](WORKSPACE_GIT_DESIGN.md#验收)在 Windows 验证。
+
 ## 工作区 Python
 
 按[工作区 Python 方案](WORKSPACE_PYTHON_DESIGN.md)全量静态复核了候选、uv 私有准备、归属核对、发布与回退、取消及退出、生成绑定和卡片，并对照既有全局 Python、工作区 uv、Node.js 和 pnpm 的调用路径。macOS 的原始元数据键为 `darwin`，uv 安装目录的键为 `macos`，适配器在安装和定位入口时统一使用后者。

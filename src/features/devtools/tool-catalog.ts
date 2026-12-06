@@ -2,24 +2,47 @@ import type { Cancellable, Platform } from "mygo-runtime";
 
 import { DevToolsService, type InstallTool, type ToolDetection } from "@/mygo";
 
-interface ToolDefinition {
+export interface BundledWorkspaceConfig {
+  notFoundHint: string;
+  managedHint: string;
+  sharedRuntimeLabel: string;
+}
+
+export interface ToolDefinition {
   id: InstallTool;
   name: string;
   description: string;
   detect: Cancellable<[boolean], ToolDetection[]>;
   platforms?: readonly Platform[];
+  scopedDetection?: "always";
+  scopedPanel?: "python";
+  showExecutionBlockedVersion?: boolean;
+  copyableAvailablePath?: boolean;
+  bundledInWorkspace?: BundledWorkspaceConfig;
+  sharedRuntimeLabel?: string;
+  watchScopedToolEvents?: readonly InstallTool[];
 }
 
 export interface ToolGroupDefinition {
   id: string;
   title: string;
+  paired?: boolean;
   tools: readonly ToolDefinition[];
+}
+
+export function buildToolScopeKey(tool: InstallTool, project: string) {
+  return `${tool}\0${project}`;
+}
+
+export function getPrimaryToolResult(results: readonly ToolDetection[]) {
+  return results.find(({ status }) => status === "available") ?? results[0];
 }
 
 const developmentToolGroups: readonly ToolGroupDefinition[] = [
   {
     id: "tools-system-packages",
     title: "系统包管理器",
+    paired: true,
     tools: [
       {
         id: "homebrew",
@@ -59,21 +82,48 @@ const developmentToolGroups: readonly ToolGroupDefinition[] = [
     title: "Python",
     tools: [
       { id: "uv", name: "uv", description: "Python 包与项目管理工具", detect: DevToolsService.detectUV },
-      { id: "python", name: "Python", description: "Python 3 解释器", detect: DevToolsService.detectPython },
+      {
+        id: "python",
+        name: "Python",
+        description: "Python 3 解释器",
+        detect: DevToolsService.detectPython,
+        scopedDetection: "always",
+        scopedPanel: "python",
+        showExecutionBlockedVersion: true,
+        copyableAvailablePath: true,
+        watchScopedToolEvents: ["uv"],
+      },
     ],
   },
   {
     id: "tools-javascript",
     title: "JavaScript",
     tools: [
-      { id: "node", name: "Node.js", description: "JavaScript 运行时", detect: DevToolsService.detectNode },
-      { id: "npm", name: "npm", description: "JavaScript 包管理器", detect: DevToolsService.detectNPM },
+      {
+        id: "node",
+        name: "Node.js",
+        description: "JavaScript 运行时",
+        detect: DevToolsService.detectNode,
+        sharedRuntimeLabel: "工作区 Node.js 和 npm",
+      },
+      {
+        id: "npm",
+        name: "npm",
+        description: "JavaScript 包管理器",
+        detect: DevToolsService.detectNPM,
+        bundledInWorkspace: {
+          notFoundHint: "随工作区 Node.js 一并安装",
+          managedHint: "随工作区 Node.js 一并管理",
+          sharedRuntimeLabel: "工作区 Node.js 和 npm",
+        },
+      },
       { id: "pnpm", name: "pnpm", description: "JavaScript 包管理器", detect: DevToolsService.detectPNPM },
     ],
   },
   {
     id: "tools-shells",
     title: "Shell 与脚本",
+    paired: true,
     tools: [
       {
         id: "zsh",

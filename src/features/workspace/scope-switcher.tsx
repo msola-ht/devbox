@@ -34,6 +34,30 @@ import { getDirectoryDisplayName, useEnvironmentScope } from "./environment-scop
 
 const globalRadioValue = "__global__";
 
+function DirectoryRadioItem({
+  path,
+  label,
+  isDefault,
+  disabled,
+}: {
+  path: string;
+  label: string;
+  isDefault: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <DropdownMenuRadioItem value={path} label={label} disabled={disabled} className="py-1.5">
+      {isDefault ? <HomeIcon aria-hidden /> : <FolderIcon aria-hidden />}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate whitespace-pre">{label}</span>
+        <span className="whitespace-break-spaces wrap-anywhere text-xs text-muted-foreground">
+          {formatPathForDisplay(path)}
+        </span>
+      </div>
+    </DropdownMenuRadioItem>
+  );
+}
+
 export function MobileScopeSwitcher() {
   const { isMobile, openMobile } = useSidebar();
   return isMobile && !openMobile ? <ScopeSwitcher placement="header" /> : null;
@@ -180,19 +204,12 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
               </div>
             </DropdownMenuRadioItem>
             {scope.directory && (
-              <DropdownMenuRadioItem value={scope.directory} label={currentDirName} disabled={scope.busy} className="py-1.5">
-                {isDefaultDirectory(scope.directory) ? (
-                  <HomeIcon aria-hidden />
-                ) : (
-                  <FolderIcon aria-hidden />
-                )}
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate whitespace-pre">{currentDirName}</span>
-                  <span className="whitespace-break-spaces wrap-anywhere text-xs text-muted-foreground">
-                    {formatPathForDisplay(scope.directory)}
-                  </span>
-                </div>
-              </DropdownMenuRadioItem>
+              <DirectoryRadioItem
+                path={scope.directory}
+                label={currentDirName}
+                isDefault={isDefaultDirectory(scope.directory)}
+                disabled={scope.busy}
+              />
             )}
           </DropdownMenuGroup>
           {otherRecents.length > 0 && (
@@ -200,24 +217,15 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuLabel>最近目录</DropdownMenuLabel>
-                {otherRecents.map((item) => {
-                  const name = getScopeDirectoryLabel(item);
-                  return (
-                    <DropdownMenuRadioItem key={item} value={item} label={name} disabled={scope.busy} className="py-1.5">
-                      {isDefaultDirectory(item) ? (
-                        <HomeIcon aria-hidden />
-                      ) : (
-                        <FolderIcon aria-hidden />
-                      )}
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate whitespace-pre">{name}</span>
-                        <span className="whitespace-break-spaces wrap-anywhere text-xs text-muted-foreground">
-                          {formatPathForDisplay(item)}
-                        </span>
-                      </div>
-                    </DropdownMenuRadioItem>
-                  );
-                })}
+                {otherRecents.map((item) => (
+                  <DirectoryRadioItem
+                    key={item}
+                    path={item}
+                    label={getScopeDirectoryLabel(item)}
+                    isDefault={isDefaultDirectory(item)}
+                    disabled={scope.busy}
+                  />
+                ))}
               </DropdownMenuGroup>
             </>
           )}

@@ -4,10 +4,11 @@
 
 - [dev-tools-page.tsx](dev-tools-page.tsx) 按平台分组展示工具，读取应用级作用范围上下文，提供页面级就绪摘要与全部刷新、多渠道安装选项读取，并协调跨卡片的关联刷新与依赖。
 - [tool-catalog.ts](tool-catalog.ts) 定义工具分组、顺序、检测方法和展示平台。
-- [install-policy.ts](install-policy.ts) 以渠道与工具注册表收敛安装作用范围、下载进度、前置依赖和维护动作；整套运行时共用终端目录和卸载保留提示。
+- [install-policy.ts](install-policy.ts) 以渠道与工具注册表收敛安装作用范围、下载进度、前置依赖和维护动作。Node.js、pnpm 和 Windows PortableGit 共用终端目录和卸载保留提示。
 - [tool-card.tsx](tool-card.tsx) 组合状态摘要、刷新和详情，并在工作区模式下按渠道切换检测；工作区 npm 展示组件状态，维护由 Node.js 卡片负责。
 - [tool-results.tsx](tool-results.tsx) 渲染检测状态、安装来源、可复制路径提示和安装详情弹窗。
-- [tool-install-action.tsx](tool-install-action.tsx) 在卡片右上角提供外链引导或管理弹窗，集中展示多渠道安装、更新、卸载、状态、取消、进度与日志。
+- [tool-action-dialog.tsx](tool-action-dialog.tsx) 提供开发工具管理弹窗的组合底座（触发器与滚动弹窗外壳、检测/备份重试提示、任务进度/失败/日志反馈）。
+- [tool-install-action.tsx](tool-install-action.tsx) 作为开发工具安装与管理统一入口，按工作区面板或渠道分发外链引导、工作区 Python 面板或通用管理弹窗。
 - [workspace-node-section.tsx](workspace-node-section.tsx) 管理工作区 Node.js 的 LTS 主版本选择、版本切换、备份异常重试与离线切回。
 - [workspace-python-action.tsx](workspace-python-action.tsx) 在 Python 卡片提供标准 `.venv` 的版本选择、管理确认，复用任务回读、取消和输出。
 - [workspace-python-backups.tsx](workspace-python-backups.tsx) 展示已保留的环境，并提供恢复和删除入口。

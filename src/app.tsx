@@ -5,11 +5,12 @@ import { appRoutes, isAppPath, saveLastRoute, type AppPath } from "@/app-routes"
 import { DevToolsPage } from "@/features/devtools/dev-tools-page";
 import { AppSidebar } from "@/features/navigation/app-sidebar";
 import { PageBreadcrumb } from "@/features/navigation/page-breadcrumb";
+import { ProxyModeSwitcher } from "@/features/settings/proxy-mode-switcher";
 import { SettingsPage } from "@/features/settings/settings-page";
 import { AppShell } from "@/features/shell/app-shell";
 import { ThemeToggle } from "@/features/theme/theme-toggle";
 import { EnvironmentScopeProvider } from "@/features/workspace/environment-scope";
-import { MobileScopeSwitcher } from "@/features/workspace/scope-switcher";
+import { MobileScopeSwitcher, ScopeSwitcher } from "@/features/workspace/scope-switcher";
 import { WorkspacePage } from "@/features/workspace/workspace-page";
 
 const pageComponents: Record<AppPath, ComponentType> = {
@@ -33,7 +34,12 @@ export function App() {
   return (
     <EnvironmentScopeProvider>
       <AppShell
-        sidebar={<AppSidebar />}
+        sidebar={
+          <AppSidebar
+            header={<ScopeSwitcher placement="sidebar" />}
+            footer={<ProxyModeSwitcher />}
+          />
+        }
         breadcrumb={<PageBreadcrumb items={[...route.parents, route.title]} />}
         headerAction={
           <>
@@ -42,9 +48,7 @@ export function App() {
           </>
         }
       >
-        <div className="grid w-full gap-4">
-          <Page />
-        </div>
+        <Page />
       </AppShell>
     </EnvironmentScopeProvider>
   );

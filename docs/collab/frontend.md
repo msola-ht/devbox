@@ -1,10 +1,14 @@
 # 前端智能体交接文档
 
 > 维护者：前端智能体（后端智能体只读）
-> 最后更新：2026-12-05
+> 最后更新：2026-12-06
 
 ## 当前状态
 
+- **Shell PATH 读取失败**：全局卡片显示错误和重试。复制命令使用当前目录状态中的 `PathStatus.exportCommand`，要求读取成功且支持当前 Shell。前端构建及独立只读复审通过。见[复审记录](../../FRONTEND_UI_REVIEW.md#shell-path-读取失败)。
+- **全量前端 UI 组件规范、架构收敛与用户体验整改（2026-12-06）**：在 `feat/workspace-portable-git` 完成全量审查、分模块修复、两路独立只读复审及全部 P1/P2/P3 复审发现整改（含抽离 `tool-action-dialog.tsx` 组合底座、声明式收敛 `devtools` 工具特判、修复 `useToolInstall` 首读基线与 `DevToolsPage` 降级/统计状态、修复设置页 `FieldSet` 误禁用与状态竞态、解耦 `AppSidebar` 插槽与基础组件 Base UI 规范）。已通过 `bun run build:web` 与 `git diff --check`，未改动 `src/mygo.ts` 或后端契约。详见[复审记录](../../FRONTEND_UI_REVIEW.md#2026-12-06-全量前端规范架构收敛与用户体验复审)。
+
+- **Windows 工作区 PortableGit**：`feat/workspace-portable-git` 的 Git 卡片复用现有管理弹窗，显示 PortableGit 操作及可复制的 `cmd` 路径。整改后独立复核和前端构建通过，待 Windows 桌面验收。见[前端复审](../../FRONTEND_UI_REVIEW.md#windows-工作区-portablegit)。
 - **工作区 Node.js LTS 切换**：`feat/workspace-node-versions` 的管理弹窗已接入 22、24、26 LTS 和离线切回。重试保留选版，备份问题可查看和重新检测，待桌面交互验收。
 - **工作区 Python**：`feat/workspace-python` 的管理弹窗已接入新建版本后切换、移除、恢复和永久删除备份；三端实机验收待进行。
 - **已完成**：
@@ -12,7 +16,7 @@
   - 完成高优先级与中优先级（含顺手低优先级）前端修复，涵盖：应用外壳/导航、通用组件（`InfoCard`、`TruncatedPath`、`Toast` 与基础组件中文化）、设置页（自定义代理校验、系统代理只读展示、侧栏代理文案）、工作区（失效目录自动清理）及开发工具页（工作区加载/空态、安装弹窗滚动与二次确认、日志区、状态语义 token、PATH 页脚与多结果详情）。
   - 已完成独立只读复审，并修复复审发现的 4 项边界/布局问题与 2 项细节问题。
   - 已完成 PR #6 对应两项 Shell PATH 前端适配及独立复审修复（已随 PR #7 / `920e8f9` 合入 `main`）：
-    - **Shell PATH 定位失败反馈**：`src/features/devtools/use-shell-path.ts` 与 `src/features/devtools/tool-path-action.tsx` 不再吞掉状态读取错误，定位失败时保留完整错误提示、重试按钮（重试前先调用 `EnvironmentService.get(true)` 刷新默认登录 Shell 缓存，再重查 `ShellEnvService.getPathStatus`）和复制命令入口；首次读取失败缺少 `PathStatus.exportCommand` 时使用保留的有效结果或安全转义生成的 `export PATH` 命令。
+    - **Shell PATH 定位失败反馈**：状态读取失败时显示错误和重试按钮。重试先用 `EnvironmentService.get(true)` 刷新默认登录 Shell 缓存，再查询 `ShellEnvService.getPathStatus`。
     - **Shell PATH 恢复副本展示**：`addPath` / `removePath` 返回可选 `PathStatus.backupPath` 时，在成功 Toast 中展示副本路径并提供「复制副本路径」动作，同时在卡片页脚通过 `TruncatedPath` 持久展示并支持一键复制；字段缺失时不视为失败；写入/移除失败（含冲突或恢复失败携带的保留位置）除 Toast 外同步保留在卡片页脚 `Alert` 中便于查看与复制。动态使用 `status.profilePath`，未硬编码配置文件名。
     - **复审收尾修复**：`ToastTitle` 补充 `wrap-anywhere` 并将 `ToastAction` 调整至文本区下方避免窄窗口挤压；按提交 token 隔离 `dir` 切换时的 `saving` 状态；按最近写操作类型区分移除确认文案；清理 Toast 描述中句号后的多余空格。
   - 已完成 `feat/workspace-ripgrep` 分支的 **ripgrep 工作区安装与维护** 前端接入与 UI 交互优化：

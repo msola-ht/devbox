@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import {
   Sidebar,
   SidebarContent,
@@ -9,32 +11,37 @@ import {
   SidebarSeparator,
 } from "@/components/ui/sidebar";
 import { NavMain } from "@/features/navigation/nav-main";
-import { ProxyModeSwitcher } from "@/features/settings/proxy-mode-switcher";
-import { ScopeSwitcher } from "@/features/workspace/scope-switcher";
 
 import { navigationData } from "./data";
 
-export function AppSidebar() {
+interface AppSidebarProps {
+  header?: ReactNode;
+  footer?: ReactNode;
+}
+
+export function AppSidebar({ header, footer }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <ScopeSwitcher placement="sidebar" />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
+      {header && (
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>{header}</SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+      )}
       <SidebarContent>
         <NavMain items={navigationData} />
       </SidebarContent>
-      <SidebarSeparator />
-      <SidebarFooter>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <ProxyModeSwitcher />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
+      {footer && (
+        <>
+          <SidebarSeparator />
+          <SidebarFooter>
+            <SidebarMenu>
+              <SidebarMenuItem>{footer}</SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarFooter>
+        </>
+      )}
       <SidebarRail />
     </Sidebar>
   );

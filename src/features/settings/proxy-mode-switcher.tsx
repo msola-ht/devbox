@@ -186,7 +186,7 @@ export function ProxyModeSwitcher() {
                     : "代理设置文件无效，请前往设置页恢复默认设置。"
                   : config.error}
             </p>
-            {config.status === "failed" && (
+            {(config.status === "failed" || (config.status === "invalid" && inSettings)) && (
               <DropdownMenuItem onClick={() => void load()}>
                 <RefreshCwIcon aria-hidden />
                 重试读取

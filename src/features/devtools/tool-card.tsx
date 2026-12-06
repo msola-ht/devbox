@@ -2,12 +2,13 @@ import { AlertCircleIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 import { isMyGo, type CallOptions, type Cancellable } from "mygo-runtime";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
-import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -23,8 +24,12 @@ import { useRefreshable } from "@/hooks/use-refreshable";
 import { cn } from "@/lib/utils";
 import { DevToolsService, events, type InstallChannel, type InstallTool, type ToolDetection } from "@/mygo";
 
+import {
+  getPrimaryToolResult,
+  type BundledWorkspaceConfig,
+  type ToolDefinition,
+} from "./tool-catalog";
 import { ToolInstallAction } from "./tool-install-action";
-import { WorkspacePythonAction } from "./workspace-python-action";
 import { ToolPathAction } from "./tool-path-action";
 import { statusLabels, ToolResult, ToolResultsDialog } from "./tool-results";
 
@@ -34,6 +39,12 @@ interface ToolCardProps {
   description: string;
   scopedProject?: string;
   inProjectScope?: boolean;
+  scopedPanel?: ToolDefinition["scopedPanel"];
+  showExecutionBlockedVersion?: boolean;
+  copyableAvailablePath?: boolean;
+  bundledInWorkspace?: BundledWorkspaceConfig;
+  sharedRuntimeLabel?: string;
+  watchScopedToolEvents?: readonly InstallTool[];
   detect: Cancellable<[boolean], ToolDetection[]>;
   channels: readonly InstallChannel[];
   recheckRevision: number;
@@ -50,6 +61,12 @@ export function ToolCard({
   description,
   scopedProject = "",
   inProjectScope = false,
+  scopedPanel,
+  showExecutionBlockedVersion = false,
+  copyableAvailablePath = false,
+  bundledInWorkspace,
+  sharedRuntimeLabel,
+  watchScopedToolEvents,
   detect,
   channels,
   recheckRevision,
@@ -74,22 +91,25 @@ export function ToolCard({
     results.length > 0 && results.every(({ status }) => status === "failed");
   const action = requestFailed || allFailed ? "重试" : "刷新";
   const refreshLabel = detecting ? `正在检测 ${name}` : `${action} ${name} 检测`;
-  const summary =
-    results.find(({ status }) => status === "available") ?? results[0];
-  const workspacePython = id === "python" && Boolean(scopedProject);
-  const version = summary?.status === "available" ||
-    (workspacePython && summary?.status === "execution_blocked") ? summary.version : "";
+  const summary = getPrimaryToolResult(results);
+  const version =
+    summary?.status === "available" ||
+    (Boolean(scopedProject) && showExecutionBlockedVersion && summary?.status === "execution_blocked")
+      ? summary.version
+      : "";
   const shortVersion = version.replace(/\s+\([^()]*\)$/, "");
   const available = summary?.status === "available";
-  const bundledNPM = Boolean(scopedProject) && id === "npm";
-  const bundledNPMHint = bundledNPM
+  const bundled = Boolean(scopedProject && bundledInWorkspace);
+  const bundledHint = bundled && bundledInWorkspace
     ? summary?.status === "not_found"
-      ? "随工作区 Node.js 一并安装"
+      ? bundledInWorkspace.notFoundHint
       : summary?.status === "available" || summary?.status === "execution_blocked"
-        ? "随工作区 Node.js 一并管理"
+        ? bundledInWorkspace.managedHint
         : undefined
     : undefined;
-  const sharedRuntime = bundledNPM || (Boolean(scopedProject) && id === "node");
+  const activeSharedRuntimeLabel = scopedProject
+    ? (bundledInWorkspace?.sharedRuntimeLabel ?? sharedRuntimeLabel)
+    : undefined;
   const refreshResults = useCallback(async () => {
     const completed = await refresh();
     if (completed && scopedProject) onCompanionRecheck(id, scopedProject);
@@ -98,7 +118,7 @@ export function ToolCard({
   const reloadAfterInstall = useCallback(async () => {
     if (!scopedProject) onCompanionRecheck(id, "");
     await reload(Boolean(scopedProject));
-    if (scopedProject && id === "uv") onCompanionRecheck(id, scopedProject);
+    if (scopedProject) onCompanionRecheck(id, scopedProject);
   }, [id, onCompanionRecheck, reload, scopedProject]);
 
   const lastRecheckRef = useRef(recheckRevision);
@@ -108,9 +128,15 @@ export function ToolCard({
     if (!isMyGo()) return;
     return events.toolEntriesChanged.on(({ tool, project }) => {
       if (tool === id && project === scopedProject) void reload(true);
-      if (workspacePython && tool === "uv" && project === scopedProject) void reload();
+      if (
+        scopedProject &&
+        project === scopedProject &&
+        watchScopedToolEvents?.includes(tool)
+      ) {
+        void reload();
+      }
     });
-  }, [id, reload, scopedProject, workspacePython]);
+  }, [id, reload, scopedProject, watchScopedToolEvents]);
 
   useEffect(() => {
     if (recheckRevision !== lastRecheckRef.current) {
@@ -122,13 +148,16 @@ export function ToolCard({
   useEffect(() => {
     if (refreshAllRevision !== lastRefreshAllRef.current) {
       lastRefreshAllRef.current = refreshAllRevision;
-      // Node.js refreshes the shared snapshot; npm then reads that result.
-      if (!bundledNPM) void refreshResults();
+      // Bundled tools read the refreshed snapshot published by their runtime card.
+      if (!bundled) void refreshResults();
     }
-  }, [bundledNPM, refreshAllRevision, refreshResults]);
+  }, [bundled, refreshAllRevision, refreshResults]);
 
   useEffect(() => {
     onAvailabilityChange?.(id, available);
+    return () => {
+      onAvailabilityChange?.(id, false);
+    };
   }, [id, available, onAvailabilityChange]);
 
   useEffect(() => {
@@ -152,6 +181,9 @@ export function ToolCard({
             ? { tone: "bg-muted-foreground/40", label: statusLabels.not_found }
             : null;
 
+  const showInstallAction =
+    !bundled && ((Boolean(scopedProject) && Boolean(scopedPanel)) || channels.length > 0);
+
   return (
     <Card>
       <CardHeader>
@@ -160,7 +192,7 @@ export function ToolCard({
             <TooltipTrigger
               render={
                 <span
-                  className="flex min-w-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-w-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                   tabIndex={0}
                 />
               }
@@ -186,33 +218,30 @@ export function ToolCard({
                 {statusIndicator && (
                   <span className="font-medium">{statusIndicator.label}</span>
                 )}
-                <span className={statusIndicator ? "text-background/80" : undefined}>
+                <span className={statusIndicator ? "opacity-80" : undefined}>
                   {description}
                 </span>
-                {version && <span className="text-background/80">{version}</span>}
+                {version && <span className="opacity-80">{version}</span>}
               </div>
             </TooltipContent>
           </Tooltip>
         </CardTitle>
+        {inProjectScope && (
+          <CardDescription className="text-xs">
+            {scopedProject ? "工作区" : "本机全局"}
+          </CardDescription>
+        )}
         {summary?.status !== "unsupported" && (
           <CardAction className="flex items-center gap-1">
             {results.length > 1 && (
               <ToolResultsDialog name={name} results={results} />
             )}
-            {workspacePython ? (
-              <WorkspacePythonAction
-                project={scopedProject}
-                result={summary}
-                ready={!detecting}
-                requestFailed={requestFailed}
-                reload={reloadAfterInstall}
-                refresh={refreshResults}
-              />
-            ) : channels.length > 0 && !bundledNPM && (
+            {showInstallAction && (
               <ToolInstallAction
                 tool={id}
                 project={scopedProject}
                 inProjectScope={inProjectScope}
+                scopedPanel={scopedPanel}
                 channels={channels}
                 name={name}
                 results={results}
@@ -223,21 +252,21 @@ export function ToolCard({
                 refresh={refreshResults}
               />
             )}
-            {bundledNPMHint && (
+            {bundledHint && (
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <span
                       tabIndex={0}
                       role="img"
-                      aria-label={bundledNPMHint}
-                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={bundledHint}
+                      className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                     />
                   }
                 >
                   <InfoIcon className="size-4" aria-hidden />
                 </TooltipTrigger>
-                <TooltipContent>{bundledNPMHint}</TooltipContent>
+                <TooltipContent>{bundledHint}</TooltipContent>
               </Tooltip>
             )}
             <Tooltip>
@@ -261,35 +290,34 @@ export function ToolCard({
           </CardAction>
         )}
       </CardHeader>
-      <CardContent
-        className="flex flex-col gap-2"
-        aria-busy={detecting}
-      >
+      <CardContent className="flex flex-col gap-2" aria-busy={detecting}>
         {requestFailed && (
-          <Alert variant="destructive" className="has-data-[slot=alert-action]:pr-24">
+          <Alert variant="destructive">
             <AlertCircleIcon aria-hidden />
-            <AlertDescription>
-              {sharedRuntime
-                ? summary
-                  ? "无法读取工作区 Node.js 和 npm 的共享检测结果，已有结果仍可查看。"
-                  : "暂时无法读取工作区 Node.js 和 npm 的共享检测结果。"
-                : summary
-                  ? "刷新失败，当前显示上次检测结果。"
-                  : "暂时无法读取检测结果。"}
+            <AlertDescription className="flex min-w-0 flex-col gap-2 wrap-anywhere">
+              <span>
+                {activeSharedRuntimeLabel
+                  ? summary
+                    ? `无法读取${activeSharedRuntimeLabel}的共享检测结果，已有结果仍可查看。`
+                    : `暂时无法读取${activeSharedRuntimeLabel}的共享检测结果。`
+                  : summary
+                    ? "刷新失败，当前显示上次检测结果。"
+                    : "暂时无法读取检测结果。"}
+              </span>
+              <div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={detecting}
+                  focusableWhenDisabled
+                  onClick={() => void refreshResults()}
+                >
+                  {detecting && <Spinner data-icon="inline-start" aria-hidden />}
+                  重试
+                </Button>
+              </div>
             </AlertDescription>
-            <AlertAction>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={detecting}
-                focusableWhenDisabled
-                onClick={() => void refreshResults()}
-              >
-                {detecting && <Spinner data-icon="inline-start" aria-hidden />}
-                重试
-              </Button>
-            </AlertAction>
           </Alert>
         )}
         {summary && (
@@ -297,8 +325,11 @@ export function ToolCard({
             result={summary}
             compact
             copyablePath={
-              Boolean(scopedProject) && !detecting && !requestFailed &&
-              (summary.status === "failed" || (workspacePython && summary.status === "available"))
+              Boolean(scopedProject) &&
+              !detecting &&
+              !requestFailed &&
+              (summary.status === "failed" ||
+                (copyableAvailablePath && summary.status === "available"))
             }
           />
         )}

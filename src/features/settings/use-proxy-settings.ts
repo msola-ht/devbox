@@ -96,12 +96,25 @@ export function useProxySettings() {
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<{ saved: Settings; result: CheckResult } | null>(null);
   const checkingFor = useRef<Settings | null>(null);
+  const [pendingWrite, setPendingWrite] = useState<{
+    from: Settings | null;
+    keepCustom: boolean;
+  } | null>(null);
   const { start, abort } = useLatestRequest();
   const busyRef = useRef(false);
   const saved = config.status === "ready" ? config.saved : null;
   let draft = saved ? (edit?.draft ?? draftFrom(saved)) : null;
 
-  if (saved && edit && edit.saved !== saved) {
+  if (!saved) {
+    if (edit !== null) setEdit(null);
+    if (customTouched) setCustomTouched(false);
+  } else if (pendingWrite && saved !== pendingWrite.from) {
+    draft = draftFrom(saved, pendingWrite.keepCustom);
+    setPendingWrite(null);
+    setEdit(pendingWrite.keepCustom ? { saved, draft } : null);
+    setChecked(null);
+    setCustomTouched(false);
+  } else if (edit && edit.saved !== saved) {
     draft = rebaseDraft(edit.draft, edit.saved, saved);
     setEdit({ saved, draft });
   }
@@ -109,9 +122,7 @@ export function useProxySettings() {
   const dirty = saved && draft ? isDraftDirty(draft, saved) : false;
   const isCustomManual = draft !== null && draft.mode === "manual" && draft.choice === "custom";
   const rawCustomAddressError =
-    draft !== null && draft.mode === "manual" && draft.choice === "custom"
-      ? validateCustomAddress(draft.customAddress)
-      : null;
+    draft && isCustomManual ? validateCustomAddress(draft.customAddress) : null;
   const customAddressError = customTouched ? rawCustomAddressError : null;
 
   const cancelCheck = useCallback(() => {
@@ -154,14 +165,13 @@ export function useProxySettings() {
         return;
       }
     }
+    const keepCustom = Boolean(next?.mode === "manual" && next.choice === "custom");
+    setPendingWrite({ from: saved, keepCustom });
     busyRef.current = true;
     try {
       const result = await write(next ? settingsFrom(next) : null);
-      if (result) {
-        const keepCustom = next?.mode === "manual" && next.choice === "custom";
-        setEdit({ saved: result, draft: draftFrom(result, keepCustom) });
-        setChecked(null);
-        setCustomTouched(false);
+      if (!result) {
+        setPendingWrite(null);
       }
     } finally {
       busyRef.current = false;

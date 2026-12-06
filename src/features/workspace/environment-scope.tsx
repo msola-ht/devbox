@@ -100,22 +100,23 @@ function matchesHomeDefaultDirectory(path: string, homeDir: string): boolean {
 }
 
 export function EnvironmentScopeProvider({ children }: { children: ReactNode }) {
-  const initialDirectory = getStoredValue(directoryStorageKey) ?? "";
-  const initialRecents = readStoredRecents(initialDirectory);
-  const [directory, setDirectory] = useState(initialDirectory);
+  const [directory, setDirectory] = useState(() => getStoredValue(directoryStorageKey) ?? "");
   const [defaultDirectory, setDefaultDirectory] = useState(
     () => getStoredValue(defaultDirectoryStorageKey) ?? "",
   );
-  const [mode, setMode] = useState<ScopeMode>(() => readStoredMode(Boolean(initialDirectory)));
-  const [recentDirectories, setRecentDirectories] = useState<string[]>(initialRecents);
+  const [mode, setMode] = useState<ScopeMode>(() => readStoredMode(Boolean(directory)));
+  const [recentDirectories, setRecentDirectories] = useState<string[]>(() =>
+    readStoredRecents(directory),
+  );
   const [operation, setOperation] = useState<DirectoryOperation | null>(null);
 
   const directoryRequest = useLatestRequest();
   const mounted = useRef(true);
   const generationRef = useRef(0);
   const busyRef = useRef(false);
-  const directoryRef = useRef(initialDirectory);
-  const recentDirectoriesRef = useRef(initialRecents);
+  const directoryRef = useRef(directory);
+  const recentDirectoriesRef = useRef(recentDirectories);
+  const checkedDefaultCandidatesRef = useRef(new Set<string>());
   const busy = operation !== null;
 
   useEffect(() => {
@@ -171,7 +172,10 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     if (!isMyGo() || defaultDirectory) return;
     const candidates = [directory, ...recentDirectories].filter(
-      (item): item is string => Boolean(item) && isDefaultWorkspaceCandidate(item),
+      (item): item is string =>
+        Boolean(item) &&
+        isDefaultWorkspaceCandidate(item) &&
+        !checkedDefaultCandidatesRef.current.has(item),
     );
     if (candidates.length === 0) return;
 
@@ -180,6 +184,9 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       .with({ signal: controller.signal })(false)
       .then((info) => {
         if (controller.signal.aborted || !info.homeDir) return;
+        for (const item of candidates) {
+          checkedDefaultCandidatesRef.current.add(item);
+        }
         const matched = candidates.find((item) => matchesHomeDefaultDirectory(item, info.homeDir));
         if (!matched) return;
         persistDefaultDirectory(matched);
@@ -261,23 +268,6 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
       updateOperation("applying");
       await ProjectDialog.validateDirectory.with({ signal })(path);
       if (!mounted.current || signal.aborted || gen !== generationRef.current) return false;
-      if (!defaultDirectory && isDefaultWorkspaceCandidate(path)) {
-        try {
-          const info = await EnvironmentService.get.with({ signal })(false);
-          if (
-            mounted.current &&
-            !signal.aborted &&
-            gen === generationRef.current &&
-            info.homeDir &&
-            matchesHomeDefaultDirectory(path, info.homeDir)
-          ) {
-            persistDefaultDirectory(path);
-          }
-        } catch {
-          // Ignore optional default workspace identification failure.
-        }
-        if (!mounted.current || signal.aborted || gen !== generationRef.current) return false;
-      }
       persistDirectory(path);
       persistMode("project");
       return true;
@@ -295,7 +285,7 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
         updateOperation(null);
       }
     }
-  }, [defaultDirectory, directoryRequest.start, persistDefaultDirectory, persistDirectory, persistMode, updateOperation]);
+  }, [directoryRequest.start, persistDirectory, persistMode, updateOperation]);
 
   const switchToProject = useCallback(
     async (path?: string): Promise<boolean> => {
@@ -326,9 +316,12 @@ export function EnvironmentScopeProvider({ children }: { children: ReactNode }) 
           if (mode === "project" && target === directory) {
             persistMode("global");
           }
+          const reason = getErrorMessage(err, "").replace(/[。.]$/, "");
           toast.add({
             title: "切换工作区失败",
-            description: getErrorMessage(err, "所选工作区目录不可用，已从最近目录移除。"),
+            description: reason
+              ? `${reason}，已从最近目录移除。`
+              : "所选工作区目录不可用，已从最近目录移除。",
             type: "error",
           });
         }

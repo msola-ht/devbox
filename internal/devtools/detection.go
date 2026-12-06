@@ -23,7 +23,6 @@ import (
 // Service exposes local developer tool detection and installation.
 type Service struct {
 	chocolatey         readcache.Cache[[]ToolDetection]
-	git                readcache.Cache[[]ToolDetection]
 	homebrew           readcache.Cache[[]ToolDetection]
 	homebrewPaths      homebrewEntries
 	pwsh               readcache.Cache[[]ToolDetection]

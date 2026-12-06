@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { getErrorMessage } from "@/lib/utils";
@@ -15,7 +15,7 @@ const SystemProxyContext = createContext<{
 export function SystemProxyProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<SystemProxyInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const inFlight = useRef(false);
   const observers = useRef(0);
   const { start, abort } = useLatestRequest();
@@ -49,6 +49,7 @@ export function SystemProxyProvider({ children }: { children: ReactNode }) {
       if (observers.current === 0) {
         inFlight.current = false;
         abort();
+        setLoading(false);
       }
     };
   }, [abort, read]);
@@ -61,8 +62,17 @@ export function SystemProxyProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("focus", handleFocus);
   }, [read]);
 
+  const reload = useCallback(() => {
+    void read(true);
+  }, [read]);
+
+  const value = useMemo(
+    () => ({ info, error, loading, reload, observe }),
+    [info, error, loading, reload, observe],
+  );
+
   return (
-    <SystemProxyContext.Provider value={{ info, error, loading, reload: () => void read(true), observe }}>
+    <SystemProxyContext.Provider value={value}>
       {children}
     </SystemProxyContext.Provider>
   );
