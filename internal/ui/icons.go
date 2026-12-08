@@ -7,6 +7,7 @@ func lucide(body string) *ui.SVG {
 }
 
 var (
+	folderIcon   = lucide(`<path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z"/>`)
 	terminalIcon = lucide(`<path d="m4 17 6-6-6-6m8 14h8"/>`)
 	refreshIcon  = lucide(`<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>`)
 	overviewIcon = lucide(`<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>`)

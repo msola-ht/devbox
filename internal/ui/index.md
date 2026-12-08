@@ -10,6 +10,11 @@
 - [system_proxy.go](system_proxy.go) 展示系统代理设置及应用路由。
 - [terminal_settings.go](terminal_settings.go) 读取和保存工作区终端偏好。
 - [workspace_terminal.go](workspace_terminal.go) 提供页头终端操作、准备取消与宿主响应提示。
-- [workspace_tool.go](workspace_tool.go) 接入工作区目录选择、uv 检测与安装任务。
+- [workspace_scope.go](workspace_scope.go) 管理窗口作用范围、目录校验和最近目录。
+- [workspace_tool.go](workspace_tool.go) 组合开发工具目录、检测卡片与任务进度。
+- [tool_catalog.go](tool_catalog.go) 定义工具分组、平台可见性及渠道文案。
+- [tool_actions.go](tool_actions.go) 展示检测结果及全局和工作区通用操作。
+- [tool_versions.go](tool_versions.go) 提供工作区 Node.js LTS 与 Python 环境和备份操作。
+- [tool_path.go](tool_path.go) 提供全局工具的可选 Shell PATH 配置。
 - [page_read.go](page_read.go) 管理可取消的页面读取及最近一次成功结果。
 - [info_controls.go](info_controls.go) 提供共用字段、刷新按钮和读取反馈。

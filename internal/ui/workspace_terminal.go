@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -13,7 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func workspaceTerminalButton(service *workspaceterminal.Service, project *ui.Signal[string], saving *ui.Signal[bool]) {
+func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspaceScope, saving *ui.Signal[bool]) {
+	project := scope.project
 	window := ui.Current()
 	lifetime, closeWindow := context.WithCancel(context.Background())
 	ui.OnCleanup(closeWindow)
@@ -29,22 +29,25 @@ func workspaceTerminalButton(service *workspaceterminal.Service, project *ui.Sig
 		if saving.Get() {
 			return "正在保存终端选择…"
 		}
+		if scope.busy.Get() {
+			return "正在处理工作区操作…"
+		}
 		return openLabel
 	}
 	hint := func() string {
 		if label() == openLabel {
 			if path := project.Get(); path != "" {
-				return "在终端中打开「" + filepath.Base(path) + "」"
+				return "在终端中打开「" + scope.label(path) + "」"
 			}
 			return "请先选择工作区"
 		}
 		return label()
 	}
 	ui.Button("").Label(label).Tooltip(hint).Style(iconButtonStyle).
-		AccessDisabled(func() bool { return project.Get() == "" || saving.Get() || status.Get() != "" }).
+		AccessDisabled(func() bool { return project.Get() == "" || scope.busy.Get() || saving.Get() || status.Get() != "" }).
 		OnClick(func() {
 			path := project.Peek()
-			if path == "" || saving.Peek() || status.Peek() != "" {
+			if path == "" || scope.busy.Peek() || saving.Peek() || status.Peek() != "" {
 				return
 			}
 			ctx, cancel := context.WithCancel(lifetime)

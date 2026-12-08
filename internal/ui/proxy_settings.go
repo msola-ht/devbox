@@ -105,7 +105,20 @@ func (p *proxySettings) switcher(expanded func() bool, closeDrawer func()) {
 			return p.busy.Get() || p.saved.Get() == nil
 		}).Style(style.MinHeight(32), style.PaddingX(8), style.Radius(8), style.Justify(style.Start)).
 			PopoverMenuButton(func(menu *ui.Menu) {
+				menu.MaxWidth(288)
 				saved := p.saved.Peek()
+				if saved != nil {
+					switch saved.Mode {
+					case proxy.ModeSystem:
+						menu.Item("系统代理状态").Disabled(true).Content(func(ui.MenuItemContent) {
+							systemProxyMenuStatus(p.service)
+						})
+						menu.Separator()
+					case proxy.ModeManual:
+						menu.Item(saved.Manual.Address).Disabled(true)
+						menu.Separator()
+					}
+				}
 				for i, mode := range proxyModes {
 					menu.Item(proxyLabels[i]).Checked(saved != nil && saved.Mode == mode).OnClick(func() {
 						if p.busy.Peek() || saved == nil || saved.Mode == mode {

@@ -58,7 +58,7 @@ func (homebrewEngine) run(ctx context.Context, ic installContext) (ToolInstallSt
 	if err != nil {
 		return installFailed, fmt.Sprintf("安装前无法检测 %s（%v）。", recipe.name, err)
 	}
-	if slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(tool, result) }) {
+	if HasInstallableTool(tool, results) {
 		s.refreshCompanionTool(ctx, spec.companion)
 		return installSucceeded, fmt.Sprintf("已检测到可用的 %s。", recipe.name)
 	}

@@ -6,6 +6,7 @@ import (
 	"devbox/internal/devtools"
 	"devbox/internal/proxy"
 	"devbox/internal/runtimeenv"
+	"devbox/internal/shellenv"
 	"devbox/internal/systeminfo"
 	"devbox/internal/workspaceterminal"
 
@@ -32,11 +33,11 @@ var pages = []struct {
 }
 
 // Content returns the native desktop preview for the existing app window.
-func Content(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service) *ui.Content {
-	return ui.View(func() { workspace(service, system, env, terminal, tools) })
+func Content(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service) *ui.Content {
+	return ui.View(func() { workspace(service, system, env, terminal, tools, shell) })
 }
 
-func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service) {
+func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service) {
 	applyAppearance()
 	ctx := ui.Current()
 	size := ctx.Size()
@@ -44,7 +45,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	page := ui.NewSignal("overview")
 	sidebar := ui.NewSignal(true)
 	drawer := ui.NewSignal(false)
-	project := ui.NewSignal("")
+	scope := newWorkspaceScope(ctx)
 	proxySettings := newProxySettings(ctx, service)
 	terminalSaving := ui.NewSignal(false)
 	terminalPanel := terminalSettingsPanel(terminal, terminalSaving)
@@ -97,7 +98,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		ui.Shortcut(shortcut, ui.KeyB, toggle)
 		ui.Show(func() bool { return !compact.Get() }, func() {
 			ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX)).Children(func() {
-				navigation(page, sidebar.Get, proxySettings, nil)
+				navigation(page, sidebar.Get, scope, proxySettings, nil)
 			})
 			ui.Button("").Label("切换侧栏").AccessHidden(true).
 				Style(style.Width(sidebarRail), style.Padding(0), style.Radius(0), style.BorderWidth(0),
@@ -107,8 +108,13 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle, func() {
+				ui.Show(func() bool { return compact.Get() && !drawer.Get() }, func() {
+					ui.Row().Style(style.MaxWidth(160), style.MinWidth(0)).Children(func() {
+						scope.switcher(func() bool { return true }, nil)
+					})
+				})
 				if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-					workspaceTerminalButton(terminal, project, terminalSaving)
+					workspaceTerminalButton(terminal, scope, terminalSaving)
 				}
 			})
 			ui.Divider()
@@ -126,7 +132,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 								}
 							})
 						case "tools":
-							workspaceTools(tools, project)
+							developmentTools(tools, shell, scope.project)
 						}
 					})
 				})
@@ -135,16 +141,17 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		mobile.Drawer(drawer, mobile.DrawerOptions{Width: 288}, func() {
 			ui.Column().OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
 				Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
-				navigation(page, func() bool { return true }, proxySettings, closeDrawer)
+				navigation(page, func() bool { return true }, scope, proxySettings, closeDrawer)
 			})
 		})
 	})
 }
 
-func navigation(page *ui.Signal[string], expanded func() bool, settings *proxySettings, choose func()) {
+func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceScope, settings *proxySettings, choose func()) {
 	ui.Column().Role(ui.RoleComplementary).Label("侧栏").
 		Style(style.Grow(1), style.Align(style.Stretch), style.Background(sidebarBackground)).
 		Children(func() {
+			ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() { scope.switcher(expanded, choose) })
 			var nav ui.Element
 			nav = ui.Sidebar(page, func() {
 				for _, item := range pages {

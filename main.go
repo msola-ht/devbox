@@ -84,7 +84,7 @@ func main() {
 		if len(os.Args) == 2 && os.Args[1] == "--native-preview" {
 			options.Title = "Devbox 原生预览"
 			options.URL = ""
-			options.Content = desktop.Content(proxyService, systemService, envService, terminalService, toolsService)
+			options.Content = desktop.Content(proxyService, systemService, envService, terminalService, toolsService, shellService)
 		}
 		window := mygo.NewWindow(options)
 		window.OnClose(func(event *mygo.CloseEvent) {
