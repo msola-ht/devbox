@@ -1,75 +1,45 @@
-# Devbox 产品设计
+# 产品范围
 
-本文记录 Devbox 的产品目标和后续功能设计。当前实现和接口以[架构文档](ARCHITECTURE.md)为准。
+Devbox 是面向 macOS、Windows 和 Linux 的原生桌面开发工具箱。用户用它查看本机环境、管理开发工具，并按需要为工作区安装独立工具。
 
-## 目标与范围
+## 用户任务
 
-Devbox 是面向 macOS、Windows 和 Linux 的桌面开发环境安装管理器，遵循四步主线：
+1. 查看系统信息、运行环境和工具的版本、位置、来源及不可用原因。
+2. 按平台支持的渠道安装或维护本机工具。
+3. 在全局环境与选定工作区之间切换；工作区支持的工具由各自卡片管理。
+4. 配置 Devbox 自身的代理，按需把常见工具目录加入 Unix 登录 Shell 的 PATH。
+5. 在 macOS 和 Windows 从工作区打开终端，并按已核验的工作区工具设置会话 PATH。
 
-1. **先看系统有什么**：打开即检测本机系统信息、运行环境与已安装开发工具（版本、路径、来源与异常原因）。
-2. **再看能提供什么**：明确展示当前平台支持安装的工具与渠道，以及可选的本机环境配置项。
-3. **装完即独立可用**：不依赖 Devbox 常驻，关掉软件或不开任何项目，已安装工具在终端中均可独立正常使用。
-4. **配置权交由用户**：涉及 Shell `PATH`、镜像源、工具代理等本机配置时，默认不静默改写，但提供**一键写入（带 Devbox 标记块、可一键撤销）**、**一键复制命令**和**清晰提示**。
+原生界面以简短状态和明确操作呈现过程：检测失败保留已有结果；任务离开页面后继续并可回读；涉及配置写入、环境替换或删除时清楚显示目标和结果。页面行为与系统能力详见 [`ARCHITECTURE.md`](ARCHITECTURE.md) 及相应领域文档。
 
-当前应用提供系统信息采集、运行环境展示、本地快照、应用级代理设置、全局与工作区（独立 Home）作用范围切换、开发工具检测、按平台本机安装、三端工作区 `uv` 隔离管理，以及非默认 `PATH` 目录的检测与可选写入。代理设置见[全局代理设计](PROXY_DESIGN.md)。
+## 工具范围
 
-## 运行环境
+工具按实际平台能力展示：
 
-概览页展示系统信息与运行环境（默认登录 Shell 和用户主目录），两张卡片各自独立刷新。侧栏顶部提供「全局环境 / 工作区」切换器（窄窗口侧栏收起时也在顶栏右侧显示）。未选目录时默认使用本机系统环境，选定目录后将其作为独立用户主目录（`HOME` / `USERPROFILE`）用于支持目录隔离的工具。工具检测使用 Devbox 进程的 `PATH`，并按工具补查已知的安装路径。
-
-## 工具检测
-
-“开发工具”页面提供本机管理清单，按系统包管理器、基础工具、语言生态及 Shell 与脚本分组。macOS 上检测 Homebrew，用于判断本机安装的前置条件。Git、GitHub CLI、jq 和 ripgrep 归入基础工具，Python、uv 和 Node.js、npm、pnpm 分别归入所属语言生态。macOS 和 Linux 检测 Zsh，Windows 检测 PowerShell。扩展时按用途归类，按工具声明平台适用范围。
-
-工具以分组卡片展示，每项显示名称，并以首个可用结果作为摘要。全部不可用时展示首条结果。多个结果通过卡片上的数字入口打开详情，按检测顺序显示版本、路径、已识别的安装来源或失败原因。过长的路径单行省略，悬浮或聚焦时可查看完整路径。首次读取时分别检测，之后复用本次运行中的结果，并支持单项手动刷新。
-
-| 状态 | 含义 |
+| 类别 | 工具 |
 | --- | --- |
-| 检测中 | 正在读取该工具的信息 |
-| 可用 | 已找到可执行入口，并成功获取版本 |
-| 当前环境未找到 | 在查找范围内没有找到入口，或已知的 Windows Python 启动别名没有对应的已安装解释器 |
-| 检测失败 | 入口无法使用、命令执行失败、版本未识别或超过检测期限 |
-| 当前平台不适用 | 当前平台跳过该工具的检测 |
+| 系统包管理器 | Homebrew、WinGet、Chocolatey |
+| 基础工具 | Git、GitHub CLI、jq、ripgrep |
+| Python | Python、uv |
+| JavaScript | Node.js、npm、pnpm |
+| Shell | macOS/Linux 的 Zsh；Windows 的 PowerShell |
 
-检测以应用进程使用的环境为基准。桌面应用与终端的 `PATH` 可能不同，各工具补充检查的安装路径见[架构文档](ARCHITECTURE.md#开发工具检测)。
+本机安装渠道随平台提供，包括 Homebrew、WinGet、Chocolatey、Ubuntu APT 和官方发行包。工作区管理当前覆盖 uv、Node.js/npm、pnpm、Python `.venv`，以及 Windows PortableGit。版本、平台支持和目录行为分别维护在 [Node.js](WORKSPACE_NODE_DESIGN.md)、[pnpm](WORKSPACE_PNPM_DESIGN.md)、[Python](WORKSPACE_PYTHON_DESIGN.md)、[PortableGit](WORKSPACE_GIT_DESIGN.md) 文档中。
 
-Windows 上识别到 Python 应用执行别名时，通过安装管理器查询已有运行时，界面以解释器实际返回的版本与路径为准。 [Python Windows 文档](https://docs.python.org/3/using/windows.html)
+## 产品约束
 
-Corepack 探测关闭联网，默认版本缺少缓存时提示用户安装所需版本。
+- 默认检测现有环境；不把 Devbox 变成项目依赖、锁文件或全局 PATH 的隐式管理器。
+- 用户安装的工具应能脱离 Devbox 使用。工作区工具只管理明确声明的入口和目录，项目依赖仍由项目工具管理。
+- 配置变更可见且可恢复。工作区目录变化时核对目标；失败时保留可恢复内容并说明位置。
+- 以组合复用现有检测、任务、下载和目录事务能力。新增渠道与引擎通过业务边界接入，不让 UI 绑定单一发行来源。
+- 原生界面优先使用 MyGo 控件和 Base Nova 共享样式；主操作清晰，窄窗和键盘流程可用。
 
-检测结果存于本次 Go 进程。Go 为探测设置时间预算，返回已取得的结果与失败原因。刷新或离开页面时，前端取消旧请求。
+## 文档分工
 
-## 本机工具安装
+- [`README.md`](README.md)：项目介绍和开发入口。
+- [`AGENTS.md`](AGENTS.md)：开发协作、架构和验证规则。
+- [`ARCHITECTURE.md`](ARCHITECTURE.md)：当前模块边界、依赖方向、调用与状态归属。
+- 根目录领域文档：用户可见行为、关键约束和特定领域方案。
+- `internal/**/index.md`：包职责及直属文件导航。
 
-本机安装使用系统包管理器或工具官方安装渠道，目标可以是系统位置或当前用户的工具目录。是否需要管理员权限由安装渠道决定。开发工具页继续按现有分组展示，每项安装从对应卡片发起，卡片显示安装渠道和结果。uv 的可执行文件归本机管理。[工作区 Python 方案](WORKSPACE_PYTHON_DESIGN.md)定义标准 `.venv` 的创建、切换与移除。项目 Node.js 版本选择留待工作区设计。
-
-系统自带工具禁止卸载。WinGet 本身支持当前用户手动安装、修复和更新。后续接入卸载时，以确认来源的单个安装为操作目标，保留系统自带版本。
-
-### 当前实现
-
-本机安装按平台提供渠道。安装前复检已经可用的版本，运行时在卡片展示进度、授权提示和日志，结束后刷新对应工具的版本、路径和来源。
-
-| 平台 | 渠道和范围 |
-| --- | --- |
-| macOS | 通过已有 Homebrew 安装 uv、ripgrep、jq、Git、GitHub CLI、Python、Node.js 24 与随附的 npm、pnpm。Git 认可可用的 Apple 开发工具版本。Homebrew 卡片提供官方安装引导，Zsh 使用系统自带版本。 [Homebrew 安装](https://docs.brew.sh/Installation) · [Node.js 24](https://formulae.brew.sh/formula/node@24) |
-| Windows | WinGet 卡片支持安装、修复和手动更新，Chocolatey 卡片支持检测和通过官方引导安装。通过 WinGet 安装 uv、ripgrep、jq、Git、GitHub CLI、CPython 3.14、Node.js LTS 与随附的 npm、pnpm 和 PowerShell 7。系统自带 Windows PowerShell 保持只读，可与 PowerShell 7 并存。 [微软 WinGet 维护](https://github.com/microsoft/winget-cli/blob/master/src/PowerShell/Help/Microsoft.WinGet.Client/Repair-WinGetPackageManager.md) · [Chocolatey 安装](https://chocolatey.org/install) |
-| Ubuntu | 通过 APT 安装 ripgrep、jq、Git、GitHub CLI、Python、Node.js 与 npm、Zsh，版本由发行版仓库提供。amd64 和 arm64 上从 Astral 发行包安装 uv 到 `~/.local/bin`。pnpm 12 通过已有 npm 安装到同一用户目录，需要 Node.js 18 或更新版本。 [APT](https://documentation.ubuntu.com/server/how-to/software/package-management/) · [uv 安装](https://docs.astral.sh/uv/getting-started/installation/) · [pnpm 安装](https://pnpm.io/installation) |
-
-| 工作区隔离 | macOS、Windows、Linux 三端支持将官方 `uv` / `uvx` 下载核验并安装到 `<工作区>/.local/bin`。自动检测核验安装记录和文件摘要。管理弹窗支持明确替换来源待确认的入口，并提供已校验安装的更新和二次确认卸载。 |
-
-安装任务由 Go 管理。启动时返回任务标识，离开页面或关闭管理弹窗后任务继续。相同 Homebrew 前缀、同一包管理渠道或同一工作区一次只执行一个 Devbox 安装任务。系统授权交由原生安装器处理。Homebrew、npm、uv 下载和 WinGet 维护准备阶段可请求取消。WinGet、Chocolatey 与 APT 的原生安装期间请求退出时，窗口保留并提示等待安装结束。
-
-## 职责划分
-
-- 界面负责工具页面、操作入口、请求状态和结果展示，优先组合 MyGo 内置控件，沿用 Base Nova 视觉基准。
-- Go 工具业务负责查找工具、读取版本、平台差异和安装编排；外部命令使用明确的可执行入口和参数，不向前端提供任意命令执行接口。
-- 前后端继续使用 MyGo 生成的类型化接口。检测采用普通请求与返回；需要跨页面运行的安装采用由 Go 持有的任务状态。
-- 工具状态以本机检测结果为准。安装任务状态在应用运行期间由 Go 持有；主题和路由等界面偏好继续由前端管理。
-
-具体模块、接口、状态和生命周期随功能实现同步写入[架构文档](ARCHITECTURE.md)，并更新相关目录索引。
-
-[项目环境方案](PROJECT_ENV_DESIGN.md) 记录早期项目工具设计。
-
-## 验收与后续
-
-在对应平台验证缺失时可装、首装时已有版本会跳过、安装后能读取指定入口的版本。安装器验收包含渠道缺失、授权拒绝、网络失败、可取消阶段、页面重进、以及已安装但当前进程尚未发现入口。WinGet 的更新验收确认已有较新版本时跳过。验证遵循[项目规则](AGENTS.md)。其他工具升级、可卸载安装的管理、多版本切换及项目级配置属于后续工作。
+实现行为与本文不一致时，以代码为准，并在同一改动中修正对应文档。

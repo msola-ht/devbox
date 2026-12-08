@@ -1,8 +1,8 @@
-# 前后端交接
+# 跨层协作
 
-本目录收录前后端之间的问题、答复、阻塞和接入通知。
+本目录只保留当前未解决的跨层问题与接入通知，不存放已结项复审日志。
 
-- [frontend.md](frontend.md)：前端提出的后端配合事项，以及前端对后端问题的答复。
-- [backend.md](backend.md)：后端提出的前端接入事项，以及后端对前端问题的答复。
+- [`frontend.md`](frontend.md)：界面侧待处理事项。
+- [`backend.md`](backend.md)：Go 业务侧待处理事项。
 
-职责边界与交接流程见[项目规则](../../AGENTS.md#多智能体协作与交接)，Go 接口和长期行为见[架构文档](../../ARCHITECTURE.md)。
+职责边界见 [`AGENTS.md`](../../AGENTS.md#多智能体协作与交接)，全局契约见 [`ARCHITECTURE.md`](../../ARCHITECTURE.md)，领域行为见其对应领域文档。

@@ -14,4 +14,4 @@
 - [environment_windows.go](environment_windows.go) 构造仅供新会话使用的 PATH。
 - [launch_windows.go](launch_windows.go) 发现系统启动入口，启动 Windows PowerShell。显式选择 Windows Terminal 时，由 PowerShell 在进入交互前应用所准备的 PATH。
 
-[后端索引](../index.md) · [项目架构](../../ARCHITECTURE.md#工作区终端)
+[后端索引](../index.md) · [项目架构](../../ARCHITECTURE.md) · [终端领域说明](../../WORKSPACE_TERMINAL_DESIGN.md)
