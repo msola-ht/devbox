@@ -22,3 +22,7 @@ func (*Service) SaveTerminal(string) error {
 func (*Service) Open(context.Context, string, *mygo.Channel[string]) error {
 	return errUnsupported
 }
+
+func OpenWorkspace(context.Context, *Service, string, func(string) error) error {
+	return errUnsupported
+}

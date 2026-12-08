@@ -30,6 +30,7 @@
 
 ## 接口变更通知
 
+- **原生工作区终端**在 `feat/workspace-terminal` 通过 `workspaceterminal.OpenWorkspace` 接收交付通知，和现有 Web Channel 入口共用工作区核验与平台启动流程。Web 绑定签名保持原样。macOS arm64 和 Windows amd64 构建通过，宿主授权及开窗待实机核对。[工作区终端契约](../../ARCHITECTURE.md#工作区终端)
 - **原生系统代理刷新**在 `feat/workspace-terminal` 由原生设置页直接调用 `proxy.ReadSystemInfo`。显式刷新重新读取平台设置和路由，Web 绑定沿用现有签名和缓存行为。Go 静态检查、macOS arm64 和 Windows amd64 构建通过。 [阶段三记录](../../MYGO_UI_MIGRATION_DESIGN.md#阶段-3-首批验证记录)
 
 - `[已解决]` **工作区终端选择**。设置页调用 `WorkspaceTerminalService.getSettings()` 和 `saveTerminal(id)`。`open(project, handoff)` 使用后端保存的宿主，在交付前通过请求专属 Channel 报告宿主名称。前端已接入该状态，准备阶段可取消，交付阶段等待结果。绑定生成和两端构建通过，iTerm2 授权阶段待实机验收。 [生成绑定](../../src/mygo.ts) · [工作区终端契约](../../ARCHITECTURE.md#工作区终端)

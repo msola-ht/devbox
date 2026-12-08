@@ -2,7 +2,7 @@
 
 以工作区为起始目录和工具搜索范围，打开独立的 macOS 或 Windows 终端会话。
 
-- [service.go](service.go) 解析本次宿主选择，校验工作区和工具发行，在交付前复核目录身份并通知请求方。
+- [service.go](service.go) 为原生和 Web 入口提供共同的启动流程，解析宿主、核验工作区和工具发行，在交付前通知请求方。
 - [service_other.go](service_other.go) 为其他平台保留同名绑定并返回平台不支持。
 - [settings.go](settings.go) 读取和保存宿主偏好，汇总本平台的宿主可用性。
 - [settings_types.go](settings_types.go) 定义共享的服务和设置返回类型。

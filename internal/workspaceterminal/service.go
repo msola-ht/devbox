@@ -17,6 +17,11 @@ import (
 
 // Open starts an independent terminal session and reports the host before handing it off.
 func (s *Service) Open(ctx context.Context, project string, handoff *mygo.Channel[string]) error {
+	return OpenWorkspace(ctx, s, project, handoff.Send)
+}
+
+// OpenWorkspace starts a session with the given pre-delivery notification.
+func OpenWorkspace(ctx context.Context, s *Service, project string, handoff func(string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -51,7 +56,7 @@ func (s *Service) Open(ctx context.Context, project string, handoff *mygo.Channe
 		if err := checkWorkspaceForLaunch(ctx, workspace, paths); err != nil {
 			return err
 		}
-		if err := handoff.Send(host.label); err != nil {
+		if err := handoff(host.label); err != nil {
 			return err
 		}
 		return ctx.Err()

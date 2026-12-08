@@ -292,6 +292,8 @@ macOS 和 Windows 桌面端在「设置 → 工作区终端」选择宿主。页
 
 选中工作区后，页头「终端」通过 `WorkspaceTerminalService.open(project, handoff)` 读取本次宿主偏好并重新发现宿主。不可用时提示安装或重新选择。服务打开已确认的工作区目录，在 30 秒核验预算内读取当前平台支持的本地活动记录，复用入口和整树核验。两端接入 Node.js/npm 和 pnpm，Windows 另接入 PortableGit。工具缺装时仍可打开，记录与目录不一致或核验失败时提示对应工具。点击通知中的「取消」、关闭该通知或切回全局，都会取消尚在准备的调用。Go 复核目录身份后通过请求专属的 MyGo Channel 发送宿主名称，再执行原生交付。前端此时显示等待宿主响应，直到调用返回期间抑制重复打开。 [启动编排](internal/workspaceterminal/service.go) · [前端状态](src/features/workspace/environment-scope.tsx)
 
+原生预览在页头提供同一启动操作，使用开发工具页选定的工作区。终端偏好保存状态由设置页与页头共用。原生入口通过回调接收交付通知，Web 入口通过现有 Channel 接收通知。两端在同一 Go 流程核验并交付。原生窗口在启动超过 300 毫秒时显示当前阶段，准备时可取消，交付后显示宿主响应状态，直到请求返回。切换工作区取消仍在准备的请求。 [原生终端按钮](internal/ui/workspace_terminal.go) · [启动编排](internal/workspaceterminal/service.go)
+
 两端从当前工作区启动独立会话。会话 PATH 优先使用已核验的入口，去除底座 PATH 中当前工作区的已知入口、相对路径和空项，其余绝对路径保持顺序。macOS 按应用标识发现系统「终端」、iTerm2 和 Ghostty。系统「终端」接收一次性 `.command`，iTerm2 通过原生 AppleScript 接口在默认配置下创建窗口，Ghostty 通过启动参数创建独立实例和窗口。三者共用交互登录 zsh 初始化，加载用户配置，在首次进入行编辑器时落实工作区目录和 PATH。Windows 两个选项共用基于 Devbox 进程 PATH 的组装逻辑。显式选择 Windows Terminal 时，通过 `wt.exe new-tab -d .` 交付工作区，由终端设置决定窗口或标签页。Windows PowerShell 在交互前设置本次会话的 PATH，自身的启动配置通过 `-NoProfile` 跳过。共享 `.local/bin` 和 Python `.venv` 由用户按需使用。 [macOS 宿主](internal/workspaceterminal/hosts_darwin.go) · [登录 zsh 启动](internal/workspaceterminal/login_zsh_darwin.go) · [Windows 宿主](internal/workspaceterminal/launch_windows.go)
 
 平台宿主登记发现和启动函数。工作区与发行核验由服务共用，宿主选择和工具发行渠道独立扩展。Windows 的交付边界为进程创建。macOS 由 LaunchServices 接收系统「终端」与 Ghostty 的启动请求，iTerm2 通过 AppleScript 返回开窗请求结果，系统可能在首次请求时提示允许自动化控制。宿主管理已交付会话，独立于 Devbox 的安装任务、打开请求和退出守卫。 [终端方案与验收](WORKSPACE_TERMINAL_DESIGN.md)

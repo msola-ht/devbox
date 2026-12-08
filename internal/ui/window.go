@@ -46,7 +46,8 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	drawer := ui.NewSignal(false)
 	project := ui.NewSignal("")
 	proxySettings := newProxySettings(ctx, service)
-	terminalPanel := terminalSettingsPanel(terminal)
+	terminalSaving := ui.NewSignal(false)
+	terminalPanel := terminalSettingsPanel(terminal, terminalSaving)
 	sidebarWidth := func() float32 {
 		if sidebar.Get() {
 			return sidebarExpanded
@@ -105,7 +106,11 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 				OnClick(toggleSidebar)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle)
+			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle, func() {
+				if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+					workspaceTerminalButton(terminal, project, terminalSaving)
+				}
+			})
 			ui.Divider()
 			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Padding(pagePadding), style.Align(style.Stretch)).Children(func() {
@@ -169,7 +174,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, settings *proxySe
 		})
 }
 
-func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Modifiers, toggle func()) {
+func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Modifiers, toggle, actions func()) {
 	height := func() float32 {
 		if collapsed() {
 			return 48
@@ -191,6 +196,7 @@ func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Mod
 			ui.Box().Style(style.Width(1), style.Height(16), style.Background(style.Palette.Border))
 			ui.Text(title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
 			ui.Spacer()
+			actions()
 			themeButton()
 		})
 }

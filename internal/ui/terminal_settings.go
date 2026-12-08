@@ -10,9 +10,8 @@ import (
 )
 
 // Terminal preferences are window-scoped so a submitted save survives navigation.
-func terminalSettingsPanel(service *workspaceterminal.Service) func() {
+func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal[bool]) func() {
 	window := ui.Current()
-	saving := ui.NewSignal(false)
 	saveRevision := ui.NewSignal(0)
 	windowLifetime, closeWindow := context.WithCancel(context.Background())
 	ui.OnCleanup(closeWindow)
