@@ -8,8 +8,10 @@ import (
 	"devbox/internal/runtimeenv"
 	"devbox/internal/shellenv"
 	"devbox/internal/systeminfo"
+	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mobile"
@@ -41,7 +43,7 @@ func Content(service *proxy.Service, system *systeminfo.Service, env *runtimeenv
 }
 
 func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service, prefs *Preferences, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
-	applyAppearance()
+	basenova.Setup()
 	ctx := ui.Current()
 	size := ctx.Size()
 	compact := ui.NewMemo(func() bool { return size.Get().Width < 768 })
@@ -116,12 +118,10 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		ui.Shortcut(shortcut, ui.KeyB, toggle)
 		ui.Show(func() bool { return !compact.Get() }, func() {
-			ui.Column().Style(
-				style.Width(sidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX),
-			).Children(func() {
+			ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX)).Children(func() {
 				navigation(page, sidebar.Get, scope, proxySettings, nil, openSettings)
 			})
-			ui.Box().AccessHidden(true).Style(style.Width(1), style.NoShrink(true), style.Background(style.Palette.Border))
+			basenova.VDivider(0)
 			ui.ButtonBase().Label("切换侧栏").TabStop(false).AccessHidden(true).
 				Style(
 					style.Width(sidebarRail), style.Padding(0), style.Radius(0), style.BorderWidth(0),
@@ -154,7 +154,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 							})
 						case "tools":
 							ui.Show(scope.restoring, func() {
-								ui.Text("正在恢复工作区…").Role(ui.RoleStatus).Style(cardDescStyle)
+								ui.Text("正在恢复工作区…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
 							}, func() {
 								developmentTools(tools, shell, scope.project, scope.openDirectory, contentWidth, toolChanges)
 							})
@@ -174,7 +174,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 
 func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceScope, settings *proxySettings, choose, openSettings func()) {
 	ui.Column().Role(ui.RoleComplementary).Label("侧栏").
-		Style(style.Grow(1), style.Align(style.Stretch), style.Background(sidebarBackground)).
+		Style(style.Grow(1), style.Align(style.Stretch), style.Background(basenova.SidebarBackground)).
 		Children(func() {
 			ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() {
 				scope.switcher(expanded, false, choose)
@@ -234,14 +234,38 @@ func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Mod
 	}
 	ui.Row().Style(style.Height(height), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(8)).
 		Children(func() {
-			ui.ButtonBase().Label(label).Tooltip(func() string { return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")" }).
-				Style(iconBox28, btnGhost).OnClick(toggle).Children(func() {
-				ui.Icon(sidebarIcon).AccessHidden(true).Style(style.Width(16), style.Height(16))
-			})
-			ui.Box().Style(style.Width(1), style.Height(16), style.Background(style.Palette.Border))
+			basenova.IconButton(label, func() string { return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")" }, sidebarIcon, 28, basenova.VariantGhost).
+				OnClick(toggle)
+			basenova.VDivider(16)
 			ui.Text(title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
 			ui.Spacer()
 			actions()
 			themeButton(prefs)
 		})
+}
+
+func themeButton(prefs *Preferences) {
+	ctx := ui.Current()
+	label := func() string {
+		if ctx.Theme().Dark {
+			return "切换到浅色主题"
+		}
+		return "切换到深色主题"
+	}
+	ui.ButtonBase().Label(label).Tooltip(label).BaseStyle(basenova.IconButtonStyle(28, basenova.VariantGhost)).OnClick(func() {
+		if ctx.Theme().Dark {
+			prefs.Theme = mygo.ThemeLight
+		} else {
+			prefs.Theme = mygo.ThemeDark
+		}
+		mygo.Theme.SetSource(prefs.Theme)
+		prefs.save()
+	}).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if ctx.Theme().Dark {
+				return sunIcon
+			}
+			return moonIcon
+		}).AccessHidden(true).Style(style.Width(15), style.Height(15))
+	})
 }

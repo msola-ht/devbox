@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"devbox/internal/proxy"
+	"devbox/internal/ui/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -67,7 +68,7 @@ func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
 			ui.Text("当前系统代理").Style(style.FontWeight(style.Medium))
 			ui.Spacer()
-			refreshButton("刷新系统代理状态", busy, refresh, btnGhost)
+			basenova.RefreshButton("刷新系统代理状态", busy, refresh, basenova.VariantGhost)
 		})
 		readFeedback("系统代理状态", failure, busy, func() bool { return result.Get() != nil }, refresh)
 		ui.DynamicOn(result.Get, func(info *proxy.SystemProxyInfo) {
@@ -76,16 +77,16 @@ func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
 			}
 			fields := systemProxyFields(*info)
 			if len(fields) == 0 {
-				ui.Text("当前未启用系统代理设置").Style(cardDescStyle)
+				ui.Text("当前未启用系统代理设置").Style(basenova.CardDescStyle)
 				return
 			}
-			showInfoFields(fields, func() int { return min(len(fields), columns()) })
+			basenova.InfoFields(fields, func() int { return min(len(fields), columns()) })
 		})
 	})
 }
 
-func systemProxyFields(info proxy.SystemProxyInfo) []infoField {
-	var fields []infoField
+func systemProxyFields(info proxy.SystemProxyInfo) []basenova.InfoField {
+	var fields []basenova.InfoField
 	showRoutes := !info.SettingsAvailable
 	settings := make(map[proxy.SystemProxyKind]string, len(info.Settings))
 	for _, entry := range info.Settings {
@@ -106,7 +107,7 @@ func systemProxyFields(info proxy.SystemProxyInfo) []infoField {
 		if value == "" {
 			value, mono = "地址不可用", false
 		}
-		fields = append(fields, infoField{label: label, value: value, mono: mono})
+		fields = append(fields, basenova.InfoField{Label: label, Value: value, Mono: mono})
 	}
 	for _, item := range []struct {
 		kind  proxy.SystemProxyKind
@@ -135,7 +136,7 @@ func systemProxyFields(info proxy.SystemProxyInfo) []infoField {
 		case "proxy":
 			value, mono = route.Protocol+"://"+route.Address, true
 		}
-		fields = append(fields, infoField{label: item.label, value: value, mono: mono})
+		fields = append(fields, basenova.InfoField{Label: item.label, Value: value, Mono: mono})
 	}
 	return fields
 }

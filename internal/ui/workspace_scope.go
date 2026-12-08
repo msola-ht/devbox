@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"devbox/internal/projectdir"
+	"devbox/internal/ui/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -65,7 +66,7 @@ func (s *workspaceScope) openDirectory(path string) {
 		s.window.Post(func() {
 			defer cancel()
 			if err != nil && ctx.Err() == nil {
-				s.window.Toast(err.Error())
+				toastError(s.window, err.Error())
 			}
 		})
 	}()
@@ -90,7 +91,7 @@ func (s *workspaceScope) selectProject(resolve func() (string, error), finish fu
 				s.prefs.Project = path
 				s.project.Set(path)
 			} else if err != nil {
-				s.window.Toast("无法使用工作区：" + err.Error())
+				toastError(s.window, "无法使用工作区："+err.Error())
 			}
 			if finish != nil {
 				finish(path, err)
@@ -209,7 +210,7 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 		if current != "" {
 			menu.Separator()
 			menu.Item("复制工作区路径").OnClick(func() {
-				copyText(s.window, current)
+				basenova.CopyText(s.window, current)
 				closeScope()
 			})
 			menu.Item("在文件管理器中打开").OnClick(func() {
@@ -228,50 +229,31 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 	if compactHeader {
 		ui.ButtonBase().Label(func() string { return "作用范围 · " + compactLabel() }).
 			Tooltip(tooltip).Disabled(s.busy).
-			Style(btnSm, btnOutline, style.MaxWidth(176), style.MinWidth(0)).
-			PopoverMenuButton(buildMenu, popoverMenuOpts).Children(func() {
+			BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
+			Style(style.MaxWidth(176), style.MinWidth(0)).
+			PopoverMenuButton(buildMenu, basenova.PopoverMenuOptions()).Children(func() {
 			ui.Show(s.busy, func() {
-				ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+				ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true))
 			}, func() {
-				ui.Icon(s.scopeIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+				ui.Icon(s.scopeIcon).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true))
 			})
 			ui.Text(compactLabel).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-			ui.Icon(chevronsUpDownIcon).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
+			ui.Icon(basenova.IconChevronsUpDown).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
 		})
 		return
 	}
 
-	ui.ButtonBase().Label(func() string { return "作用范围 · " + compactLabel() }).
-		Tooltip(tooltip).Disabled(s.busy).
-		Style(
-			style.Radius(8), style.Background(style.Transparent), style.BorderWidth(0),
-			style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(navHighlight)),
-			style.Pressed(style.Background(navHighlightPressed)),
-			style.Dynamic(func() style.Attr {
-				if expanded() {
-					return style.Of(style.Width(style.Fill), style.MinHeight(48), style.Padding(6, 8), style.Gap(8), style.Justify(style.Start))
-				}
-				return style.Of(style.Width(32), style.Height(32), style.Padding(0), style.Justify(style.Center), style.AlignSelf(style.Center))
-			}),
-		).PopoverMenuButton(buildMenu, popoverMenuOpts).Children(func() {
-		ui.Box().AccessHidden(true).Style(
-			style.Width(32), style.Height(32), style.Radius(8), style.NoShrink(true),
-			style.Align(style.Center), style.Justify(style.Center),
-			style.Background(sidebarPrimary), style.TextColor(sidebarPrimaryText),
-		).Children(func() {
-			ui.Show(s.busy, func() {
-				ui.Spinner().AccessHidden(true).Style(style.Width(16), style.Height(16), style.TextColor(sidebarPrimaryText))
-			}, func() {
-				ui.Icon(s.scopeIcon).AccessHidden(true).Style(style.Width(16), style.Height(16))
-			})
-		})
-		ui.Show(expanded, func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-				ui.Text(title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
-				ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-			})
-			ui.Icon(chevronsUpDownIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
-		})
+	basenova.SidebarSwitcher(basenova.SidebarSwitcherConfig{
+		Label:        func() string { return "作用范围 · " + compactLabel() },
+		Tooltip:      tooltip,
+		Title:        title,
+		Subtitle:     subtitle,
+		Expanded:     expanded,
+		Disabled:     s.busy.Get,
+		Busy:         s.busy.Get,
+		Icon:         s.scopeIcon,
+		IconBoxStyle: style.Of(style.Background(basenova.SidebarPrimary), style.TextColor(basenova.SidebarPrimaryText)),
+		SpinnerColor: basenova.SidebarPrimaryText,
+		BuildMenu:    buildMenu,
 	})
 }

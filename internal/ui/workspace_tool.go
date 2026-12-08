@@ -9,6 +9,7 @@ import (
 
 	"devbox/internal/devtools"
 	"devbox/internal/shellenv"
+	"devbox/internal/ui/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -18,7 +19,7 @@ func developmentTools(service *devtools.Service, shell *shellenv.Service, projec
 	options, _, loading, _ := pageRead(func(context.Context, bool) (toolOptions, error) {
 		return toolOptions{service.GetToolInstallOptions(), service.GetScopedToolInstallOptions()}, nil
 	})
-	ui.Show(loading, func() { ui.Text("正在读取开发工具目录…").Role(ui.RoleStatus).Style(cardDescStyle) })
+	ui.Show(loading, func() { ui.Text("正在读取开发工具目录…").Role(ui.RoleStatus).Style(basenova.CardDescStyle) })
 	ui.Dynamic(func() {
 		if catalog := options.Get(); catalog != nil {
 			toolCards(service, shell, project.Get(), openDir, contentWidth, *catalog, toolChanges)
@@ -98,10 +99,10 @@ func toolCards(service *devtools.Service, shell *shellenv.Service, project strin
 
 	renderGroup := func(group toolGroup, widthFn func() float32) {
 		ui.Column().Style(style.Gap(10), style.Align(style.Stretch), style.MinWidth(0)).Children(func() {
-			ui.Text(group.title).Style(sectionTitleStyle)
-			ui.Box().Style(gridColumns(func() int {
+			ui.Text(group.title).Style(basenova.SectionTitleStyle)
+			basenova.Grid(func() int {
 				return groupCardColumns(widthFn(), len(group.tools))
-			}), style.Gap(16), style.Align(style.Stretch)).Children(func() {
+			}, 16, style.Stretch, func() {
 				for _, tool := range group.tools {
 					scope, channels := catalog.forTool(tool.id, project)
 					toolCard(service, shell, tool, scope, channels, project == "", refreshAll, availability, related, pathChanges)
@@ -121,36 +122,34 @@ func toolCards(service *devtools.Service, shell *shellenv.Service, project strin
 						}
 					}
 					return fmt.Sprintf("已就绪 %d / %d 项工具", ready, totalTools)
-				}).Role(ui.RoleStatus).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), tabularStyle, style.NoShrink(true))
+				}).Role(ui.RoleStatus).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), basenova.TabularStyle, style.NoShrink(true))
 				if project != "" {
-					ui.Box().Style(style.Width(1), style.Height(14), style.Background(style.Palette.Border), style.NoShrink(true))
+					basenova.VDivider(14)
 					ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0), style.Shrink(1)).Children(func() {
 						ui.Icon(folderIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
-						truncatedPath(project, true)
+						basenova.TruncatedPath(project, true)
 						if openDir != nil {
 							ui.ButtonBase().Label("在文件管理器中打开工作区").Tooltip("在文件管理器中打开").
-								Style(iconBox24, btnGhost).OnClick(func() { openDir(project) }).Children(func() {
+								BaseStyle(basenova.IconButtonStyle(24, basenova.VariantGhost)).
+								OnClick(func() { openDir(project) }).Children(func() {
 								ui.Icon(folderOpenIcon).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
 							})
 						}
 					})
 				}
 			})
-			ui.ButtonBase().Label("全部刷新").Style(btnSm, btnOutline).
-				OnClick(func() { refreshAll.Update(func(n int) int { return n + 1 }) }).Children(func() {
-				ui.Icon(refreshIcon).AccessHidden(true).Style(style.Width(13), style.Height(13))
-				ui.Text("全部刷新").Style(style.SingleLine(true))
-			})
+			basenova.IconTextButton("全部刷新", basenova.IconRefresh, basenova.SizeSM, basenova.VariantOutline).
+				OnClick(func() { refreshAll.Update(func(n int) int { return n + 1 }) })
 		})
 
 		if len(pairedGroups) > 0 {
 			pairWide := func() bool { return len(pairedGroups) > 1 && contentWidth() >= 640 }
-			ui.Box().Style(gridColumns(func() int {
+			basenova.Grid(func() int {
 				if pairWide() {
 					return 2
 				}
 				return 1
-			}), style.Gap(20), style.Align(style.Start)).Children(func() {
+			}, 20, style.Start, func() {
 				for _, group := range pairedGroups {
 					renderGroup(group, func() float32 {
 						w := contentWidth()
@@ -251,7 +250,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 				}
 				submitting.Set(false)
 				if err != nil {
-					window.Toast(err.Error())
+					toastError(window, err.Error())
 					reload(false)
 					return
 				}
@@ -278,22 +277,19 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 				confirm.Set(nil)
 			}
 		})
-		ui.AlertDialog(open, pending.title, pending.description,
-			ui.AlertButton{Label: "取消"},
-			ui.AlertButton{Label: pending.actionLabel, Destructive: true, OnClick: func() {
-				if !disabled() {
-					pending.submit()
-				}
-			}},
-		)
+		basenova.ConfirmDialog(open, pending.title, pending.description, "取消", pending.actionLabel, true, func() {
+			if !disabled() {
+				pending.submit()
+			}
+		})
 	})
 	toolResultsDialog(openResults, tool, project != "", detection)
 	if !bundled {
 		toolManageDialog(openManage, service, tool, project, channels, globalView, detection, availability, nodeMajor, pythonVersion, task, submitting, disabled, start, askConfirm)
 	}
 
-	ui.Column().Style(cardShellStyle, style.MinWidth(0)).Children(func() {
-		ui.Column().Style(cardBodyStyle, style.Grow(1), style.Gap(10)).Children(func() {
+	basenova.Card(func() {
+		basenova.CardBody(func() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.MinWidth(0)).Children(func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).
 					Tooltip(func() string {
@@ -309,15 +305,12 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 						}
 						return tip
 					}).Children(func() {
-					ui.Box().AccessHidden(true).Style(
-						style.Width(8), style.Height(8), style.Radius(999), style.NoShrink(true),
-						style.Dynamic(func() style.Attr {
-							if found := detection.Get(); found != nil && len(*found) > 0 {
-								return style.Background(toolStatusColor(primaryDetection(*found).Status, project != ""))
-							}
-							return style.Background(statusMuted)
-						}),
-					)
+					basenova.StatusDot(func() style.Color {
+						if found := detection.Get(); found != nil && len(*found) > 0 {
+							return toolStatusColor(primaryDetection(*found).Status, project != "")
+						}
+						return basenova.StatusMuted
+					})
 					ui.Text(func() string {
 						if found := detection.Get(); found != nil && len(*found) > 0 {
 							primary := primaryDetection(*found)
@@ -339,7 +332,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 						}),
 					)
 					if !globalView && project == "" {
-						outlineBadge("全局")
+						basenova.Badge("全局")
 					}
 				})
 				ui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
@@ -355,12 +348,13 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 						}
 						ui.ButtonBase().Label(func() string { return fmt.Sprintf("查看全部 %s 条检测结果", count()) }).
 							Tooltip(func() string { return fmt.Sprintf("查看全部 %s 条检测结果", count()) }).
-							Style(iconBox28, btnSecondary).OnClick(func() { openResults.Set(true) }).Children(func() {
-							ui.Text(count).Style(style.FontSize(12), style.FontWeight(style.Medium), tabularStyle)
+							BaseStyle(basenova.IconButtonStyle(28, basenova.VariantSecondary)).
+							OnClick(func() { openResults.Set(true) }).Children(func() {
+							ui.Text(count).Style(style.FontSize(12), style.FontWeight(style.Medium), basenova.TabularStyle)
 						})
 					})
 					if bundled {
-						ui.Box().Tooltip("随工作区 Node.js 一并管理").Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Box().Focusable().Label("随工作区 Node.js 一并管理").Tooltip("随工作区 Node.js 一并管理").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 							ui.Icon(infoIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
 						})
 					} else {
@@ -394,10 +388,8 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 						ui.DynamicOn(buttonKind, func(kind actionButtonKind) {
 							switch kind.mode {
 							case 1:
-								ui.ButtonBase().Label("查看"+tool.name+"安装说明").Tooltip("查看安装说明").
-									Style(iconBox28, btnOutline).OnClick(func() { openHelpURL(window, kind.helpURL) }).Children(func() {
-									ui.Icon(externalLinkIcon).AccessHidden(true).Style(style.Width(14), style.Height(14))
-								})
+								basenova.IconButton("查看"+tool.name+"安装说明", "查看安装说明", externalLinkIcon, 28, basenova.VariantOutline).
+									OnClick(func() { openHelpURL(window, kind.helpURL) })
 							case 2:
 								manageVisual := func() (*ui.SVG, style.Color, string) {
 									currentTask := task.Get()
@@ -405,7 +397,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 										return downloadIcon, style.Palette.Text, "查看 " + tool.name + " 任务进度"
 									}
 									if currentTask != nil && currentTask.Status == "failed" {
-										return alertCircleIcon, style.Palette.Danger, "上次任务失败，点击查看日志"
+										return basenova.IconAlertCircle, style.Palette.Danger, "上次任务失败，点击查看日志"
 									}
 									if found := detection.Get(); found != nil && len(*found) > 0 {
 										primary := primaryDetection(*found)
@@ -413,7 +405,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 										case primary.Status == "available" || primary.Status == "execution_blocked" || primary.WorkspacePython != nil:
 											return settingsIcon, style.Palette.Text, "管理 " + tool.name
 										case project != "" && (primary.Status == "failed" || primary.Status == "project_unavailable"):
-											return alertCircleIcon, style.Palette.Danger, "查看 " + tool.name + " 详情"
+											return basenova.IconAlertCircle, style.Palette.Danger, "查看 " + tool.name + " 详情"
 										case project != "" && primary.Status == "unverified" && (tool.id == "node" || tool.id == "pnpm" || tool.id == "git"):
 											return infoIcon, style.Palette.TextMuted, "查看 " + tool.name + " 详情"
 										case project == "" && tool.id == "npm" && !availability.Get()["node"]:
@@ -427,7 +419,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 									return text
 								}
 								running := func() bool { return submitting.Get() || taskActive(task.Get()) }
-								ui.ButtonBase().Label(tip).Tooltip(tip).Style(iconBox28, btnOutline).
+								ui.ButtonBase().Label(tip).Tooltip(tip).BaseStyle(basenova.IconButtonStyle(28, basenova.VariantOutline)).
 									OnClick(func() { openManage.Set(true) }).Children(func() {
 									ui.Show(running, func() {
 										ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
@@ -444,7 +436,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 							}
 						})
 					}
-					refreshButton("刷新"+tool.name, func() bool { return busy() || submitting.Get() || active() && !bundled }, refresh, btnOutline)
+					basenova.RefreshButton("刷新"+tool.name, func() bool { return busy() || submitting.Get() || active() && !bundled }, refresh, basenova.VariantOutline)
 				})
 			})
 			readFeedback("检测结果", failure, busy, func() bool { return detection.Get() != nil }, refresh)
@@ -473,11 +465,10 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 										return fmt.Sprintf("%d%%", *current.DownloadPercent)
 									}
 									return ""
-								}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), tabularStyle, style.NoShrink(true))
+								}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), basenova.TabularStyle, style.NoShrink(true))
 							})
 						})
-						ui.ProgressBar(func() float64 { return taskProgressValue(task.Get()) }).
-							Style(style.Height(4), style.Radius(999), style.Background(navHighlight), style.TextColor(style.Palette.Accent))
+						basenova.ProgressBar(func() float64 { return taskProgressValue(task.Get()) })
 					})
 				})
 				ui.Show(func() bool {
@@ -485,18 +476,18 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 					return current != nil && current.Status == "failed" && !openManage.Get()
 				}, func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						ui.Icon(alertCircleIcon).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(style.Palette.Danger))
+						ui.Icon(basenova.IconAlertCircle).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(style.Palette.Danger))
 						ui.Text(func() string {
 							if current := task.Get(); current != nil && current.Message != "" {
 								return current.Message
 							}
 							return "任务执行失败"
 						}).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-						actionButton("查看日志", btnXs, btnGhost).OnClick(func() { openManage.Set(true) })
+						basenova.Button("查看日志", basenova.SizeXS, basenova.VariantGhost).OnClick(func() { openManage.Set(true) })
 					})
 				})
 			}
-		})
+		}).Style(style.Grow(1), style.Gap(10))
 		if !bundled && project == "" {
 			ui.DynamicOn(func() string {
 				if found := detection.Get(); found != nil {
@@ -509,7 +500,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 				}
 			})
 		}
-	})
+	}).Style(style.MinWidth(0))
 }
 
 func taskActive(task *devtools.ToolInstallTask) bool {

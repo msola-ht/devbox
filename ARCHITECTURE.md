@@ -11,7 +11,7 @@ Devbox 使用 MyGo 原生控件绘制桌面界面。界面直接调用 Go 服务
 | [main.go](main.go) | 分派系统代理查询子命令，组装 Go 服务和退出清理，创建窗口并启动 MyGo 应用 |
 | [quit_guard.go](quit_guard.go) | 将最后窗口关闭转为应用退出，管理退出阶段、会话结束标记与弹窗防重 |
 | [mygo.json](mygo.json) | 配置应用标识、打包产物和平台元数据 |
-| [internal/ui](internal/ui/index.md) | 组合原生窗口、主题、导航和业务页，管理界面偏好与请求状态 |
+| [internal/ui](internal/ui/index.md) | 组合原生窗口、导航和业务页，管理界面偏好与请求状态；[basenova](internal/ui/basenova/index.md) 提供零业务依赖的 Base Nova 主题与基础控件库 |
 | [internal/systeminfo](internal/systeminfo/index.md) | 当前的系统信息业务，包括采集、快照存储与服务编排 |
 | [internal/runtimeenv](internal/runtimeenv/index.md) | 用户主目录和默认登录 Shell 查询 |
 | [internal/shellenv](internal/shellenv/index.md) | Unix 登录 Shell 配置文件的 Devbox `PATH` 标记块检测、写入与移除 |
