@@ -6,16 +6,17 @@ import (
 	"math"
 
 	"devbox/internal/devtools"
+	"devbox/internal/ui/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func toolResultsDialog(open *ui.Signal[bool], tool toolDefinition, scoped bool, detection *ui.Signal[*[]devtools.ToolDetection]) {
-	modalDialog(open, tool.name+" · 检测结果", tool.description, func() {
+	basenova.Dialog(open, tool.name+" · 检测结果", tool.description, func() {
 		ui.DynamicOn(detection.Get, func(found *[]devtools.ToolDetection) {
 			if found == nil || len(*found) == 0 {
-				ui.Text("暂无检测结果").Style(cardDescStyle)
+				ui.Text("暂无检测结果").Style(basenova.CardDescStyle)
 				return
 			}
 			for _, result := range *found {
@@ -24,7 +25,7 @@ func toolResultsDialog(open *ui.Signal[bool], tool toolDefinition, scoped bool, 
 		})
 	}, func() {
 		ui.Row().Style(style.Justify(style.End), style.Gap(8)).Children(func() {
-			actionButton("关闭", btnSm, btnOutline).OnClick(func() { open.Set(false) })
+			basenova.Button("关闭", basenova.SizeSM, basenova.VariantOutline).OnClick(func() { open.Set(false) })
 		})
 	})
 }
@@ -52,7 +53,7 @@ func toolManageDialog(
 	} else if !globalView {
 		subtitle += " · 本机全局环境"
 	}
-	modalDialog(open, tool.name, subtitle, func() {
+	basenova.Dialog(open, tool.name, subtitle, func() {
 		ui.DynamicOn(detection.Get, func(found *[]devtools.ToolDetection) {
 			if found == nil || len(*found) == 0 {
 				return
@@ -73,7 +74,7 @@ func toolManageDialog(
 		ui.Show(submitting, func() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 				ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-				ui.Text("正在提交…").Role(ui.RoleStatus).Style(cardDescStyle)
+				ui.Text("正在提交…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
 			})
 		})
 		ui.Show(func() bool { return task.Get() != nil }, func() {
@@ -83,13 +84,13 @@ func toolManageDialog(
 	}, func() {
 		ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Show(func() bool { return task.Get() != nil && task.Get().Cancelable }, func() {
-				actionButton("取消任务", btnSm, btnOutline).OnClick(func() {
+				basenova.Button("取消任务", basenova.SizeSM, basenova.VariantOutline).OnClick(func() {
 					if current := task.Peek(); current != nil && current.Cancelable {
 						task.Set(service.CancelScopedToolInstall(tool.id, project, current.ID))
 					}
 				})
 			})
-			actionButton("关闭", btnSm, btnOutline).OnClick(func() { open.Set(false) })
+			basenova.Button("关闭", basenova.SizeSM, basenova.VariantOutline).OnClick(func() { open.Set(false) })
 		})
 	})
 }
@@ -148,29 +149,24 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 						return fmt.Sprintf("%d%%", *current.DownloadPercent)
 					}
 					return ""
-				}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), tabularStyle, style.NoShrink(true))
+				}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), basenova.TabularStyle, style.NoShrink(true))
 			})
 		})
 		ui.Show(func() bool { return taskActive(task.Get()) }, func() {
-			ui.ProgressBar(func() float64 { return taskProgressValue(task.Get()) }).
-				Style(style.Height(4), style.Radius(999), style.Background(navHighlight), style.TextColor(style.Palette.Accent))
+			basenova.ProgressBar(func() float64 { return taskProgressValue(task.Get()) })
 		})
 		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-			ui.Text("任务输出").Style(fieldLabelStyle)
+			ui.Text("任务输出").Style(basenova.FieldLabelStyle)
 			ui.Spacer()
-			ui.ButtonBase().Label("回到底部").Disabled(nearEnd).Style(btnXs, btnGhost).OnClick(toEnd).Children(func() {
-				ui.Icon(arrowDownToLineIcon).AccessHidden(true).Style(style.Width(12), style.Height(12))
-				ui.Text("回到底部").Style(style.SingleLine(true))
-			})
-			ui.ButtonBase().Label("复制任务输出").Disabled(func() bool { return output() == "" }).
-				Style(btnXs, btnGhost).OnClick(func() { copyText(window, output()) }).Children(func() {
-				ui.Icon(copyIcon).AccessHidden(true).Style(style.Width(12), style.Height(12))
-				ui.Text("复制").Style(style.SingleLine(true))
-			})
+			basenova.IconTextButton("回到底部", arrowDownToLineIcon, basenova.SizeXS, basenova.VariantGhost).
+				Disabled(nearEnd).OnClick(toEnd)
+			basenova.IconTextButton("复制", basenova.IconCopy, basenova.SizeXS, basenova.VariantGhost).
+				Label("复制任务输出").Disabled(func() bool { return output() == "" }).
+				OnClick(func() { basenova.CopyText(window, output()) })
 		})
 		ui.ScrollView().TrackScroll(scroll).Label("任务输出").Style(
 			style.Padding(8, 10), style.Radius(8),
-			style.Background(mutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+			style.Background(basenova.MutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 			style.Dynamic(func() style.Attr {
 				if window.Size().Get().Height < 520 {
 					return style.Height(112)
@@ -186,7 +182,7 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 					return "等待输出…"
 				}
 				return "暂无输出"
-			}).Style(monoStyle, style.FontSize(12), style.BreakAll(true), style.Dynamic(func() style.Attr {
+			}).Style(basenova.MonoStyle, style.FontSize(12), style.BreakAll(true), style.Dynamic(func() style.Attr {
 				if output() == "" {
 					return style.TextColor(style.Palette.TextMuted)
 				}

@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 
+	"devbox/internal/ui/basenova"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -55,4 +57,22 @@ func refreshOnFocus(refresh func()) {
 			refresh()
 		}
 	})
+}
+
+func readFeedback(title string, failure *ui.Signal[string], busy, hasValue func() bool, retry func()) {
+	ui.Show(func() bool { return busy() && !hasValue() }, func() {
+		ui.Text("正在读取" + title + "…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
+	})
+	ui.Show(func() bool { return !busy() && failure.Get() != "" }, func() {
+		basenova.Alert(basenova.AlertDestructive, func() string {
+			if hasValue() {
+				return failure.Get() + " 当前显示上次读取结果。"
+			}
+			return failure.Get()
+		}, "重试", retry)
+	})
+}
+
+func toastError(window *ui.Context, title string) {
+	window.AddToast(ui.Toast{Title: title, Type: "error"})
 }

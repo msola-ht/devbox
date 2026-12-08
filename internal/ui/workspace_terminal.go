@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
 
 	"github.com/egoist/mygo/style"
@@ -48,7 +49,8 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 	}
 	ui.ButtonBase().Label(label).Tooltip(hint).
 		AccessDisabled(unavailable).
-		Style(btnSm, btnOutline, style.Dynamic(func() style.Attr {
+		BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
+		Style(style.Dynamic(func() style.Attr {
 			var attrs []style.Attr
 			if !showLabel() {
 				attrs = append(attrs, style.Width(28), style.Height(28), style.Padding(0))
@@ -56,8 +58,8 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 			if unavailable() {
 				attrs = append(attrs,
 					style.Opacity(0.5), style.Cursor(style.CursorDefault),
-					style.Hover(style.Background(inputBackground)),
-					style.Pressed(style.Background(inputBackground)),
+					style.Hover(style.Background(basenova.InputBackground)),
+					style.Pressed(style.Background(basenova.InputBackground)),
 				)
 			}
 			return style.Of(attrs...)
@@ -128,9 +130,9 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 			}()
 		}).Children(func() {
 		ui.Show(func() bool { return status.Get() != "" || saving.Get() }, func() {
-			ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
+			ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13))
 		}, func() {
-			ui.Icon(terminalIcon).AccessHidden(true).Style(style.Width(14), style.Height(14))
+			ui.Icon(terminalIcon).AccessHidden(true).Style(style.Width(13), style.Height(13))
 		})
 		ui.Show(showLabel, func() {
 			ui.Text("终端").Style(style.SingleLine(true))

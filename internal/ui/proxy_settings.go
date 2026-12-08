@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"devbox/internal/proxy"
+	"devbox/internal/ui/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -71,7 +72,7 @@ func (p *proxySettings) write(action func() (proxy.Settings, error), success str
 			}
 			p.busy.Set(false)
 			if err != nil {
-				p.ctx.Toast("代理设置写入失败：" + err.Error())
+				toastError(p.ctx, "代理设置写入失败："+err.Error())
 				return
 			}
 			p.readError.Set("")
@@ -79,7 +80,7 @@ func (p *proxySettings) write(action func() (proxy.Settings, error), success str
 			if applied != nil {
 				applied(saved)
 			}
-			p.ctx.Toast(success)
+			p.ctx.AddToast(ui.Toast{Title: success, Type: "success"})
 		})
 	}()
 }
@@ -125,7 +126,7 @@ func (p *proxySettings) switcher(expanded func() bool, closeDrawer, openSettings
 	hasIssue := func() bool { return !p.busy.Get() && p.saved.Get() == nil }
 	modeIcon := func() *ui.SVG {
 		if hasIssue() {
-			return alertCircleIcon
+			return basenova.IconAlertCircle
 		}
 		if saved := p.saved.Get(); saved != nil && saved.Mode == proxy.ModeDirect {
 			return unplugIcon
@@ -133,115 +134,95 @@ func (p *proxySettings) switcher(expanded func() bool, closeDrawer, openSettings
 		return networkIcon
 	}
 	ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() {
-		ui.ButtonBase().Label(func() string { return "网络代理 · " + title() }).
-			Tooltip(func() string { return title() + " · " + subtitle() }).
-			Disabled(p.busy).
-			Style(
-				style.Radius(8), style.Background(style.Transparent), style.BorderWidth(0),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(navHighlight)),
-				style.Pressed(style.Background(navHighlightPressed)),
-				style.Dynamic(func() style.Attr {
-					if expanded() {
-						return style.Of(style.Width(style.Fill), style.MinHeight(48), style.Padding(6, 8), style.Gap(8), style.Justify(style.Start))
-					}
-					return style.Of(style.Width(32), style.Height(32), style.Padding(0), style.Justify(style.Center), style.AlignSelf(style.Center))
-				}),
-			).PopoverMenuButton(func(menu *ui.Menu) {
-			menu.MaxWidth(288)
-			saved := p.saved.Peek()
-			hasItems := false
-			if saved != nil {
-				hasItems = true
-				switch saved.Mode {
-				case proxy.ModeSystem:
-					menu.Item("系统代理状态").Disabled(true).Content(func(ui.MenuItemContent) {
-						systemProxyMenuStatus(p.service)
-					})
-					menu.Separator()
-				case proxy.ModeManual:
-					menu.Item(saved.Manual.Address).Disabled(true)
-					menu.Separator()
-				}
-				for i, mode := range proxyModes {
-					menu.Item(proxyLabels[i]).Radio(saved.Mode == mode).OnClick(func() {
-						if p.busy.Peek() || saved.Mode == mode {
-							return
-						}
-						if closeDrawer != nil {
-							closeDrawer()
-						}
-						p.write(func() (proxy.Settings, error) { return proxy.SetMode(p.service, mode) }, "已切换为"+proxyLabel(mode), nil)
-					})
-				}
-			} else if p.readError.Peek() != "" {
-				hasItems = true
-				menu.Item("重试读取").OnClick(p.load)
-			}
-			if openSettings != nil {
-				if hasItems {
-					menu.Separator()
-				}
-				menu.Item("代理设置").OnClick(openSettings)
-			}
-		}, popoverMenuOpts).Children(func() {
-			ui.Box().AccessHidden(true).Style(
-				style.Width(32), style.Height(32), style.Radius(8), style.NoShrink(true),
-				style.Align(style.Center), style.Justify(style.Center), style.BorderWidth(1),
+		basenova.SidebarSwitcher(basenova.SidebarSwitcherConfig{
+			Label:    func() string { return "网络代理 · " + title() },
+			Tooltip:  func() string { return title() + " · " + subtitle() },
+			Title:    title,
+			Subtitle: subtitle,
+			Expanded: expanded,
+			Disabled: p.busy.Get,
+			Busy:     p.busy.Get,
+			Icon:     modeIcon,
+			IconBoxStyle: style.Of(
+				style.BorderWidth(1),
 				style.Dynamic(func() style.Attr {
 					if hasIssue() {
 						return style.Of(
-							style.Background(destructiveSurface), style.BorderColor(destructiveSurfaceHover),
+							style.Background(basenova.DestructiveSurface), style.BorderColor(basenova.DestructiveSurfaceHover),
 							style.TextColor(style.Palette.Danger),
 						)
 					}
 					return style.Of(
-						style.Background(sidebarBackground), style.BorderColor(style.Palette.Border),
+						style.Background(basenova.SidebarBackground), style.BorderColor(style.Palette.Border),
 						style.TextColor(style.Palette.Text),
 					)
 				}),
-			).Children(func() {
-				ui.Show(p.busy, func() {
-					ui.Spinner().AccessHidden(true).Style(style.Width(16), style.Height(16))
-				}, func() {
-					ui.Icon(modeIcon).AccessHidden(true).Style(style.Width(16), style.Height(16))
-				})
-			})
-			ui.Show(expanded, func() {
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-					ui.Text(title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
-					ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-				})
-				ui.Icon(chevronsUpDownIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
-			})
+			),
+			BuildMenu: func(menu *ui.Menu) {
+				menu.MaxWidth(288)
+				saved := p.saved.Peek()
+				hasItems := false
+				if saved != nil {
+					hasItems = true
+					switch saved.Mode {
+					case proxy.ModeSystem:
+						menu.Item("系统代理状态").Disabled(true).Content(func(ui.MenuItemContent) {
+							systemProxyMenuStatus(p.service)
+						})
+						menu.Separator()
+					case proxy.ModeManual:
+						menu.Item(saved.Manual.Address).Disabled(true)
+						menu.Separator()
+					}
+					for i, mode := range proxyModes {
+						menu.Item(proxyLabels[i]).Radio(saved.Mode == mode).OnClick(func() {
+							if p.busy.Peek() || saved.Mode == mode {
+								return
+							}
+							if closeDrawer != nil {
+								closeDrawer()
+							}
+							p.write(func() (proxy.Settings, error) { return proxy.SetMode(p.service, mode) }, "已切换为"+proxyLabel(mode), nil)
+						})
+					}
+				} else if p.readError.Peek() != "" {
+					hasItems = true
+					menu.Item("重试读取").OnClick(p.load)
+				}
+				if openSettings != nil {
+					if hasItems {
+						menu.Separator()
+					}
+					menu.Item("代理设置").OnClick(openSettings)
+				}
+			},
 		})
 	})
 }
 
 func (p *proxySettings) panel(contentWidth func() float32) {
-	ui.Column().Style(cardShellStyle).Children(func() {
-		ui.Column().Style(cardBodyStyle).Children(func() {
-			ui.Column().Style(style.Gap(4)).Children(func() {
-				ui.Text("网络代理").Style(cardTitleStyle)
-				ui.Text("适用于应用内下载与受管工具安装，不修改系统或包管理器全局配置").Style(cardDescStyle)
-			})
+	basenova.Card(func() {
+		basenova.CardBody(func() {
+			basenova.CardHeader("网络代理", "适用于应用内下载与受管工具安装，不修改系统或包管理器全局配置", nil)
 			ui.Show(func() bool { return p.saved.Get() == nil }, func() {
 				ui.Show(func() bool { return p.readError.Get() != "" }, func() {
-					alertBanner(true, false, p.readError.Get, "重试", p.load)
+					basenova.Alert(basenova.AlertDestructive, p.readError.Get, "重试", p.load)
 				}, func() {
 					ui.Show(p.busy, func() {
-						ui.Text("正在读取代理设置…").Role(ui.RoleStatus).Style(cardDescStyle)
+						ui.Text("正在读取代理设置…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
 					}, func() {
-						alertBanner(true, false, func() string { return "代理配置文件无效或版本不兼容，可恢复默认设置。" }, "", nil)
+						basenova.Alert(basenova.AlertDestructive, func() string { return "代理配置文件无效或版本不兼容，可恢复默认设置。" }, "", nil)
 					})
 				})
 			})
 		})
 		ui.Show(func() bool { return p.saved.Get() == nil && !p.busy.Get() && p.readError.Get() == "" }, func() {
-			ui.Row().Style(cardFooterStyle, style.Direction(style.Horizontal), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				actionButton("重试", btnMd, btnOutline).OnClick(p.load)
-				actionButton("恢复默认设置", btnMd, btnDestructive).OnClick(func() {
-					p.write(p.service.Reset, "已恢复默认设置", nil)
+			basenova.CardFooter(func() {
+				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					basenova.Button("重试", basenova.SizeMD, basenova.VariantOutline).OnClick(p.load)
+					basenova.Button("恢复默认设置", basenova.SizeMD, basenova.VariantDestructive).OnClick(func() {
+						p.write(p.service.Reset, "已恢复默认设置", nil)
+					})
 				})
 			})
 		})
@@ -315,18 +296,19 @@ func (p *proxySettings) form(contentWidth func() float32) {
 	ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(16), style.Align(style.Stretch)).Children(func() {
 		ui.Column().Style(style.Gap(8)).Children(func() {
 			ui.Text("代理模式").Style(style.FontWeight(style.Medium))
-			segmentedChoices(mode, "代理模式", proxyLabels, p.busy.Get, clearCheck)
+			basenova.Segmented(mode, "代理模式", proxyLabels, p.busy.Get, clearCheck)
 		})
 		ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeManual }, func() {
 			ui.Column().Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 				ui.Column().Style(style.Gap(6)).Children(func() {
-					ui.Text("常用地址").Style(fieldLabelStyle)
+					ui.Text("常用地址").Style(basenova.FieldLabelStyle)
 					ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 						for _, preset := range []string{"127.0.0.1:7890", "127.0.0.1:7897"} {
 							ui.ButtonBase().Label(preset).
 								Checked(func() bool { return strings.TrimSpace(address.Get()) == preset }).
 								Disabled(p.busy).
-								Style(btnSm, toggleOptionStyle, monoStyle).
+								BaseStyle(basenova.ChoiceStyle(basenova.SizeSM)).
+								Style(basenova.MonoStyle).
 								OnClick(func() {
 									address.Set(preset)
 									clearCheck()
@@ -337,8 +319,8 @@ func (p *proxySettings) form(contentWidth func() float32) {
 					})
 				})
 				ui.Field("代理地址", func() {
-					ui.TextInput(address).Placeholder("127.0.0.1:7890").OnChange(clearCheck).
-						Disabled(p.busy).Style(textInputStyle, monoStyle, style.Width(style.Fill), style.MaxWidth(360))
+					basenova.TextInput(address).Placeholder("127.0.0.1:7890").OnChange(clearCheck).
+						Disabled(p.busy).Style(basenova.MonoStyle, style.Width(style.Fill), style.MaxWidth(360))
 				}).Description("HTTP 与 SOCKS5 使用同一代理地址，例如 127.0.0.1:7890")
 			})
 		})
@@ -347,9 +329,9 @@ func (p *proxySettings) form(contentWidth func() float32) {
 		})
 	})
 
-	ui.Column().Style(cardFooterStyle).Children(func() {
+	basenova.CardFooter(func() {
 		ui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			actionButton("保存设置", btnMd, btnPrimary).Disabled(func() bool {
+			basenova.Button("保存设置", basenova.SizeMD, basenova.VariantPrimary).Disabled(func() bool {
 				return p.busy.Get() || !isDirty()
 			}).OnClick(func() {
 				clearCheck()
@@ -357,9 +339,9 @@ func (p *proxySettings) form(contentWidth func() float32) {
 				p.write(func() (proxy.Settings, error) { return p.service.Save(next) }, "设置已保存", apply)
 			})
 			ui.Show(checking, func() {
-				actionButton("取消检查", btnMd, btnOutline).OnClick(clearCheck)
+				basenova.Button("取消检查", basenova.SizeMD, basenova.VariantOutline).OnClick(clearCheck)
 			}, func() {
-				actionButton("检查连接", btnMd, btnOutline).Disabled(p.busy).OnClick(func() {
+				basenova.Button("检查连接", basenova.SizeMD, basenova.VariantOutline).Disabled(p.busy).OnClick(func() {
 					clearCheck()
 					ctx, stop := context.WithCancel(lifetime)
 					cancelCheck = stop
@@ -386,7 +368,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 					}()
 				})
 			})
-			actionButton("恢复默认设置", btnMd, btnGhost).Disabled(p.busy).OnClick(func() {
+			basenova.Button("恢复默认设置", basenova.SizeMD, basenova.VariantGhost).Disabled(p.busy).OnClick(func() {
 				clearCheck()
 				p.write(p.service.Reset, "已恢复默认设置", apply)
 			})
@@ -396,9 +378,9 @@ func (p *proxySettings) form(contentWidth func() float32) {
 		})
 		ui.Show(func() bool { return checkResult.Get() != "" }, func() {
 			ui.Show(checkFailed, func() {
-				alertBanner(true, false, checkResult.Get, "", nil)
+				basenova.Alert(basenova.AlertDestructive, checkResult.Get, "", nil)
 			}, func() {
-				alertBanner(false, true, checkResult.Get, "", nil)
+				basenova.Alert(basenova.AlertSuccess, checkResult.Get, "", nil)
 			})
 		})
 	})

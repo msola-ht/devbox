@@ -11,7 +11,7 @@
 
 ## 2. 视觉和交互基准
 
-以迁移前的 `15200d2` 为视觉对照基线，该提交保留 Web 主题、基础组件和外壳代码。原生主题由 [appearance.go](internal/ui/appearance.go) 统一管理。
+以迁移前的 `15200d2` 为视觉对照基线，该提交保留 Web 主题、基础组件和外壳代码。原生主题与基础组件由 [internal/ui/basenova](internal/ui/basenova/index.md) 统一管理。
 
 | 区域 | 保持的基准 |
 | --- | --- |

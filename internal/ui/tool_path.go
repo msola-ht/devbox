@@ -9,6 +9,7 @@ import (
 
 	"devbox/internal/devtools"
 	"devbox/internal/shellenv"
+	"devbox/internal/ui/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -65,21 +66,21 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 	}
 
 	ui.Show(needsFooter, func() {
-		ui.Column().Style(cardFooterStyle, style.Gap(8)).Children(func() {
+		basenova.CardFooter(func() {
 			readFeedback("Shell PATH", failure, busy, func() bool { return value.Get() != nil }, func() { reload(true) })
 			ui.Show(func() bool { return result.Get() != "" }, func() {
 				ui.Text(result).Role(ui.RoleStatus).Style(style.FontSize(12), style.BreakAll(true), style.Dynamic(func() style.Attr {
 					if resultFailed.Get() {
 						return style.TextColor(style.Palette.Danger)
 					}
-					return style.TextColor(statusSuccess)
+					return style.TextColor(basenova.StatusSuccess)
 				}))
 			})
 			ui.DynamicOn(backup.Get, func(path string) {
 				if path != "" {
 					ui.Column().Style(style.Gap(2), style.MinWidth(0)).Children(func() {
 						ui.Text("恢复副本").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						truncatedPath(path, true)
+						basenova.TruncatedPath(path, true)
 					})
 				}
 			})
@@ -87,18 +88,18 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 				if status == nil || !status.Supported || !status.Managed && (status.InProcessPath || status.InProfile) {
 					return
 				}
-				label, look, icon := "写入配置", btnSecondary, terminalIcon
+				label, variant, icon := "写入配置", basenova.VariantSecondary, terminalIcon
 				if status.Managed {
-					label, look, icon = "移除配置", btnOutline, trashIcon
+					label, variant, icon = "移除配置", basenova.VariantOutline, trashIcon
 				}
 				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
 					ui.Text("Shell 配置").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 					ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						truncatedPath(status.ProfilePath, false)
+						basenova.TruncatedPath(status.ProfilePath, false)
 					})
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-					ui.ButtonBase().Label(label).Disabled(disabled).Style(btnSm, look).OnClick(func() {
+					ui.ButtonBase().Label(label).Disabled(disabled).BaseStyle(basenova.ButtonStyle(basenova.SizeSM, variant)).OnClick(func() {
 						if disabled() {
 							return
 						}
@@ -112,12 +113,12 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 							window.Post(func() {
 								if lifetime.Err() != nil {
 									if err == nil {
-										window.Toast("已更新 Shell 配置。")
+										window.AddToast(ui.Toast{Title: "已更新 Shell 配置。", Type: "success"})
 										if next.BackupPath != "" {
 											window.Toast("恢复副本：" + next.BackupPath)
 										}
 									} else if !errors.Is(err, context.Canceled) {
-										window.Toast(err.Error())
+										toastError(window, err.Error())
 									}
 									return
 								}
@@ -142,14 +143,11 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 						ui.Text(label).Style(style.SingleLine(true))
 					})
 					ui.Show(func() bool { return failure.Get() == "" && status.ExportCommand != "" }, func() {
-						ui.ButtonBase().Label("复制 PATH 命令").Style(btnSm, btnGhost).
-							OnClick(func() { copyText(window, status.ExportCommand) }).Children(func() {
-							ui.Icon(copyIcon).AccessHidden(true).Style(style.Width(13), style.Height(13))
-							ui.Text("复制命令").Style(style.SingleLine(true))
-						})
+						basenova.IconTextButton("复制命令", basenova.IconCopy, basenova.SizeSM, basenova.VariantGhost).
+							Label("复制 PATH 命令").OnClick(func() { basenova.CopyText(window, status.ExportCommand) })
 					})
 				})
 			})
-		})
+		}).Style(style.Gap(8))
 	})
 }

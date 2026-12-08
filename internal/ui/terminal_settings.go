@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 
+	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
 
 	"github.com/egoist/mygo/style"
@@ -34,12 +35,9 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 			}
 		})
 
-		ui.Column().Style(cardShellStyle).Children(func() {
-			ui.Column().Style(cardBodyStyle).Children(func() {
-				ui.Column().Style(style.Gap(4)).Children(func() {
-					ui.Text("工作区终端").Style(cardTitleStyle)
-					ui.Text("选择后自动保存，下次点击右上角的「终端」时生效。").Style(cardDescStyle)
-				})
+		basenova.Card(func() {
+			basenova.CardBody(func() {
+				basenova.CardHeader("工作区终端", "选择后自动保存，下次点击右上角的「终端」时生效。", nil)
 				readFeedback("终端设置", failure, busy, func() bool { return settings.Get() != nil }, refresh)
 				ui.DynamicOn(settings.Get, func(current *workspaceterminal.TerminalSettings) {
 					if current == nil {
@@ -59,7 +57,7 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 							ui.ButtonBase().Role(ui.RoleRadio).Label(label).
 								Checked(selected).
 								Disabled(func() bool { return !option.Available || busy() || saving.Get() }).
-								Style(btnMd, toggleOptionStyle).
+								BaseStyle(basenova.ChoiceStyle(basenova.SizeMD)).
 								OnClick(func() {
 									if selected || saving.Peek() {
 										return
@@ -73,11 +71,11 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 											}
 											saving.Set(false)
 											if err != nil {
-												window.Toast("保存工作区终端失败：" + err.Error())
+												toastError(window, "保存工作区终端失败："+err.Error())
 												return
 											}
 											saveRevision.Update(func(revision int) int { return revision + 1 })
-											window.Toast("工作区终端已保存，下次打开时使用 " + option.Label + "。")
+											window.AddToast(ui.Toast{Title: "工作区终端已保存，下次打开时使用 " + option.Label + "。", Type: "success"})
 										})
 									}()
 								}).Children(func() {
@@ -88,13 +86,13 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 					ui.Show(saving, func() {
 						ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-							ui.Text("正在保存…").Role(ui.RoleStatus).Style(cardDescStyle)
+							ui.Text("正在保存…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
 						})
 					})
 					if !anyAvailable {
-						alertBanner(false, false, func() string { return "没有可用的终端，请检查是否已安装。" }, "", nil)
+						basenova.Alert(basenova.AlertDefault, func() string { return "没有可用的终端，请检查是否已安装。" }, "", nil)
 					} else if !selectedAvailable {
-						alertBanner(false, false, func() string { return "当前所选终端不可用，请选择一个可用的终端。" }, "", nil)
+						basenova.Alert(basenova.AlertDefault, func() string { return "当前所选终端不可用，请选择一个可用的终端。" }, "", nil)
 					}
 				})
 			})
