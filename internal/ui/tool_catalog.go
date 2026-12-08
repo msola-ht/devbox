@@ -13,33 +13,36 @@ type toolDefinition struct {
 	platform    string
 }
 
-var toolGroups = []struct {
-	title string
-	tools []toolDefinition
-}{
-	{"系统包管理器", []toolDefinition{
+type toolGroup struct {
+	title  string
+	paired bool
+	tools  []toolDefinition
+}
+
+var toolGroups = []toolGroup{
+	{title: "系统包管理器", paired: true, tools: []toolDefinition{
 		{"homebrew", "Homebrew", "macOS 系统包管理器", "darwin"},
 		{"winget", "WinGet", "Windows App Installer 提供的包管理器", "windows"},
 		{"chocolatey", "Chocolatey", "Windows 软件包管理器", "windows"},
 	}},
-	{"基础工具", []toolDefinition{
+	{title: "Shell 与脚本", paired: true, tools: []toolDefinition{
+		{"zsh", "Zsh", "命令行 Shell 与脚本环境", "unix"},
+		{"powershell", "PowerShell", "命令行 Shell 与脚本环境", "windows"},
+	}},
+	{title: "基础工具", tools: []toolDefinition{
 		{"git", "Git", "版本控制工具", ""},
 		{"gh", "gh", "GitHub 命令行工具", ""},
 		{"jq", "jq", "JSON 处理工具", ""},
 		{"ripgrep", "rg", "文本搜索工具", ""},
 	}},
-	{"Python", []toolDefinition{
+	{title: "Python", tools: []toolDefinition{
 		{"uv", "uv", "Python 包与项目管理工具", ""},
 		{"python", "Python", "Python 3 解释器", ""},
 	}},
-	{"JavaScript", []toolDefinition{
+	{title: "JavaScript", tools: []toolDefinition{
 		{"node", "Node.js", "JavaScript 运行时", ""},
 		{"npm", "npm", "JavaScript 包管理器", ""},
 		{"pnpm", "pnpm", "JavaScript 包管理器", ""},
-	}},
-	{"Shell 与脚本", []toolDefinition{
-		{"zsh", "Zsh", "命令行 Shell 与脚本环境", "unix"},
-		{"powershell", "PowerShell", "命令行 Shell 与脚本环境", "windows"},
 	}},
 }
 

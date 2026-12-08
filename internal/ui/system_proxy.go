@@ -39,10 +39,10 @@ func systemProxyMenuStatus(service *proxy.Service) {
 			return "正在读取系统代理…"
 		}
 		return failure.Get()
-	}).Style(style.BreakAll(true))
+	}).Style(style.BreakAll(true), style.FontSize(12))
 }
 
-func systemProxyStatus(service *proxy.Service) {
+func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
 	result, failure, busy, reload := pageRead(func(ctx context.Context, force bool) (proxy.SystemProxyInfo, error) {
 		return service.GetSystemInfo(ctx, force)
 	})
@@ -52,11 +52,22 @@ func systemProxyStatus(service *proxy.Service) {
 			reload(false)
 		}
 	})
-	ui.Column().Style(style.Gap(8)).Children(func() {
+	columns := func() int {
+		w := contentWidth()
+		switch {
+		case w >= 640:
+			return 3
+		case w >= 380:
+			return 2
+		default:
+			return 1
+		}
+	}
+	ui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
 			ui.Text("当前系统代理").Style(style.FontWeight(style.Medium))
 			ui.Spacer()
-			refreshButton("刷新系统代理状态", busy, refresh)
+			refreshButton("刷新系统代理状态", busy, refresh, btnGhost)
 		})
 		readFeedback("系统代理状态", failure, busy, func() bool { return result.Get() != nil }, refresh)
 		ui.DynamicOn(result.Get, func(info *proxy.SystemProxyInfo) {
@@ -65,9 +76,10 @@ func systemProxyStatus(service *proxy.Service) {
 			}
 			fields := systemProxyFields(*info)
 			if len(fields) == 0 {
-				ui.Text("当前未启用系统代理设置").Style(style.TextColor(style.Palette.TextMuted))
+				ui.Text("当前未启用系统代理设置").Style(cardDescStyle)
+				return
 			}
-			showInfoFields(fields)
+			showInfoFields(fields, func() int { return min(len(fields), columns()) })
 		})
 	})
 }
@@ -78,7 +90,7 @@ func systemProxyFields(info proxy.SystemProxyInfo) []infoField {
 	settings := make(map[proxy.SystemProxyKind]string, len(info.Settings))
 	for _, entry := range info.Settings {
 		settings[entry.Kind] = entry.Address
-		label, value := string(entry.Kind), entry.Address
+		label, value, mono := string(entry.Kind), entry.Address, true
 		switch entry.Kind {
 		case "http":
 			label = "HTTP"
@@ -87,14 +99,14 @@ func systemProxyFields(info proxy.SystemProxyInfo) []infoField {
 		case "socks":
 			label = "SOCKS"
 		case "auto_config":
-			label, value, showRoutes = "自动配置", "已开启", true
+			label, value, mono, showRoutes = "自动配置", "已开启", false, true
 		case "auto_discovery":
-			label, value, showRoutes = "自动发现", "已开启", true
+			label, value, mono, showRoutes = "自动发现", "已开启", false, true
 		}
 		if value == "" {
-			value = "地址不可用"
+			value, mono = "地址不可用", false
 		}
-		fields = append(fields, infoField{label, value})
+		fields = append(fields, infoField{label: label, value: value, mono: mono})
 	}
 	for _, item := range []struct {
 		kind  proxy.SystemProxyKind
@@ -116,14 +128,14 @@ func systemProxyFields(info proxy.SystemProxyInfo) []infoField {
 		if !showRoutes && duplicate {
 			continue
 		}
-		value := "解析失败"
+		value, mono := "解析失败", false
 		switch route.Status {
 		case "direct":
 			value = "直连"
 		case "proxy":
-			value = route.Protocol + "://" + route.Address
+			value, mono = route.Protocol+"://"+route.Address, true
 		}
-		fields = append(fields, infoField{item.label, value})
+		fields = append(fields, infoField{label: item.label, value: value, mono: mono})
 	}
 	return fields
 }
