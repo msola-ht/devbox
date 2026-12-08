@@ -20,4 +20,6 @@ bun install
 bun run dev
 ```
 
+当前 Linux 桌面入口需要 GTK 4.14 或更新版本及 WebKitGTK 6.0。
+
 [项目规则](AGENTS.md) · [当前架构](ARCHITECTURE.md) · [产品设计](DESIGN.md) · [代理设计](PROXY_DESIGN.md)

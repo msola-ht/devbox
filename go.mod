@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/cavaliergopher/grab/v3 v3.0.1
 	github.com/ebitengine/purego v0.11.2
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v1.0.0-beta.4
 	github.com/shirou/gopsutil/v4 v4.26.10
 	golang.org/x/net v0.59.0
 	golang.org/x/sys v0.48.0
@@ -18,5 +18,6 @@ require (
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
+	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
