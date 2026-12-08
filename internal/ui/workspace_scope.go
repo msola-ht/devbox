@@ -11,30 +11,36 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const maxRecentProjects = 5
+
 type workspaceScope struct {
-	window         *ui.Context
-	lifetime       context.Context
-	directory      projectdir.Service
-	project        *ui.Signal[string]
-	busy           *ui.Signal[bool]
-	recent         []string
-	defaultProject *ui.Signal[string]
-	cancelOpen     context.CancelFunc
+	window     *ui.Context
+	lifetime   context.Context
+	directory  projectdir.Service
+	project    *ui.Signal[string]
+	busy       *ui.Signal[bool]
+	restoring  *ui.Signal[bool]
+	prefs      *Preferences
+	cancelOpen context.CancelFunc
 }
 
-func newWorkspaceScope(window *ui.Context) *workspaceScope {
+func newWorkspaceScope(window *ui.Context, prefs *Preferences) *workspaceScope {
 	lifetime, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
 	scope := &workspaceScope{
 		window: window, lifetime: lifetime, project: ui.NewSignal(""),
-		busy: ui.NewSignal(false), defaultProject: ui.NewSignal(""), cancelOpen: func() {},
+		busy: ui.NewSignal(false), restoring: ui.NewSignal(prefs.Project != ""),
+		prefs: prefs, cancelOpen: func() {},
 	}
 	ui.Watch(scope.project.Get, func(string, string) { scope.cancelOpen() })
+	if prefs.Project != "" {
+		scope.selectRecent(prefs.Project, func(string, error) { scope.restoring.Set(false) })
+	}
 	return scope
 }
 
 func (s *workspaceScope) label(path string) string {
-	if path == s.defaultProject.Get() {
+	if path == s.prefs.DefaultProject {
 		return "默认工作区"
 	}
 	return filepath.Base(path)
@@ -76,16 +82,44 @@ func (s *workspaceScope) selectProject(resolve func() (string, error), finish fu
 			}
 			s.busy.Set(false)
 			if err == nil && path != "" {
-				s.recent = slices.DeleteFunc(s.recent, func(item string) bool { return item == path })
-				s.recent = append([]string{path}, s.recent...)
-				s.recent = s.recent[:min(5, len(s.recent))]
+				s.removeRecent(path)
+				recent := append([]string{path}, s.prefs.RecentProjects...)
+				s.prefs.RecentProjects = recent[:min(maxRecentProjects, len(recent))]
+				s.prefs.Project = path
 				s.project.Set(path)
 			} else if err != nil {
 				s.window.Toast("无法使用工作区：" + err.Error())
 			}
-			finish(path, err)
+			if finish != nil {
+				finish(path, err)
+			}
+			if err == nil && path != "" {
+				s.prefs.save()
+			}
 		})
 	}()
+}
+
+func (s *workspaceScope) removeRecent(path string) {
+	s.prefs.RecentProjects = slices.DeleteFunc(s.prefs.RecentProjects, func(item string) bool { return item == path })
+}
+
+func (s *workspaceScope) selectRecent(path string, finish func(string, error)) {
+	s.selectProject(func() (string, error) {
+		return path, s.directory.ValidateDirectory(s.lifetime, path)
+	}, func(path string, err error) {
+		if err != nil {
+			s.removeRecent(path)
+			if s.prefs.Project == path {
+				s.prefs.Project = ""
+				s.project.Set("")
+			}
+			s.prefs.save()
+		}
+		if finish != nil {
+			finish(path, err)
+		}
+	})
 }
 
 func (s *workspaceScope) switcher(expanded func() bool, closeDrawer func()) {
@@ -120,32 +154,24 @@ func (s *workspaceScope) switcher(expanded func() bool, closeDrawer func()) {
 				}
 			}
 			menu.Item("全局环境").Radio(current == "").OnClick(func() {
+				s.prefs.Project = ""
 				s.project.Set("")
+				s.prefs.save()
 				closeScope()
 			})
-			for _, path := range s.recent {
+			for _, path := range s.prefs.RecentProjects {
 				menu.Item(s.label(path)).Subtitle(path).Radio(current == path).OnClick(func() {
-					s.selectProject(func() (string, error) {
-						return path, s.directory.ValidateDirectory(s.lifetime, path)
-					}, func(path string, err error) {
-						if err != nil {
-							s.recent = slices.DeleteFunc(s.recent, func(item string) bool { return item == path })
-							if s.project.Peek() == path {
-								s.project.Set("")
-							}
-						}
-						selected(path, err)
-					})
+					s.selectRecent(path, selected)
 				})
 			}
 			menu.Separator()
-			if !slices.Contains(s.recent, s.defaultProject.Peek()) {
+			if !slices.Contains(s.prefs.RecentProjects, s.prefs.DefaultProject) {
 				menu.Item("使用默认工作区").OnClick(func() {
 					s.selectProject(func() (string, error) {
 						return s.directory.EnsureDefaultDirectory(s.lifetime)
 					}, func(path string, err error) {
 						if err == nil {
-							s.defaultProject.Set(path)
+							s.prefs.DefaultProject = path
 						}
 						selected(path, err)
 					})

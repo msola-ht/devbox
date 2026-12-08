@@ -24,7 +24,7 @@ type protocolEntry struct {
 	expires  time.Time
 }
 
-// Runtime exposes non-bound proxy helpers for internal Go services.
+// Runtime exposes the proxy operations used by tool installers.
 type Runtime struct {
 	service *Service
 }
@@ -34,7 +34,7 @@ func NewRuntime(service *Service) *Runtime {
 	return &Runtime{service: service}
 }
 
-// Get returns the current settings, or null if the file needs to be reset.
+// Get returns the current settings, or nil if the file needs to be reset.
 func (s *Service) Get(ctx context.Context) (*Settings, error) {
 	settings, err := s.currentSettings(ctx)
 	if errors.Is(err, errInvalidSettings) {
@@ -56,12 +56,7 @@ func (s *Service) currentSettings(ctx context.Context) (Settings, error) {
 }
 
 // GetSystemInfo returns the system proxy settings and current routes.
-func (s *Service) GetSystemInfo(ctx context.Context) (SystemProxyInfo, error) {
-	return ReadSystemInfo(ctx, s, false)
-}
-
-// ReadSystemInfo lets the native settings page refresh both proxy caches.
-func ReadSystemInfo(ctx context.Context, s *Service, refresh bool) (SystemProxyInfo, error) {
+func (s *Service) GetSystemInfo(ctx context.Context, refresh bool) (SystemProxyInfo, error) {
 	return s.system.Read(ctx, refresh, 30*time.Second, func(ctx context.Context) (SystemProxyInfo, error) {
 		return systemInfo(ctx, refresh)
 	})

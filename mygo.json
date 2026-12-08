@@ -1,0 +1,14 @@
+{
+  "name": "devbox",
+  "identifier": "com.example.devbox",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": {
+    "infoPlist": {
+      "NSAppleEventsUsageDescription": "Devbox 需要在 iTerm2 中打开当前工作区的终端窗口。"
+    }
+  },
+  "linux": {
+    "webview": false
+  }
+}

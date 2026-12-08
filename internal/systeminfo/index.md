@@ -16,4 +16,4 @@
 - [storage_windows.go](storage_windows.go)：Windows 物理磁盘容量。
 - [storage_other.go](storage_other.go)：其他平台的磁盘容量返回约定。
 
-[后端索引](../index.md) · [前端模块](../../src/features/system/index.md) · [项目架构](../../ARCHITECTURE.md)
+[模块索引](../index.md) · [原生概览](../ui/overview.go) · [项目架构](../../ARCHITECTURE.md)

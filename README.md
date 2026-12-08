@@ -9,17 +9,17 @@ Devbox 是一个面向 macOS、Windows 和 Linux 的桌面开发环境工具箱�
 - 通过 macOS Homebrew、Windows WinGet 和 Ubuntu 安装渠道安装工具；在工作区内安装、更新和卸载 uv。
 - 切换全局与工作区作用范围，选择系统代理、手动代理或直连，并按需配置 Shell PATH。
 
-项目使用 MyGo、Go 和 React 构建。
+项目使用 Go 和 MyGo 原生界面。
 
 ## 开发
 
-准备 Go（版本见 [go.mod](go.mod)）、Bun 和 MyGo 对应平台的构建依赖，然后执行：
+准备 [go.mod](go.mod) 对应版本的 Go 和 MyGo 平台构建依赖。
 
 ```sh
-bun install
-bun run dev
+go tool mygo dev
+go tool mygo build
 ```
 
-当前 Linux 桌面入口需要 GTK 4.14 或更新版本及 WebKitGTK 6.0。
+构建产物在 `build/`。Linux 桌面需要 GTK 4.14 或更新版本。Windows 发布构建可使用 `GOFLAGS=-tags=mygo_nowebview go tool mygo build -platform windows/amd64` 省去 WebView2 加载器。
 
 [项目规则](AGENTS.md) · [当前架构](ARCHITECTURE.md) · [产品设计](DESIGN.md) · [代理设计](PROXY_DESIGN.md)

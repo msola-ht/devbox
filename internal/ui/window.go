@@ -23,29 +23,43 @@ const (
 	pagePadding      = 16
 )
 
-var pages = []struct {
+type pageDefinition struct {
 	id, label string
 	icon      *ui.SVG
-}{
+}
+
+var pages = []pageDefinition{
 	{"overview", "概览", overviewIcon},
 	{"tools", "开发工具", toolsIcon},
 	{settingsPage, "设置", settingsIcon},
 }
 
-// Content returns the native desktop preview for the existing app window.
-func Content(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service) *ui.Content {
-	return ui.View(func() { workspace(service, system, env, terminal, tools, shell) })
+// Content composes the desktop window from the app's services and preferences.
+func Content(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service, prefs *Preferences, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) *ui.Content {
+	return ui.View(func() { workspace(service, system, env, terminal, tools, shell, prefs, toolChanges) })
 }
 
-func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service) {
+func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service, prefs *Preferences, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
 	applyAppearance()
 	ctx := ui.Current()
 	size := ctx.Size()
 	compact := ui.NewMemo(func() bool { return size.Get().Width < 768 })
-	page := ui.NewSignal("overview")
-	sidebar := ui.NewSignal(true)
+	page := ui.NewSignal(prefs.Page)
+	sidebar := ui.NewSignal(prefs.SidebarOpen)
+	ui.Watch(page.Get, func(value, _ string) {
+		if value != prefs.Page {
+			prefs.Page = value
+			prefs.save()
+		}
+	})
+	ui.Watch(sidebar.Get, func(value, _ bool) {
+		if value != prefs.SidebarOpen {
+			prefs.SidebarOpen = value
+			prefs.save()
+		}
+	})
 	drawer := ui.NewSignal(false)
-	scope := newWorkspaceScope(ctx)
+	scope := newWorkspaceScope(ctx, prefs)
 	proxySettings := newProxySettings(ctx, service)
 	terminalSaving := ui.NewSignal(false)
 	terminalPanel := terminalSettingsPanel(terminal, terminalSaving)
@@ -107,7 +121,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 				OnClick(toggleSidebar)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle, func() {
+			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle, prefs, func() {
 				ui.Show(func() bool { return compact.Get() && !drawer.Get() }, func() {
 					ui.Row().Style(style.MaxWidth(160), style.MinWidth(0)).Children(func() {
 						scope.switcher(func() bool { return true }, nil)
@@ -132,7 +146,11 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 								}
 							})
 						case "tools":
-							developmentTools(tools, shell, scope.project)
+							ui.Show(scope.restoring, func() {
+								ui.Text("正在恢复工作区…").Role(ui.RoleStatus)
+							}, func() {
+								developmentTools(tools, shell, scope.project, toolChanges)
+							})
 						}
 					})
 				})
@@ -181,7 +199,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 		})
 }
 
-func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Modifiers, toggle, actions func()) {
+func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Modifiers, toggle func(), prefs *Preferences, actions func()) {
 	height := func() float32 {
 		if collapsed() {
 			return 48
@@ -204,6 +222,6 @@ func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Mod
 			ui.Text(title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
 			ui.Spacer()
 			actions()
-			themeButton()
+			themeButton(prefs)
 		})
 }

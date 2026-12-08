@@ -56,10 +56,10 @@ func NewService(env *runtimeenv.Service) *Service {
 }
 
 // GetPathStatus inspects whether dir is already in PATH or managed by Devbox in the login shell profile.
-func (s *Service) GetPathStatus(ctx context.Context, dir string) (PathStatus, error) {
+func (s *Service) GetPathStatus(ctx context.Context, dir string, refresh bool) (PathStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.inspect(ctx, dir)
+	return s.inspect(ctx, dir, refresh)
 }
 
 // AddPath adds dir to the Devbox-managed block in the user's shell profile.
@@ -76,7 +76,7 @@ func (s *Service) RemovePath(ctx context.Context, dir string) (PathStatus, error
 	return s.update(ctx, dir, false)
 }
 
-func (s *Service) inspect(ctx context.Context, dir string) (PathStatus, error) {
+func (s *Service) inspect(ctx context.Context, dir string, refresh bool) (PathStatus, error) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		return PathStatus{Supported: false, Dir: dir}, nil
 	}
@@ -84,7 +84,7 @@ func (s *Service) inspect(ctx context.Context, dir string) (PathStatus, error) {
 	if err != nil {
 		return PathStatus{}, err
 	}
-	profile, err := s.resolveProfile(ctx)
+	profile, err := s.resolveProfile(ctx, refresh)
 	if err != nil {
 		return PathStatus{}, err
 	}
@@ -116,7 +116,7 @@ func (s *Service) update(ctx context.Context, dir string, add bool) (PathStatus,
 			return PathStatus{}, errors.New("目标目录不存在或无法访问。")
 		}
 	}
-	profile, err := s.resolveProfile(ctx)
+	profile, err := s.resolveProfile(ctx, false)
 	if err != nil {
 		return PathStatus{}, err
 	}
@@ -162,14 +162,14 @@ func buildPathStatus(clean string, profile shellProfile, content string, managed
 	}
 }
 
-func (s *Service) resolveProfile(ctx context.Context) (shellProfile, error) {
-	info, err := s.env.Get(ctx, false)
+func (s *Service) resolveProfile(ctx context.Context, refresh bool) (shellProfile, error) {
+	info, err := s.env.Get(ctx, refresh)
 	if err != nil {
 		return shellProfile{}, err
 	}
 	shell := strings.TrimSpace(info.LoginShell)
 	if shell == "" {
-		return shellProfile{}, errors.New("无法确定默认登录 Shell，请在概览页刷新运行环境后重试，或手动配置 PATH。")
+		return shellProfile{}, errors.New("无法确定默认登录 Shell，请检查系统账户的 Shell 设置后重试，或手动配置 PATH。")
 	}
 	home := info.HomeDir
 	if home == "" {
