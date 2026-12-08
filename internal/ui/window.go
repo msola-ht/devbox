@@ -1,0 +1,165 @@
+package desktop
+
+import (
+	"runtime"
+
+	"devbox/internal/proxy"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/mobile"
+)
+
+const settingsPage = "settings"
+
+var pages = []struct {
+	id, label string
+	icon      *ui.SVG
+}{
+	{"overview", "概览", overviewIcon},
+	{"tools", "开发工具", toolsIcon},
+	{settingsPage, "设置", settingsIcon},
+}
+
+// Content returns the native desktop preview for the existing app window.
+func Content(service *proxy.Service) *ui.Content {
+	return ui.View(func() { workspace(service) })
+}
+
+func workspace(service *proxy.Service) {
+	applyAppearance()
+	ctx := ui.Current()
+	size := ctx.Size()
+	compact := ui.NewMemo(func() bool { return size.Get().Width < 768 })
+	page := ui.NewSignal(settingsPage)
+	sidebar := ui.NewSignal(true)
+	drawer := ui.NewSignal(false)
+	proxySettings := newProxySettings(ctx, service)
+	title := func() string {
+		for _, item := range pages {
+			if item.id == page.Get() {
+				return item.label
+			}
+		}
+		return ""
+	}
+	closeDrawer := func() { drawer.Set(false) }
+	shortcut := ui.Ctrl
+	if runtime.GOOS == "darwin" {
+		shortcut = ui.Cmd
+	}
+	ui.Watch(compact.Get, func(narrow, _ bool) {
+		if !narrow {
+			closeDrawer()
+		}
+	})
+	toggleSidebar := func() { sidebar.Set(!sidebar.Peek()) }
+	toggle := func() {
+		if compact.Peek() {
+			drawer.Set(!drawer.Peek())
+		} else {
+			toggleSidebar()
+		}
+	}
+	navOpen := func() bool {
+		if compact.Get() {
+			return drawer.Get()
+		}
+		return sidebar.Get()
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+		ui.Shortcut(shortcut, ui.KeyB, toggle)
+		ui.Show(func() bool { return !compact.Get() }, func() {
+			width := func() float32 {
+				if sidebar.Get() {
+					return 256
+				}
+				return 48
+			}
+			ui.Column().Style(style.Width(width), style.NoShrink(true), style.Overflow(style.ClipX)).Children(func() {
+				navigation(page, sidebar.Get, proxySettings, nil)
+			})
+			ui.Button("").Label("切换侧栏").AccessHidden(true).
+				Style(style.Width(4), style.Padding(0), style.Radius(0), style.BorderWidth(0),
+					style.NoShrink(true), style.Background(style.Palette.Border),
+					style.Hover(style.Background(style.Palette.BorderStrong))).
+				OnClick(toggleSidebar)
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle)
+			ui.Divider()
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Padding(16), style.Align(style.Stretch)).Children(func() {
+					ui.Show(func() bool { return page.Get() == settingsPage }, proxySettings.panel, func() {
+						ui.Text("此页面尚未迁入原生预览。").Style(style.TextColor(style.Palette.TextMuted))
+					})
+				})
+			})
+		})
+		mobile.Drawer(drawer, mobile.DrawerOptions{Width: 288}, func() {
+			ui.Column().OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
+				Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+				navigation(page, func() bool { return true }, proxySettings, closeDrawer)
+			})
+		})
+	})
+}
+
+func navigation(page *ui.Signal[string], expanded func() bool, settings *proxySettings, choose func()) {
+	ui.Column().Role(ui.RoleComplementary).Label("侧栏").
+		Style(style.Grow(1), style.Align(style.Stretch), style.Background(sidebarBackground)).
+		Children(func() {
+			var nav ui.Element
+			nav = ui.Sidebar(page, func() {
+				for _, item := range pages {
+					el := ui.SidebarItem(item.id, item.icon, item.label).
+						Label(item.label).Tooltip(func() string {
+						if expanded() {
+							return ""
+						}
+						return item.label
+					}).Style(style.MinHeight(32), style.Radius(8))
+					if choose != nil {
+						el.OnClick(func() {
+							if page.Peek() == item.id {
+								choose()
+								return
+							}
+							page.Set(item.id)
+							nav.SetChanged()
+						})
+					}
+				}
+			}).Label("应用导航").OnChange(choose).Style(
+				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Background(style.Transparent),
+			)
+			ui.Divider()
+			settings.switcher(expanded, choose)
+		})
+}
+
+func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Modifiers, toggle func()) {
+	height := func() float32 {
+		if collapsed() {
+			return 48
+		}
+		return 64
+	}
+	label := func() string {
+		if navOpen() {
+			return "收起侧栏"
+		}
+		return "展开侧栏"
+	}
+	ui.Row().Style(style.Height(height), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(8)).
+		Children(func() {
+			ui.Button("").Label(label).Tooltip(func() string { return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")" }).
+				Style(iconButtonStyle).OnClick(toggle).Children(func() {
+				ui.Icon(sidebarIcon).AccessHidden(true).Style(style.Width(16), style.Height(16))
+			})
+			ui.Box().Style(style.Width(1), style.Height(16), style.Background(style.Palette.Border))
+			ui.Text(title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
+			ui.Spacer()
+			themeButton()
+		})
+}
