@@ -125,8 +125,7 @@ func (p *proxySettings) switcher(expanded func() bool, closeDrawer func()) {
 }
 
 func (p *proxySettings) panel() {
-	ui.Column().Style(style.Padding(16), style.Gap(12), style.Align(style.Stretch), style.Radius(14),
-		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).
+	ui.Column().Style(infoPanelStyle).
 		Children(func() {
 			ui.Text("代理设置").Style(style.FontSize(16), style.FontWeight(style.Semibold))
 			ui.Show(func() bool { return p.saved.Get() != nil }, p.form, func() {
@@ -199,8 +198,19 @@ func (p *proxySettings) form() {
 	ui.Segmented(mode, proxyLabels...).Label("代理模式").Disabled(p.busy).OnChange(clearCheck)
 	ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeManual }, func() {
 		ui.Text("代理地址")
+		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+			for _, preset := range []string{"127.0.0.1:7890", "127.0.0.1:7897"} {
+				ui.Button(preset).Disabled(p.busy).OnClick(func() {
+					address.Set(preset)
+					clearCheck()
+				})
+			}
+		})
 		ui.TextInput(address).Placeholder("127.0.0.1:7890").OnChange(clearCheck).
 			Label("代理地址").Disabled(p.busy)
+	})
+	ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeSystem }, func() {
+		systemProxyStatus(p.service)
 	})
 	ui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 		ui.PrimaryButton("保存").Disabled(func() bool {

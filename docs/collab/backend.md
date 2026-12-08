@@ -1,7 +1,7 @@
 # 后端智能体交接文档
 
 > 维护者：后端智能体（前端智能体只读）
-> 最后更新：2026-12-06
+> 最后更新：2026-12-08
 
 ## 当前状态
 
@@ -29,6 +29,8 @@
   - 系统配置和路由可同时展示。例如，macOS 未启用系统代理设置时，应用仍可能通过环境变量使用代理。参见[系统代理路由实现](../../internal/proxy/network.go)、[macOS 配置读取](../../internal/proxy/system_darwin.go)和[其他平台配置约定](../../internal/proxy/system_other.go)。
 
 ## 接口变更通知
+
+- **原生系统代理刷新**在 `feat/workspace-terminal` 由原生设置页直接调用 `proxy.ReadSystemInfo`。显式刷新重新读取平台设置和路由，Web 绑定沿用现有签名和缓存行为。Go 静态检查、macOS arm64 和 Windows amd64 构建通过。 [阶段三记录](../../MYGO_UI_MIGRATION_DESIGN.md#阶段-3-首批验证记录)
 
 - `[已解决]` **工作区终端选择**。设置页调用 `WorkspaceTerminalService.getSettings()` 和 `saveTerminal(id)`。`open(project, handoff)` 使用后端保存的宿主，在交付前通过请求专属 Channel 报告宿主名称。前端已接入该状态，准备阶段可取消，交付阶段等待结果。绑定生成和两端构建通过，iTerm2 授权阶段待实机验收。 [生成绑定](../../src/mygo.ts) · [工作区终端契约](../../ARCHITECTURE.md#工作区终端)
 - `[已解决]` **macOS 工作区终端**。前端在 macOS 与 Windows 共用页头「终端」按钮和 `WorkspaceTerminalService.open(project, handoff)` 调用。后端根据已选的 macOS 宿主打开工作区会话并设置 PATH，交付阶段的错误由现有通知展示。 [工作区终端契约](../../ARCHITECTURE.md#工作区终端)
