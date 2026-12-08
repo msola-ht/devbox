@@ -62,18 +62,27 @@ func (s *Service) GetSystemInfo(ctx context.Context) (SystemProxyInfo, error) {
 
 // Save validates and persists settings before making them effective.
 func (s *Service) Save(input Settings) (Settings, error) {
+	return s.save(input.Mode, &input.Manual)
+}
+
+// SetMode changes the mode while retaining the manual address saved on disk.
+func SetMode(s *Service, mode Mode) (Settings, error) {
+	return s.save(mode, nil)
+}
+
+func (s *Service) save(mode Mode, manual *ManualConfig) (Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next, err := s.load()
 	if err != nil {
 		return Settings{}, err
 	}
-	if !validMode(input.Mode) {
+	if !validMode(mode) {
 		return Settings{}, errInvalidMode
 	}
-	next.Mode = input.Mode
-	if input.Mode == ModeManual {
-		next.Manual, err = normalizeManual(input.Manual)
+	next.Mode = mode
+	if mode == ModeManual && manual != nil {
+		next.Manual, err = normalizeManual(*manual)
 		if err != nil {
 			return Settings{}, err
 		}

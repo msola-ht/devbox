@@ -10,6 +10,7 @@ import (
 	"devbox/internal/runtimeenv"
 	"devbox/internal/shellenv"
 	"devbox/internal/systeminfo"
+	desktop "devbox/internal/ui"
 	"devbox/internal/workspaceterminal"
 
 	"github.com/egoist/mygo"
@@ -66,7 +67,7 @@ func main() {
 	mygo.BindAs("WorkspaceTerminalService", &workspaceterminal.Service{})
 
 	mygo.App.WhenReady(func() {
-		window := mygo.NewWindow(mygo.WindowOptions{
+		options := mygo.WindowOptions{
 			Title:           "devbox",
 			Width:           1280,
 			Height:          720,
@@ -77,7 +78,13 @@ func main() {
 			// The frontend: devUrl during `mygo dev`, frontendDist
 			// embedded by `mygo build` otherwise (see mygo.config.ts).
 			URL: "/",
-		})
+		}
+		if len(os.Args) == 2 && os.Args[1] == "--native-preview" {
+			options.Title = "Devbox 原生预览"
+			options.URL = ""
+			options.Content = desktop.Content(proxyService)
+		}
+		window := mygo.NewWindow(options)
 		window.OnClose(func(event *mygo.CloseEvent) {
 			guard.windowClose(window, event)
 		})
