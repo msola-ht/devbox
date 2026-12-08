@@ -30,6 +30,7 @@
 
 ## 接口变更通知
 
+- **原生开发工具页**在 `feat/workspace-terminal` 接入现有工具检测、渠道目录和任务接口，共用 PowerShell 7 等全局工具的就绪判定。原生应用入口复用同一个 Shell PATH 服务，适用的全局工具在两种作用范围下均可配置。整改后独立全量复审已核对 Go 契约，生成绑定与基线一致。[工具契约](../../ARCHITECTURE.md#本机工具安装) · [阶段三记录](../../MYGO_UI_MIGRATION_DESIGN.md#阶段-3-业务页面)
 - **原生工作区终端**在 `feat/workspace-terminal` 通过 `workspaceterminal.OpenWorkspace` 接收交付通知，和现有 Web Channel 入口共用工作区核验与平台启动流程。Web 绑定签名保持原样。macOS arm64 和 Windows amd64 构建通过，宿主授权及开窗待实机核对。[工作区终端契约](../../ARCHITECTURE.md#工作区终端)
 - **原生系统代理刷新**在 `feat/workspace-terminal` 由原生设置页直接调用 `proxy.ReadSystemInfo`。显式刷新重新读取平台设置和路由，Web 绑定沿用现有签名和缓存行为。Go 静态检查、macOS arm64 和 Windows amd64 构建通过。 [阶段三记录](../../MYGO_UI_MIGRATION_DESIGN.md#阶段-3-首批验证记录)
 

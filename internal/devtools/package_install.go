@@ -45,7 +45,7 @@ func runCommandEngine(ctx context.Context, ic installContext, hooks commandEngin
 	if err != nil {
 		return installFailed, fmt.Sprintf("安装前无法检测 %s（%v）。", ic.recipe.name, err)
 	}
-	if slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(ic.tool, result) }) {
+	if HasInstallableTool(ic.tool, results) {
 		ic.service.refreshCompanionTool(ctx, ic.spec.companion)
 		return installSucceeded, fmt.Sprintf("已检测到可用的 %s。", ic.recipe.name)
 	}
@@ -82,7 +82,7 @@ func runCommandEngine(ctx context.Context, ic installContext, hooks commandEngin
 	if runErr != nil {
 		return installFailed, fmt.Sprintf("安装 %s 失败（%v）。请查看任务输出。", ic.recipe.name, runErr)
 	}
-	if err != nil || !slices.ContainsFunc(results, func(result ToolDetection) bool { return availableForInstall(ic.tool, result) }) {
+	if err != nil || !HasInstallableTool(ic.tool, results) {
 		return installNotDetected, fmt.Sprintf("安装命令已完成，暂未检出可用的 %s。", ic.recipe.name)
 	}
 	if hooks.verify != nil {

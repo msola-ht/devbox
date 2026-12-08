@@ -5,6 +5,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func copyText(window *ui.Context, value string) {
+	window.WriteClipboardThen(value, func(err error) {
+		if err != nil {
+			window.Toast("复制失败：" + err.Error())
+			return
+		}
+		window.Toast("已复制")
+	})
+}
+
 type infoField struct {
 	label, value string
 }

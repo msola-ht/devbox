@@ -557,3 +557,11 @@ func availableForInstall(tool InstallTool, result ToolDetection) bool {
 	version, _ := strconv.Atoi(major)
 	return result.Source != sourceSystem && version >= 7
 }
+
+// HasInstallableTool reports whether the requested tool is already available
+// for global installation purposes.
+func HasInstallableTool(tool InstallTool, results []ToolDetection) bool {
+	return slices.ContainsFunc(results, func(result ToolDetection) bool {
+		return availableForInstall(tool, result)
+	})
+}

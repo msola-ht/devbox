@@ -2,12 +2,45 @@ package desktop
 
 import (
 	"context"
+	"strings"
 
 	"devbox/internal/proxy"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func systemProxyMenuStatus(service *proxy.Service) {
+	result, failure, busy, reload := pageRead(func(ctx context.Context, _ bool) (proxy.SystemProxyInfo, error) {
+		return service.GetSystemInfo(ctx)
+	})
+	refreshOnFocus(func() { reload(false) })
+	ui.Text(func() string {
+		if info := result.Get(); info != nil {
+			for _, route := range []proxy.SystemRoute{info.HTTPS, info.HTTP} {
+				if route.Status == "proxy" {
+					return "示例路由 · " + route.Protocol + "://" + route.Address
+				}
+			}
+			message := "示例路由 · 解析失败"
+			if info.HTTPS.Status == "direct" || info.HTTP.Status == "direct" {
+				message = "示例路由 · 直连"
+			}
+			for _, kind := range []proxy.SystemProxyKind{"https", "http", "socks"} {
+				for _, item := range info.Settings {
+					if item.Kind == kind && item.Address != "" {
+						return message + "\n系统设置 · " + strings.ToUpper(string(kind)) + " " + item.Address
+					}
+				}
+			}
+			return message
+		}
+		if busy() {
+			return "正在读取系统代理…"
+		}
+		return failure.Get()
+	}).Style(style.BreakAll(true))
+}
 
 func systemProxyStatus(service *proxy.Service) {
 	result, failure, busy, reload := pageRead(func(ctx context.Context, force bool) (proxy.SystemProxyInfo, error) {
