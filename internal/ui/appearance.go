@@ -14,7 +14,11 @@ var (
 	panelBackground   = style.LightDark(neutral(1), neutral(.205))
 	sidebarBackground = style.LightDark(neutral(.985), neutral(.205))
 	navHighlight      = style.LightDark(neutral(.97), neutral(.269))
-	iconButtonStyle   = style.Of(
+	infoPanelStyle    = style.Of(
+		style.Padding(16), style.Gap(12), style.Align(style.Stretch), style.Radius(14),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+	)
+	iconButtonStyle = style.Of(
 		style.Width(32), style.Height(32), style.Padding(0), style.Radius(8), style.NoShrink(true),
 		style.Background(style.Transparent), style.BorderWidth(0),
 		style.Hover(style.Background(navHighlight)),

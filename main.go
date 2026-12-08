@@ -37,7 +37,9 @@ func main() {
 			}
 		}
 	})
+	systemService := &systeminfo.Service{}
 	envService := &runtimeenv.Service{}
+	terminalService := &workspaceterminal.Service{}
 	shellService := shellenv.NewService(envService)
 	mygo.App.OnQuit(func() {
 		shellenv.Stop(shellService)
@@ -58,13 +60,13 @@ func main() {
 	mygo.App.OnBeforeQuit(guard.beforeQuit)
 	mygo.App.OnQuitCanceled(guard.quitCanceled)
 
-	mygo.BindAs("SystemService", &systeminfo.Service{})
+	mygo.BindAs("SystemService", systemService)
 	mygo.BindAs("EnvironmentService", envService)
 	mygo.BindAs("ShellEnvService", shellService)
 	mygo.BindAs("ProxyService", proxyService)
 	mygo.BindAs("DevToolsService", toolsService)
 	mygo.BindAs("ProjectDialog", projectdir.Service{})
-	mygo.BindAs("WorkspaceTerminalService", &workspaceterminal.Service{})
+	mygo.BindAs("WorkspaceTerminalService", terminalService)
 
 	mygo.App.WhenReady(func() {
 		options := mygo.WindowOptions{
@@ -82,7 +84,7 @@ func main() {
 		if len(os.Args) == 2 && os.Args[1] == "--native-preview" {
 			options.Title = "Devbox 原生预览"
 			options.URL = ""
-			options.Content = desktop.Content(proxyService)
+			options.Content = desktop.Content(proxyService, systemService, envService, terminalService, toolsService)
 		}
 		window := mygo.NewWindow(options)
 		window.OnClose(func(event *mygo.CloseEvent) {

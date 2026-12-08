@@ -1,10 +1,11 @@
 # 前端智能体交接文档
 
 > 维护者：前端智能体（后端智能体只读）
-> 最后更新：2026-12-06
+> 最后更新：2026-12-08
 
 ## 当前状态
 
+- **MyGo 原生预览**在 `feat/workspace-terminal` 接入概览、系统代理状态、终端偏好与工作区 uv 首批流程。系统代理的手动刷新已接通 Go 服务两层缓存的强制读取。独立全量复审与静态验证完成，待核对桌面布局、焦点和真实任务。 [阶段三记录](../../MYGO_UI_MIGRATION_DESIGN.md#阶段-3-首批验证记录)
 - **工作区终端选择**在 `feat/workspace-terminal` 接入「设置 → 工作区终端」。设置卡片展示可用性和自动保存结果，刷新失败时保留已有选项并提供重试。设置与页头共用保存状态，保存期间暂停打开。前端接入启动交付 Channel，进入交付阶段后等待宿主响应。前端构建通过，实际授权、键盘操作与跨页切换待桌面验收。 [设置卡片](../../src/features/settings/terminal-settings-card.tsx) · [验收步骤](../../WORKSPACE_TERMINAL_DESIGN.md#终端选择验收)
 - **工作区终端**：`feat/workspace-terminal` 在 macOS 和 Windows 的应用右上角共用「终端」按钮。选中工作区后可打开（Tooltip 按平台分隔符展示目标工作区名，macOS 下完整保留含反斜杠的目录名），窄窗以正方形图标与相邻按钮对齐，全局模式提示先选择工作区。打开期间按钮就地显示加载态（`Spinner`、`aria-busy` 与动态 `aria-label`），超过 300ms 仍在准备时再弹出带取消操作的加载通知以避免快启闪烁；启动恢复校验与打开目录/终端拆分独立请求通道，互不取消，切回全局仍会取消全部挂起请求。作用范围菜单内保留文件管理器入口；同步修复 `Button` 在 `aria-disabled` 下的 hover/按压反馈并统一顶栏 Tooltip 向下弹出。详见[复审记录](../../FRONTEND_UI_REVIEW.md#工作区终端) · [按钮实现](../../src/features/workspace/workspace-terminal-button.tsx) · [验收步骤](../../WORKSPACE_TERMINAL_DESIGN.md)
 - **Shell PATH 读取失败**：全局卡片显示错误和重试。复制命令使用当前目录状态中的 `PathStatus.exportCommand`，要求读取成功且支持当前 Shell。前端构建及独立只读复审通过。见[复审记录](../../FRONTEND_UI_REVIEW.md#shell-path-读取失败)。

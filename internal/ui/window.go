@@ -3,14 +3,24 @@ package desktop
 import (
 	"runtime"
 
+	"devbox/internal/devtools"
 	"devbox/internal/proxy"
+	"devbox/internal/runtimeenv"
+	"devbox/internal/systeminfo"
+	"devbox/internal/workspaceterminal"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mobile"
 )
 
-const settingsPage = "settings"
+const (
+	settingsPage     = "settings"
+	sidebarExpanded  = 256
+	sidebarCollapsed = 48
+	sidebarRail      = 4
+	pagePadding      = 16
+)
 
 var pages = []struct {
 	id, label string
@@ -22,19 +32,34 @@ var pages = []struct {
 }
 
 // Content returns the native desktop preview for the existing app window.
-func Content(service *proxy.Service) *ui.Content {
-	return ui.View(func() { workspace(service) })
+func Content(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service) *ui.Content {
+	return ui.View(func() { workspace(service, system, env, terminal, tools) })
 }
 
-func workspace(service *proxy.Service) {
+func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service) {
 	applyAppearance()
 	ctx := ui.Current()
 	size := ctx.Size()
 	compact := ui.NewMemo(func() bool { return size.Get().Width < 768 })
-	page := ui.NewSignal(settingsPage)
+	page := ui.NewSignal("overview")
 	sidebar := ui.NewSignal(true)
 	drawer := ui.NewSignal(false)
+	project := ui.NewSignal("")
 	proxySettings := newProxySettings(ctx, service)
+	terminalPanel := terminalSettingsPanel(terminal)
+	sidebarWidth := func() float32 {
+		if sidebar.Get() {
+			return sidebarExpanded
+		}
+		return sidebarCollapsed
+	}
+	overviewWide := func() bool {
+		width := size.Get().Width - 2*pagePadding
+		if !compact.Get() {
+			width -= sidebarWidth() + sidebarRail
+		}
+		return width >= 768
+	}
 	title := func() string {
 		for _, item := range pages {
 			if item.id == page.Get() {
@@ -70,17 +95,11 @@ func workspace(service *proxy.Service) {
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		ui.Shortcut(shortcut, ui.KeyB, toggle)
 		ui.Show(func() bool { return !compact.Get() }, func() {
-			width := func() float32 {
-				if sidebar.Get() {
-					return 256
-				}
-				return 48
-			}
-			ui.Column().Style(style.Width(width), style.NoShrink(true), style.Overflow(style.ClipX)).Children(func() {
+			ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX)).Children(func() {
 				navigation(page, sidebar.Get, proxySettings, nil)
 			})
 			ui.Button("").Label("切换侧栏").AccessHidden(true).
-				Style(style.Width(4), style.Padding(0), style.Radius(0), style.BorderWidth(0),
+				Style(style.Width(sidebarRail), style.Padding(0), style.Radius(0), style.BorderWidth(0),
 					style.NoShrink(true), style.Background(style.Palette.Border),
 					style.Hover(style.Background(style.Palette.BorderStrong))).
 				OnClick(toggleSidebar)
@@ -89,9 +108,21 @@ func workspace(service *proxy.Service) {
 			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle)
 			ui.Divider()
 			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-				ui.Column().Style(style.Padding(16), style.Align(style.Stretch)).Children(func() {
-					ui.Show(func() bool { return page.Get() == settingsPage }, proxySettings.panel, func() {
-						ui.Text("此页面尚未迁入原生预览。").Style(style.TextColor(style.Palette.TextMuted))
+				ui.Column().Style(style.Padding(pagePadding), style.Align(style.Stretch)).Children(func() {
+					ui.DynamicOn(page.Get, func(active string) {
+						switch active {
+						case "overview":
+							overview(system, env, overviewWide)
+						case settingsPage:
+							ui.Column().Style(style.Align(style.Stretch), style.Gap(16)).Children(func() {
+								proxySettings.panel()
+								if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+									terminalPanel()
+								}
+							})
+						case "tools":
+							workspaceTools(tools, project)
+						}
 					})
 				})
 			})

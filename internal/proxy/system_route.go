@@ -26,7 +26,7 @@ var systemRoutes struct {
 
 // systemRoute isolates platform resolvers so request cancellation also stops
 // a blocked PAC lookup. Successful routes, including direct, live for five seconds.
-func systemRoute(req *http.Request) (*url.URL, error) {
+func systemRoute(req *http.Request, refresh bool) (*url.URL, error) {
 	switch runtime.GOOS {
 	case "darwin", "linux", "windows":
 	default:
@@ -47,7 +47,7 @@ func systemRoute(req *http.Request) (*url.URL, error) {
 		systemRoutes.byTarget[key] = cache
 	}
 	systemRoutes.Unlock()
-	address, err := cache.Read(ctx, false, 5*time.Second, func(ctx context.Context) (*url.URL, error) {
+	address, err := cache.Read(ctx, refresh, 5*time.Second, func(ctx context.Context) (*url.URL, error) {
 		return querySystemRoute(ctx, target)
 	})
 	if err != nil || address == nil {

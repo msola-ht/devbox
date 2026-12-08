@@ -36,7 +36,7 @@ var environmentProxy = sync.OnceValue(func() *httpproxy.Config {
 	return config
 })
 
-func systemProxy(req *http.Request) (*url.URL, error) {
+func systemProxy(req *http.Request, refresh bool) (*url.URL, error) {
 	if isLoopback(req.URL.Hostname()) {
 		return nil, nil
 	}
@@ -58,10 +58,10 @@ func systemProxy(req *http.Request) (*url.URL, error) {
 			return nil, nil
 		}
 	}
-	return systemRoute(req)
+	return systemRoute(req, refresh)
 }
 
-func systemInfo(ctx context.Context) (SystemProxyInfo, error) {
+func systemInfo(ctx context.Context, refresh bool) (SystemProxyInfo, error) {
 	entries, available, err := readSystemSettings(ctx)
 	if err != nil {
 		return SystemProxyInfo{}, err
@@ -78,7 +78,7 @@ func systemInfo(ctx context.Context) (SystemProxyInfo, error) {
 			return SystemProxyInfo{}, err
 		}
 		req := &http.Request{URL: &url.URL{Scheme: target.scheme, Host: checkHost, Path: "/"}}
-		address, err := systemProxy(req.WithContext(ctx))
+		address, err := systemProxy(req.WithContext(ctx), refresh)
 		if canceled := ctx.Err(); canceled != nil {
 			return SystemProxyInfo{}, canceled
 		}
@@ -193,7 +193,7 @@ func transportFor(settings Settings, resolveProtocol func(context.Context, strin
 	case ModeDirect:
 		transport.Proxy = nil
 	case ModeSystem:
-		transport.Proxy = systemProxy
+		transport.Proxy = func(req *http.Request) (*url.URL, error) { return systemProxy(req, false) }
 	case ModeManual:
 		manual, err := normalizeManual(settings.Manual)
 		if err != nil {

@@ -57,7 +57,14 @@ func (s *Service) currentSettings(ctx context.Context) (Settings, error) {
 
 // GetSystemInfo returns the system proxy settings and current routes.
 func (s *Service) GetSystemInfo(ctx context.Context) (SystemProxyInfo, error) {
-	return s.system.Read(ctx, false, 30*time.Second, systemInfo)
+	return ReadSystemInfo(ctx, s, false)
+}
+
+// ReadSystemInfo lets the native settings page refresh both proxy caches.
+func ReadSystemInfo(ctx context.Context, s *Service, refresh bool) (SystemProxyInfo, error) {
+	return s.system.Read(ctx, refresh, 30*time.Second, func(ctx context.Context) (SystemProxyInfo, error) {
+		return systemInfo(ctx, refresh)
+	})
 }
 
 // Save validates and persists settings before making them effective.
