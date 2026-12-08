@@ -138,6 +138,9 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 	for _, backup := range options.Backups {
 		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 			ui.Text(fmt.Sprintf("Python %s · %s", backup.Version, time.UnixMilli(backup.SavedAt).Format("2006-01-02 15:04")))
+			if !backup.Available && !backup.Deleting {
+				ui.Text("基础解释器不可用").Style(style.TextColor(style.Palette.TextMuted))
+			}
 			if backup.Available && !backup.Deleting && (managed || result.Status == "not_found") {
 				confirmToolAction("恢复环境", "将备份恢复为当前 .venv。已有受管环境会保留为备份。", disabled, func() {
 					run("restore_venv", backup.ID)
@@ -147,11 +150,9 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 			if backup.Deleting {
 				label = "继续删除备份"
 			}
-			if backup.Available || backup.Deleting {
-				confirmToolAction(label, "将永久删除所选 Python 环境备份。", disabled, func() {
-					run("delete_venv_backup", backup.ID)
-				})
-			}
+			confirmToolAction(label, "将永久删除所选 Python 环境备份。", disabled, func() {
+				run("delete_venv_backup", backup.ID)
+			})
 		})
 	}
 }

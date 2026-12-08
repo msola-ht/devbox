@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"devbox/internal/devtools"
-	"devbox/internal/projectdir"
 	"devbox/internal/proxy"
 	"devbox/internal/runtimeenv"
 	"devbox/internal/shellenv"
@@ -14,10 +13,8 @@ import (
 	"devbox/internal/workspaceterminal"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
-
-var uvEntriesChanged = mygo.NewEvent[string]("uvEntriesChanged")
-var toolEntriesChanged = mygo.NewEvent[devtools.ToolEntriesChange]("toolEntriesChanged")
 
 func main() {
 	if handled, err := proxy.HandleSystemRouteCommand(os.Args); handled {
@@ -27,14 +24,14 @@ func main() {
 		return
 	}
 
+	preferences := desktop.LoadPreferences()
+	mygo.Theme.SetSource(preferences.Theme)
+	toolChanges := ui.NewSignal[*devtools.ToolEntriesChange](nil)
 	proxyService := &proxy.Service{}
 	proxyRuntime := proxy.NewRuntime(proxyService)
 	toolsService, stopTools := devtools.NewService(proxyRuntime, func(change devtools.ToolEntriesChange) {
 		for _, window := range mygo.Windows() {
-			_ = toolEntriesChanged.Emit(window, change)
-			if change.Tool == "uv" {
-				_ = uvEntriesChanged.Emit(window, change.Project)
-			}
+			window.Update(func() { toolChanges.Set(&change) })
 		}
 	})
 	systemService := &systeminfo.Service{}
@@ -44,6 +41,7 @@ func main() {
 	mygo.App.OnQuit(func() {
 		shellenv.Stop(shellService)
 		stopTools()
+		preferences.Close()
 	})
 
 	guard := newQuitGuard(quitBlocker{
@@ -60,14 +58,6 @@ func main() {
 	mygo.App.OnBeforeQuit(guard.beforeQuit)
 	mygo.App.OnQuitCanceled(guard.quitCanceled)
 
-	mygo.BindAs("SystemService", systemService)
-	mygo.BindAs("EnvironmentService", envService)
-	mygo.BindAs("ShellEnvService", shellService)
-	mygo.BindAs("ProxyService", proxyService)
-	mygo.BindAs("DevToolsService", toolsService)
-	mygo.BindAs("ProjectDialog", projectdir.Service{})
-	mygo.BindAs("WorkspaceTerminalService", terminalService)
-
 	mygo.App.WhenReady(func() {
 		options := mygo.WindowOptions{
 			Title:           "devbox",
@@ -77,14 +67,7 @@ func main() {
 			MinWidth:        480,
 			MinHeight:       360,
 			BackgroundColor: "light-dark(#f6f7f9, #0f1115)",
-			// The frontend: devUrl during `mygo dev`, frontendDist
-			// embedded by `mygo build` otherwise (see mygo.config.ts).
-			URL: "/",
-		}
-		if len(os.Args) == 2 && os.Args[1] == "--native-preview" {
-			options.Title = "Devbox 原生预览"
-			options.URL = ""
-			options.Content = desktop.Content(proxyService, systemService, envService, terminalService, toolsService, shellService)
+			Content:         desktop.Content(proxyService, systemService, envService, terminalService, toolsService, shellService, preferences, toolChanges),
 		}
 		window := mygo.NewWindow(options)
 		window.OnClose(func(event *mygo.CloseEvent) {

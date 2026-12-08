@@ -158,7 +158,7 @@
 
 绑定生成、前端构建、Go 测试与静态检查、macOS amd64、Windows x64／ARM64 及 Linux x64 交叉构建通过。临时 Shell 样本检查通过目录引用、PATH 优先级、同一目录的别名过滤、分隔符错误和启动文件清理。模拟 MyGo 调用核对平台可用性、重复点击抑制、取消以及文件管理器入口。系统「终端」的原生开窗、PATH 来源与交互仍依实机验收确定。 [验收步骤](WORKSPACE_TERMINAL_DESIGN.md#macos-实机验收)
 
-macOS 和 Windows 的入口后来统一移到页头右侧。前端构建和模拟验证通过，概览、开发工具和设置各显示一个页头按钮。模拟覆盖平台可用性、全局模式禁用、当前工作区参数、重复点击抑制和准备期取消。入口沿用一次 MyGo 调用和共用的作用范围状态。 [入口实现](src/features/workspace/workspace-terminal-button.tsx)
+macOS 和 Windows 的入口后来统一移到页头右侧。前端构建和模拟验证通过，概览、开发工具和设置各显示一个页头按钮。模拟覆盖平台可用性、全局模式禁用、当前工作区参数、重复点击抑制和准备期取消。入口沿用一次 MyGo 调用和共用的作用范围状态。 [入口实现](https://github.com/msola-ht/devbox/blob/15200d2fabbf791b66d06a12a30a5a50ae9a7f21/src/features/workspace/workspace-terminal-button.tsx)
 
 ## 工作区终端选择
 

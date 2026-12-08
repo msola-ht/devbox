@@ -81,7 +81,7 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 			})
 			go func() {
 				defer cancel()
-				err := workspaceterminal.OpenWorkspace(ctx, service, path, func(host string) error {
+				err := service.Open(ctx, path, func(host string) error {
 					if !preparing.Swap(false) {
 						return context.Canceled
 					}

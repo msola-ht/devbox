@@ -12,7 +12,7 @@ import (
 
 func systemProxyMenuStatus(service *proxy.Service) {
 	result, failure, busy, reload := pageRead(func(ctx context.Context, _ bool) (proxy.SystemProxyInfo, error) {
-		return service.GetSystemInfo(ctx)
+		return service.GetSystemInfo(ctx, false)
 	})
 	refreshOnFocus(func() { reload(false) })
 	ui.Text(func() string {
@@ -44,7 +44,7 @@ func systemProxyMenuStatus(service *proxy.Service) {
 
 func systemProxyStatus(service *proxy.Service) {
 	result, failure, busy, reload := pageRead(func(ctx context.Context, force bool) (proxy.SystemProxyInfo, error) {
-		return proxy.ReadSystemInfo(ctx, service, force)
+		return service.GetSystemInfo(ctx, force)
 	})
 	refresh := func() { reload(true) }
 	refreshOnFocus(func() {

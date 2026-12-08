@@ -15,14 +15,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func developmentTools(service *devtools.Service, shell *shellenv.Service, project *ui.Signal[string]) {
+func developmentTools(service *devtools.Service, shell *shellenv.Service, project *ui.Signal[string], toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
 	options, _, loading, _ := pageRead(func(context.Context, bool) (toolOptions, error) {
 		return toolOptions{service.GetToolInstallOptions(), service.GetScopedToolInstallOptions()}, nil
 	})
 	ui.Show(loading, func() { ui.Text("正在读取开发工具目录…").Role(ui.RoleStatus) })
 	ui.Dynamic(func() {
 		if catalog := options.Get(); catalog != nil {
-			toolCards(service, shell, project.Get(), *catalog)
+			toolCards(service, shell, project.Get(), *catalog, toolChanges)
 		}
 	})
 }
@@ -49,11 +49,27 @@ func (o toolOptions) forTool(tool devtools.InstallTool, project string) (string,
 	return "", channels
 }
 
-func toolCards(service *devtools.Service, shell *shellenv.Service, project string, catalog toolOptions) {
+func toolCards(service *devtools.Service, shell *shellenv.Service, project string, catalog toolOptions, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
 	refreshAll := ui.NewSignal(0)
 	availability := ui.NewSignalFunc(map[devtools.InstallTool]bool{}, maps.Equal)
 	related := make(map[devtools.InstallTool]func())
 	pathChanges := ui.NewSignal(pathChange{})
+	seen := toolChanges.Peek()
+	ui.Watch(toolChanges.Get, func(change, _ *devtools.ToolEntriesChange) {
+		if change == seen {
+			return
+		}
+		seen = change
+		scope, _ := catalog.forTool(change.Tool, project)
+		if reload := related[change.Tool]; reload != nil && scope == change.Project {
+			reload()
+		}
+		if change.Tool == "uv" && project != "" && change.Project == project {
+			if reload := related["python"]; reload != nil {
+				reload()
+			}
+		}
+	})
 	var tools int
 	for _, group := range toolGroups {
 		for _, tool := range group.tools {

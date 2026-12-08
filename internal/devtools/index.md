@@ -52,4 +52,4 @@
 - [javascript_other.go](javascript_other.go) 在 Windows 以外直接执行 JavaScript 工具的版本命令。
 - [javascript_windows.go](javascript_windows.go) 在 Windows 执行版本命令，支持 `npm.cmd` 和 `pnpm.cmd` 等批处理入口。
 
-[后端索引](../index.md) · [前端模块](../../src/features/devtools/index.md) · [项目架构](../../ARCHITECTURE.md)
+[模块索引](../index.md) · [原生工具页](../ui/workspace_tool.go) · [项目架构](../../ARCHITECTURE.md)

@@ -1,9 +1,10 @@
 # MyGo 原生界面
 
-由应用入口通过 `--native-preview` 挂载，直接调用现有 Go 业务服务。
+由应用入口挂载为桌面默认窗口，直接调用 Go 业务服务。
 
 - [window.go](window.go) 组合顶栏、侧栏、窄窗抽屉和页面。
 - [appearance.go](appearance.go) 将现有 Base Nova 浅深色令牌映射到 MyGo 主题。
+- [preferences.go](preferences.go) 读取和保存页面、主题、侧栏和工作区偏好。
 - [icons.go](icons.go) 提供导航、主题和代理使用的图标。
 - [proxy_settings.go](proxy_settings.go) 管理代理样板及侧栏共用的已保存状态、请求和表单草稿。
 - [overview.go](overview.go) 展示系统信息和运行环境，提供独立刷新。

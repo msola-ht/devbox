@@ -45,8 +45,8 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 	window := ui.Current()
 	lifetime, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	value, failure, busy, reload := pageRead(func(ctx context.Context, _ bool) (shellenv.PathStatus, error) {
-		return service.GetPathStatus(ctx, dir)
+	value, failure, busy, reload := pageRead(func(ctx context.Context, refresh bool) (shellenv.PathStatus, error) {
+		return service.GetPathStatus(ctx, dir, refresh)
 	})
 	seen := changes.Peek()
 	ui.Watch(changes.Get, func(change, _ pathChange) {
@@ -59,7 +59,7 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 	result := ui.NewSignal("")
 	backup := ui.NewSignal("")
 	disabled := func() bool { return busy() || saving.Get() || failure.Get() != "" }
-	readFeedback("Shell PATH", failure, busy, func() bool { return value.Get() != nil }, func() { reload(false) })
+	readFeedback("Shell PATH", failure, busy, func() bool { return value.Get() != nil }, func() { reload(true) })
 	ui.Show(func() bool { return result.Get() != "" }, func() {
 		ui.Text(result).Style(style.BreakAll(true)).Role(ui.RoleStatus)
 	})

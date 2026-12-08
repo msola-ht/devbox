@@ -47,7 +47,7 @@ func setPalette(theme *ui.Theme, background, text, surface, hover, border, muted
 	theme.Focus, theme.Danger, theme.Radius = focus, danger, radius
 }
 
-func themeButton() {
+func themeButton(prefs *Preferences) {
 	ctx := ui.Current()
 	label := func() string {
 		if ctx.Theme().Dark {
@@ -57,10 +57,12 @@ func themeButton() {
 	}
 	ui.Button("").Label(label).Tooltip(label).Style(iconButtonStyle).OnClick(func() {
 		if ctx.Theme().Dark {
-			mygo.Theme.SetSource(mygo.ThemeLight)
+			prefs.Theme = mygo.ThemeLight
 		} else {
-			mygo.Theme.SetSource(mygo.ThemeDark)
+			prefs.Theme = mygo.ThemeDark
 		}
+		mygo.Theme.SetSource(prefs.Theme)
+		prefs.save()
 	}).Children(func() {
 		ui.Icon(func() *ui.SVG {
 			if ctx.Theme().Dark {
