@@ -21,6 +21,7 @@ const (
 	sidebarCollapsed = 48
 	sidebarRail      = 4
 	pagePadding      = 16
+	overviewTwoCol   = 768
 )
 
 type pageDefinition struct {
@@ -69,12 +70,12 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		}
 		return sidebarCollapsed
 	}
-	overviewWide := func() bool {
+	contentWidth := func() float32 {
 		width := size.Get().Width - 2*pagePadding
 		if !compact.Get() {
-			width -= sidebarWidth() + sidebarRail
+			width -= sidebarWidth() + 1 + sidebarRail
 		}
-		return width >= 768
+		return max(0, width)
 	}
 	title := func() string {
 		for _, item := range pages {
@@ -85,6 +86,10 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		return ""
 	}
 	closeDrawer := func() { drawer.Set(false) }
+	openSettings := func() {
+		page.Set(settingsPage)
+		closeDrawer()
+	}
 	shortcut := ui.Ctrl
 	if runtime.GOOS == "darwin" {
 		shortcut = ui.Cmd
@@ -111,24 +116,26 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		ui.Shortcut(shortcut, ui.KeyB, toggle)
 		ui.Show(func() bool { return !compact.Get() }, func() {
-			ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX)).Children(func() {
-				navigation(page, sidebar.Get, scope, proxySettings, nil)
+			ui.Column().Style(
+				style.Width(sidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX),
+			).Children(func() {
+				navigation(page, sidebar.Get, scope, proxySettings, nil, openSettings)
 			})
-			ui.Button("").Label("切换侧栏").AccessHidden(true).
-				Style(style.Width(sidebarRail), style.Padding(0), style.Radius(0), style.BorderWidth(0),
-					style.NoShrink(true), style.Background(style.Palette.Border),
-					style.Hover(style.Background(style.Palette.BorderStrong))).
-				OnClick(toggleSidebar)
+			ui.Box().AccessHidden(true).Style(style.Width(1), style.NoShrink(true), style.Background(style.Palette.Border))
+			ui.ButtonBase().Label("切换侧栏").TabStop(false).AccessHidden(true).
+				Style(
+					style.Width(sidebarRail), style.Padding(0), style.Radius(0), style.BorderWidth(0),
+					style.NoShrink(true), style.Background(style.Transparent), style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(style.Palette.BorderStrong)),
+				).OnClick(toggleSidebar)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle, prefs, func() {
 				ui.Show(func() bool { return compact.Get() && !drawer.Get() }, func() {
-					ui.Row().Style(style.MaxWidth(160), style.MinWidth(0)).Children(func() {
-						scope.switcher(func() bool { return true }, nil)
-					})
+					scope.switcher(func() bool { return true }, true, nil)
 				})
 				if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-					workspaceTerminalButton(terminal, scope, terminalSaving)
+					workspaceTerminalButton(terminal, scope, terminalSaving, func() bool { return size.Get().Width >= 560 })
 				}
 			})
 			ui.Divider()
@@ -137,19 +144,19 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 					ui.DynamicOn(page.Get, func(active string) {
 						switch active {
 						case "overview":
-							overview(system, env, overviewWide)
+							overview(system, env, contentWidth)
 						case settingsPage:
 							ui.Column().Style(style.Align(style.Stretch), style.Gap(16)).Children(func() {
-								proxySettings.panel()
+								proxySettings.panel(contentWidth)
 								if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 									terminalPanel()
 								}
 							})
 						case "tools":
 							ui.Show(scope.restoring, func() {
-								ui.Text("正在恢复工作区…").Role(ui.RoleStatus)
+								ui.Text("正在恢复工作区…").Role(ui.RoleStatus).Style(cardDescStyle)
 							}, func() {
-								developmentTools(tools, shell, scope.project, toolChanges)
+								developmentTools(tools, shell, scope.project, scope.openDirectory, contentWidth, toolChanges)
 							})
 						}
 					})
@@ -158,20 +165,28 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		})
 		mobile.Drawer(drawer, mobile.DrawerOptions{Width: 288}, func() {
 			ui.Column().OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
-				Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
-				navigation(page, func() bool { return true }, scope, proxySettings, closeDrawer)
+				Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
+				navigation(page, func() bool { return true }, scope, proxySettings, closeDrawer, openSettings)
 			})
 		})
 	})
 }
 
-func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceScope, settings *proxySettings, choose func()) {
+func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceScope, settings *proxySettings, choose, openSettings func()) {
 	ui.Column().Role(ui.RoleComplementary).Label("侧栏").
 		Style(style.Grow(1), style.Align(style.Stretch), style.Background(sidebarBackground)).
 		Children(func() {
-			ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() { scope.switcher(expanded, choose) })
+			ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() {
+				scope.switcher(expanded, false, choose)
+			})
 			var nav ui.Element
 			nav = ui.Sidebar(page, func() {
+				ui.Show(expanded, func() {
+					ui.Text("控制台").Style(
+						style.FontSize(12), style.FontWeight(style.Medium),
+						style.TextColor(style.Palette.TextMuted), style.Padding(4, 8),
+					)
+				})
 				for _, item := range pages {
 					el := ui.SidebarItem(item.id, item.icon, item.label).
 						Label(item.label).Tooltip(func() string {
@@ -179,7 +194,12 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 							return ""
 						}
 						return item.label
-					}).Style(style.MinHeight(32), style.Radius(8))
+					}).Style(style.Radius(8), style.Dynamic(func() style.Attr {
+						if !expanded() {
+							return style.Of(style.Width(32), style.Height(32), style.Padding(6, 8), style.Gap(0), style.AlignSelf(style.Center))
+						}
+						return style.MinHeight(32)
+					}))
 					if choose != nil {
 						el.OnClick(func() {
 							if page.Peek() == item.id {
@@ -195,7 +215,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Background(style.Transparent),
 			)
 			ui.Divider()
-			settings.switcher(expanded, choose)
+			settings.switcher(expanded, choose, openSettings)
 		})
 }
 
@@ -214,8 +234,8 @@ func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Mod
 	}
 	ui.Row().Style(style.Height(height), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(8)).
 		Children(func() {
-			ui.Button("").Label(label).Tooltip(func() string { return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")" }).
-				Style(iconButtonStyle).OnClick(toggle).Children(func() {
+			ui.ButtonBase().Label(label).Tooltip(func() string { return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")" }).
+				Style(iconBox28, btnGhost).OnClick(toggle).Children(func() {
 				ui.Icon(sidebarIcon).AccessHidden(true).Style(style.Width(16), style.Height(16))
 			})
 			ui.Box().Style(style.Width(1), style.Height(16), style.Background(style.Palette.Border))

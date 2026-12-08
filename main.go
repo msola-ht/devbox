@@ -66,7 +66,7 @@ func main() {
 			UseContentSize:  true,
 			MinWidth:        480,
 			MinHeight:       360,
-			BackgroundColor: "light-dark(#f6f7f9, #0f1115)",
+			BackgroundColor: "light-dark(#ffffff, #0a0a0a)",
 			Content:         desktop.Content(proxyService, systemService, envService, terminalService, toolsService, shellService, preferences, toolChanges),
 		}
 		window := mygo.NewWindow(options)

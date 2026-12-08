@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspaceScope, saving *ui.Signal[bool]) {
+func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspaceScope, saving *ui.Signal[bool], showLabel func() bool) {
 	project := scope.project
 	window := ui.Current()
 	lifetime, closeWindow := context.WithCancel(context.Background())
@@ -43,8 +43,25 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 		}
 		return label()
 	}
-	ui.Button("").Label(label).Tooltip(hint).Style(iconButtonStyle).
-		AccessDisabled(func() bool { return project.Get() == "" || scope.busy.Get() || saving.Get() || status.Get() != "" }).
+	unavailable := func() bool {
+		return project.Get() == "" || scope.busy.Get() || saving.Get() || status.Get() != ""
+	}
+	ui.ButtonBase().Label(label).Tooltip(hint).
+		AccessDisabled(unavailable).
+		Style(btnSm, btnOutline, style.Dynamic(func() style.Attr {
+			var attrs []style.Attr
+			if !showLabel() {
+				attrs = append(attrs, style.Width(28), style.Height(28), style.Padding(0))
+			}
+			if unavailable() {
+				attrs = append(attrs,
+					style.Opacity(0.5), style.Cursor(style.CursorDefault),
+					style.Hover(style.Background(inputBackground)),
+					style.Pressed(style.Background(inputBackground)),
+				)
+			}
+			return style.Of(attrs...)
+		})).
 		OnClick(func() {
 			path := project.Peek()
 			if path == "" || scope.busy.Peek() || saving.Peek() || status.Peek() != "" {
@@ -111,9 +128,12 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 			}()
 		}).Children(func() {
 		ui.Show(func() bool { return status.Get() != "" || saving.Get() }, func() {
-			ui.Spinner().AccessHidden(true).Style(style.Width(16), style.Height(16))
+			ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
 		}, func() {
-			ui.Icon(terminalIcon).AccessHidden(true).Style(style.Width(16), style.Height(16))
+			ui.Icon(terminalIcon).AccessHidden(true).Style(style.Width(14), style.Height(14))
+		})
+		ui.Show(showLabel, func() {
+			ui.Text("终端").Style(style.SingleLine(true))
 		})
 	})
 }

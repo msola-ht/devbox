@@ -154,7 +154,7 @@ flowchart TD
 
 Go 在 [devtools](internal/devtools/index.md) 内共用 `ToolDetection`、命令查找和命令执行。[发现与编排](internal/devtools/discovery.go) 按 Devbox 进程的 `PATH` 顺序收集绝对目录中的入口，再加入工具及平台特有的路径。Windows 补查注册表中的当前用户和系统 PATH、WinGet 链接目录、应用执行别名和 Python 官方注册路径。Linux 补查 `/usr/bin`，uv 和 pnpm 也检查用户的 `~/.local/bin`。每项检测最多并行探测四个入口，按发现顺序返回 `ToolDetection[]`。单个入口的失败随结果返回。相同入口只探测一次，指向同一实际路径且版本相同的成功结果只显示首次命中的一条。Python 按探测返回的解释器路径区分环境。
 
-卡片显示首个可用结果，全部不可用时显示首条。展开「其他检测结果」可查看其余入口、版本、来源和失败原因。有路径的条目提供复制操作。
+卡片显示首个可用结果，全部不可用时显示首条。存在多条结果时点击数量按钮打开检测结果弹窗查看其余入口、版本、来源和失败原因。有路径的条目提供复制操作。
 
 Go 根据已知位置及解析符号链接后的实际路径识别来源。[通用来源判定](internal/devtools/source.go) 支持 macOS 系统命令、Apple 开发工具和 Homebrew 默认 Cellar。Windows PowerShell 的系统入口标注为系统自带。Python 按基础解释器归属标注来源，虚拟环境的路径与独立结果保留。Node.js 无法归属时显示「未知」，其他工具在来源字段为空时省略来源。
 
