@@ -226,8 +226,8 @@ func navigation(page *ui.Signal[string], expanded func() bool, progress *ui.Anim
 					for _, item := range pages {
 						el := ui.SidebarItem(item.id, item.icon, item.label).Label(item.label).Style(
 							style.Width(style.Fill), style.Height(32), style.MinWidth(0),
-							style.Padding(6, 8), style.Radius(8), style.Overflow(style.Clip),
-							ui.Animate(basenova.ColorTransition),
+							style.Padding(6, 8), style.Radius(8), style.NoShrink(true),
+							style.Overflow(style.Clip),
 						)
 						if expanded != nil {
 							el.Tooltip(func() string {
