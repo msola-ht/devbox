@@ -65,16 +65,12 @@ func infoCard(title, staleMessage string, columns func() int, read func(context.
 				basenova.RefreshButton("刷新"+title, busy, refresh, basenova.VariantGhost)
 			})
 			ui.Show(func() bool { return failure.Get() != "" }, func() {
-				basenova.Alert(basenova.AlertDestructive, func() string {
+				basenova.AlertAction(basenova.AlertDestructive, func() string {
 					if fields.Get() != nil {
 						return staleMessage
 					}
 					return "暂时无法读取" + title + "。"
-				}, "重试", func() {
-					if !busy() {
-						refresh()
-					}
-				})
+				}, "重试", busy, refresh)
 			})
 			ui.Show(func() bool { return fields.Get() == nil && busy() }, func() {
 				ui.Column().Role(ui.RoleStatus).Label("正在读取" + title).Style(style.Align(style.Stretch)).Children(func() {

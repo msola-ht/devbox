@@ -103,7 +103,7 @@ func workspaceNodeActions(service *devtools.Service, project string, result devt
 		}
 		if options.PreviousIssue != nil {
 			issue := options.PreviousIssue
-			basenova.Alert(basenova.AlertDefault, func() string { return issue.Message }, "重新检测", refresh)
+			basenova.AlertAction(basenova.AlertDefault, func() string { return issue.Message }, "重新检测", disabled, refresh)
 			if issue.Path != "" {
 				basenova.IconTextButton("复制备份路径", basenova.IconCopy, basenova.SizeXS, basenova.VariantGhost).
 					Style(style.AlignSelf(style.Start)).
@@ -201,7 +201,7 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 			})
 		}
 		if options.BackupMessage != "" {
-			basenova.Alert(basenova.AlertDefault, func() string { return options.BackupMessage }, "重新检测", refresh)
+			basenova.AlertAction(basenova.AlertDefault, func() string { return options.BackupMessage }, "重新检测", disabled, refresh)
 		}
 		if len(options.Backups) > 0 {
 			ui.Divider()

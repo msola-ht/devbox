@@ -242,7 +242,7 @@ func (p *proxySettings) panel(contentWidth func() float32) {
 			basenova.CardHeader("网络代理", "适用于应用内下载与受管工具安装，不修改系统或包管理器全局配置", nil)
 			ui.Show(func() bool { return p.saved.Get() == nil }, func() {
 				ui.Show(func() bool { return p.readError.Get() != "" }, func() {
-					basenova.Alert(basenova.AlertDestructive, p.readError.Get, "重试", p.load)
+					basenova.AlertAction(basenova.AlertDestructive, p.readError.Get, "重试", p.busy.Get, p.load)
 				}, func() {
 					ui.Show(p.busy, func() {
 						ui.Column().Role(ui.RoleStatus).Label("正在读取代理设置").Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
@@ -365,32 +365,33 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 				ui.Column().Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 					ui.Column().Style(style.Gap(6)).Children(func() {
 						ui.Text("代理地址").Style(basenova.FieldLabelStyle)
-						ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-							for _, preset := range proxyPresets {
-								ui.ButtonBase().Label(preset).
-									Checked(func() bool { return !customAddress.Get() && strings.TrimSpace(address.Get()) == preset }).
-									Disabled(p.busy).
-									BaseStyle(basenova.ChoiceStyle(basenova.SizeSM)).
-									Style(basenova.MonoStyle).
-									OnClick(func() {
-										customAddress.Set(false)
-										address.Set(preset)
-										clearInputFeedback()
-									}).Children(func() {
-									ui.Text(preset).Style(style.SingleLine(true))
-								})
-							}
-							ui.ButtonBase().Label("自定义").
-								Checked(customAddress).
-								Disabled(p.busy).
-								BaseStyle(basenova.ChoiceStyle(basenova.SizeSM)).
-								OnClick(func() {
+						const customAddressChoice = "__custom__"
+						presetChoices := make([]basenova.RadioChoice, 0, len(proxyPresets)+1)
+						for _, preset := range proxyPresets {
+							presetChoices = append(presetChoices, basenova.RadioChoice{Value: preset, Label: preset, Mono: true})
+						}
+						presetChoices = append(presetChoices, basenova.RadioChoice{Value: customAddressChoice, Label: "自定义"})
+						basenova.RadioChoiceGroup(
+							func() string {
+								if customAddress.Get() {
+									return customAddressChoice
+								}
+								return strings.TrimSpace(address.Get())
+							},
+							"代理地址",
+							presetChoices,
+							basenova.SizeSM,
+							p.busy.Get,
+							func(choice string) {
+								if choice == customAddressChoice {
 									customAddress.Set(true)
-									clearInputFeedback()
-								}).Children(func() {
-								ui.Text("自定义").Style(style.SingleLine(true))
-							})
-						})
+								} else {
+									customAddress.Set(false)
+									address.Set(choice)
+								}
+								clearInputFeedback()
+							},
+						)
 					})
 					ui.Show(customAddress, func() {
 						basenova.Field("", "HTTP 与 SOCKS5 使用同一代理地址，暂不支持认证信息", addressError.Get, func() {

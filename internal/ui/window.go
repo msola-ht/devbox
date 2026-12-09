@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"runtime"
 
 	"devbox/internal/devtools"
@@ -45,6 +46,8 @@ func Content(service *proxy.Service, system *systeminfo.Service, env *runtimeenv
 func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimeenv.Service, terminal *workspaceterminal.Service, tools *devtools.Service, shell *shellenv.Service, prefs *Preferences, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
 	basenova.Setup()
 	ctx := ui.Current()
+	windowLifetime, cancelWindow := context.WithCancel(context.Background())
+	ui.OnCleanup(cancelWindow)
 	size := ctx.Size()
 	compact := ui.NewMemo(func() bool { return size.Get().Width < 768 })
 	page := ui.NewSignal(prefs.Page)
@@ -164,14 +167,14 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 									})
 								})
 							}, func() {
-								developmentTools(tools, shell, scope.project, scope.openDirectory, contentWidth, toolChanges)
+								developmentTools(windowLifetime, tools, shell, scope.project, scope.openDirectory, contentWidth, toolChanges)
 							})
 						}
 					})
 				})
 			})
 		})
-		mobile.Drawer(drawer, mobile.DrawerOptions{Width: 288}, func() {
+		mobile.Drawer(drawer, mobile.DrawerOptions{Width: sidebarExpanded}, func() {
 			ui.Column().OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
 				Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
 				navigation(page, func() bool { return true }, scope, proxySettings, closeDrawer, openSettings)
@@ -222,7 +225,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Background(style.Transparent),
 			)
 			ui.Divider()
-			settings.switcher(expanded, func() bool { return page.Get() == settingsPage }, choose, openSettings)
+			settings.switcher(expanded, func() bool { return page.Peek() == settingsPage }, choose, openSettings)
 		})
 }
 

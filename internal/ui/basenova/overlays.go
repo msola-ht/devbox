@@ -73,7 +73,7 @@ func Dialog(open *ui.Signal[bool], title, subtitle string, body, footer func()) 
 
 // ConfirmDialog renders a Base Nova modal confirmation dialog matching Dialog's chrome.
 // Outside clicks are swallowed without dismissing or clearing focus; Escape dismisses and returns focus.
-func ConfirmDialog(open *ui.Signal[bool], title, message, cancelLabel, confirmLabel string, destructive bool, onConfirm func()) {
+func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, message M, cancelLabel C, confirmLabel K, destructive bool, onConfirm func()) {
 	window := ui.Current()
 	closeDialog := func() { open.Set(false) }
 	ui.Show(open.Get, func() {
@@ -102,16 +102,20 @@ func ConfirmDialog(open *ui.Signal[bool], title, message, cancelLabel, confirmLa
 					CardFooter(func() {
 						ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 							// Cancel is placed first so Modal() focuses it by default while preserving focusVisible.
-							Button(cancelLabel, SizeSM, VariantOutline).OnClick(closeDialog)
+							ui.ButtonBase().Label(cancelLabel).BaseStyle(ButtonStyle(SizeSM, VariantOutline)).OnClick(closeDialog).Children(func() {
+								ui.Text(cancelLabel).Style(style.SingleLine(true))
+							})
 							variant := VariantPrimary
 							if destructive {
 								variant = VariantDestructive
 							}
-							Button(confirmLabel, SizeSM, variant).OnClick(func() {
+							ui.ButtonBase().Label(confirmLabel).BaseStyle(ButtonStyle(SizeSM, variant)).OnClick(func() {
 								closeDialog()
 								if onConfirm != nil {
 									onConfirm()
 								}
+							}).Children(func() {
+								ui.Text(confirmLabel).Style(style.SingleLine(true))
 							})
 						})
 					}).Style(style.NoShrink(true))

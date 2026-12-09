@@ -201,6 +201,7 @@ type RadioChoice struct {
 	Value    string
 	Label    string
 	Disabled bool
+	Mono     bool
 }
 
 // RadioChoiceGroup renders a controlled outline radio group supporting custom sizes,
@@ -220,7 +221,7 @@ func RadioChoiceGroup(selected func() string, label string, options []RadioChoic
 			isDisabled := func() bool {
 				return option.Disabled || (disabled != nil && disabled())
 			}
-			ui.ButtonBase().Role(ui.RoleRadio).Label(text).
+			btn := ui.ButtonBase().Role(ui.RoleRadio).Label(text).
 				Checked(func() bool { return selected() == option.Value }).
 				Disabled(isDisabled).
 				BaseStyle(ChoiceStyle(size)).
@@ -231,10 +232,13 @@ func RadioChoiceGroup(selected func() string, label string, options []RadioChoic
 					if onSelect != nil {
 						onSelect(option.Value)
 					}
-				}).
-				Children(func() {
-					ui.Text(text).Style(style.SingleLine(true))
 				})
+			if option.Mono {
+				btn.Style(MonoStyle)
+			}
+			btn.Children(func() {
+				ui.Text(text).Style(style.SingleLine(true))
+			})
 		}
 	})
 }
@@ -286,15 +290,20 @@ func ProgressBar[V ui.FloatValue](value V) ui.Element {
 
 // Alert renders a bordered status banner with semantic icon and optional trailing action button.
 func Alert(kind AlertKind, message func() string, actionLabel string, onAction func()) {
-	renderAlert(kind, nil, message, actionLabel, onAction)
+	renderAlert(kind, nil, message, actionLabel, nil, onAction)
+}
+
+// AlertAction renders a bordered status banner with a trailing action button that supports a reactive disabled state.
+func AlertAction(kind AlertKind, message func() string, actionLabel string, actionDisabled func() bool, onAction func()) {
+	renderAlert(kind, nil, message, actionLabel, actionDisabled, onAction)
 }
 
 // AlertWithTitle renders a bordered status banner with an optional bold title above the message.
 func AlertWithTitle(kind AlertKind, title, message func() string, actionLabel string, onAction func()) {
-	renderAlert(kind, title, message, actionLabel, onAction)
+	renderAlert(kind, title, message, actionLabel, nil, onAction)
 }
 
-func renderAlert(kind AlertKind, title, message func() string, actionLabel string, onAction func()) {
+func renderAlert(kind AlertKind, title, message func() string, actionLabel string, actionDisabled func() bool, onAction func()) {
 	icon, color := IconAlertCircle, style.Palette.Text
 	switch kind {
 	case AlertDestructive:
@@ -331,7 +340,15 @@ func renderAlert(kind AlertKind, title, message func() string, actionLabel strin
 			}
 		})
 		if actionLabel != "" && onAction != nil {
-			Button(actionLabel, SizeSM, VariantOutline).Style(style.AlignSelf(style.Center)).OnClick(onAction)
+			btn := Button(actionLabel, SizeSM, VariantOutline).Style(style.AlignSelf(style.Center)).OnClick(func() {
+				if actionDisabled != nil && actionDisabled() {
+					return
+				}
+				onAction()
+			})
+			if actionDisabled != nil {
+				btn.Disabled(actionDisabled)
+			}
 		}
 	})
 }

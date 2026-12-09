@@ -76,8 +76,10 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 			// Cancellation and handoff compete for the same preparation phase.
 			var preparing atomic.Bool
 			preparing.Store(true)
+			stopDelay := func() {}
 			cancelPreparation = func() {
 				if preparing.Swap(false) {
+					stopDelay()
 					cancel()
 					window.CloseToast(toastID)
 				}
@@ -94,7 +96,10 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 				}
 				window.AddToast(toast)
 			}
-			stopDelay := window.After(300*time.Millisecond, func() {
+			stopDelay = window.After(300*time.Millisecond, func() {
+				if lifetime.Err() != nil {
+					return
+				}
 				showProgress = true
 				updateToast()
 			})

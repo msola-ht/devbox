@@ -157,7 +157,6 @@ func toolManageDialog(
 	}
 	ui.Watch(open.Get, func(isOpen, _ bool) {
 		if isOpen {
-			syncNextRevision = false
 			confirmedRevision.Set(snapshotRevision())
 		}
 	})
@@ -167,7 +166,10 @@ func toolManageDialog(
 		}
 	})
 	ui.Watch(detection.Get, func(found, _ *[]devtools.ToolDetection) {
-		if syncNextRevision && found != nil && len(*found) > 0 {
+		if found == nil || len(*found) == 0 {
+			return
+		}
+		if syncNextRevision || (open.Peek() && confirmedRevision.Peek() == 0) {
 			syncNextRevision = false
 			confirmedRevision.Set(primaryDetection(*found).ProjectRevision)
 		}
@@ -336,7 +338,11 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 			})
 			basenova.IconTextButton("复制", basenova.IconCopy, basenova.SizeXS, basenova.VariantGhost).
 				Label("复制任务输出").Disabled(func() bool { return output() == "" }).
-				OnClick(func() { basenova.CopyText(window, output()) })
+				OnClick(func() {
+					if current := task.Peek(); current != nil && current.Output != "" {
+						basenova.CopyText(window, current.Output)
+					}
+				})
 		})
 		ui.ScrollView().TrackScroll(scroll).Label("任务输出").Style(
 			basenova.LogSurfaceStyle,

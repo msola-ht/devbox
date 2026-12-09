@@ -38,9 +38,9 @@ func toolPathDir(results []devtools.ToolDetection) string {
 	return ""
 }
 
-func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pathChange]) {
+func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, dir string, changes *ui.Signal[pathChange]) {
 	window := ui.Current()
-	lifetime, cancel := context.WithCancel(context.Background())
+	lifetime, cancel := context.WithCancel(windowLifetime)
 	ui.OnCleanup(cancel)
 	value, failure, busy, reload := pageRead(func(ctx context.Context, refresh bool) (shellenv.PathStatus, error) {
 		return service.GetPathStatus(ctx, dir, refresh)
@@ -153,8 +153,11 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 								if removing {
 									write = service.RemovePath
 								}
-								next, err := write(lifetime, dir)
+								next, err := write(windowLifetime, dir)
 								window.Post(func() {
+									if windowLifetime.Err() != nil {
+										return
+									}
 									successMsg := "已写入 Shell 配置，新开终端生效。"
 									toastMsg := "已写入 Shell 配置。"
 									if removing {

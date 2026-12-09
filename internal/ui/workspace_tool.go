@@ -16,25 +16,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func developmentTools(service *devtools.Service, shell *shellenv.Service, project *ui.Signal[string], openDir func(string), contentWidth func() float32, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
-	options, _, loading, _ := pageRead(func(context.Context, bool) (toolOptions, error) {
-		return toolOptions{service.GetToolInstallOptions(), service.GetScopedToolInstallOptions()}, nil
-	})
-	ui.Show(loading, func() {
-		ui.Column().Role(ui.RoleStatus).Label("正在读取开发工具目录").Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
-			basenova.Skeleton(180, 18, 6)
-			basenova.Card(func() {
-				basenova.CardBody(func() {
-					basenova.Skeleton(120, 16, 6)
-					basenova.Skeleton(0, 14, 6)
-				})
-			})
-		})
-	})
-	ui.Dynamic(func() {
-		if catalog := options.Get(); catalog != nil {
-			toolCards(service, shell, project.Get(), openDir, contentWidth, *catalog, toolChanges)
-		}
+func developmentTools(windowLifetime context.Context, service *devtools.Service, shell *shellenv.Service, project *ui.Signal[string], openDir func(string), contentWidth func() float32, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
+	catalog := toolOptions{service.GetToolInstallOptions(), service.GetScopedToolInstallOptions()}
+	ui.DynamicOn(project.Get, func(activeProject string) {
+		toolCards(windowLifetime, service, shell, activeProject, openDir, contentWidth, catalog, toolChanges)
 	})
 }
 
@@ -65,7 +50,7 @@ func groupCardColumns(groupWidth float32, visibleCount int) int {
 	return min(cols, max(1, visibleCount))
 }
 
-func toolCards(service *devtools.Service, shell *shellenv.Service, project string, openDir func(string), contentWidth func() float32, catalog toolOptions, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
+func toolCards(windowLifetime context.Context, service *devtools.Service, shell *shellenv.Service, project string, openDir func(string), contentWidth func() float32, catalog toolOptions, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
 	refreshAll := ui.NewSignal(0)
 	availability := ui.NewSignalFunc(map[devtools.InstallTool]bool{}, maps.Equal)
 	checking := ui.NewSignalFunc(map[devtools.InstallTool]bool{}, maps.Equal)
@@ -73,7 +58,7 @@ func toolCards(service *devtools.Service, shell *shellenv.Service, project strin
 	pathChanges := ui.NewSignal(pathChange{})
 	seen := toolChanges.Peek()
 	ui.Watch(toolChanges.Get, func(change, _ *devtools.ToolEntriesChange) {
-		if change == seen {
+		if change == nil || change == seen {
 			return
 		}
 		seen = change
@@ -126,7 +111,7 @@ func toolCards(service *devtools.Service, shell *shellenv.Service, project strin
 			}, 16, style.Stretch, func() {
 				for _, tool := range group.tools {
 					scope, channels := catalog.forTool(tool.id, project)
-					toolCard(service, shell, tool, scope, channels, project == "", refreshAll, availability, checking, related, pathChanges)
+					toolCard(windowLifetime, service, shell, tool, scope, channels, project == "", refreshAll, availability, checking, related, pathChanges)
 				}
 			})
 		})
@@ -213,7 +198,7 @@ func toolCards(service *devtools.Service, shell *shellenv.Service, project strin
 	})
 }
 
-func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefinition, project string, channels []devtools.InstallChannel, globalView bool, refreshAll *ui.Signal[int], availability, checking *ui.Signal[map[devtools.InstallTool]bool], related map[devtools.InstallTool]func(), pathChanges *ui.Signal[pathChange]) {
+func toolCard(windowLifetime context.Context, service *devtools.Service, shell *shellenv.Service, tool toolDefinition, project string, channels []devtools.InstallChannel, globalView bool, refreshAll *ui.Signal[int], availability, checking *ui.Signal[map[devtools.InstallTool]bool], related map[devtools.InstallTool]func(), pathChanges *ui.Signal[pathChange]) {
 	window := ui.Current()
 	lifetime, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
@@ -314,28 +299,42 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 
 	openManage := ui.NewSignal(false)
 	openResults := ui.NewSignal(false)
+	confirmOpen := ui.NewSignal(false)
 	confirm := ui.NewSignal[*pendingConfirm](nil)
 	askConfirm := func(title, description, actionLabel string, submit func()) {
 		confirm.Set(&pendingConfirm{title: title, description: description, actionLabel: actionLabel, submit: submit})
+		confirmOpen.Set(true)
 	}
 
-	// Single top-level confirmation dialog outside detection DynamicOn so background re-detection never dismisses it.
-	ui.DynamicOn(confirm.Get, func(pending *pendingConfirm) {
-		if pending == nil {
-			return
-		}
-		open := ui.NewSignal(true)
-		ui.Watch(open.Get, func(now, _ bool) {
-			if !now && confirm.Peek() == pending {
-				confirm.Set(nil)
+	// Single top-level confirmation dialog mounted outside detection DynamicOn so Exit transitions complete cleanly.
+	basenova.ConfirmDialog(
+		confirmOpen,
+		func() string {
+			if p := confirm.Get(); p != nil {
+				return p.title
 			}
-		})
-		basenova.ConfirmDialog(open, pending.title, pending.description, "取消", pending.actionLabel, true, func() {
-			if !disabled() {
+			return ""
+		},
+		func() string {
+			if p := confirm.Get(); p != nil {
+				return p.description
+			}
+			return ""
+		},
+		"取消",
+		func() string {
+			if p := confirm.Get(); p != nil {
+				return p.actionLabel
+			}
+			return ""
+		},
+		true,
+		func() {
+			if pending := confirm.Peek(); pending != nil && !disabled() && pending.submit != nil {
 				pending.submit()
 			}
-		})
-	})
+		},
+	)
 	toolResultsDialog(openResults, tool, project != "", detection)
 	if !bundled {
 		toolManageDialog(openManage, service, tool, project, channels, globalView, detection, availability, nodeMajor, pythonVersion, task, submitting, disabled, refresh, start, askConfirm)
@@ -526,7 +525,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 				return ""
 			}, func(dir string) {
 				if dir != "" {
-					toolPathPanel(shell, dir, pathChanges)
+					toolPathPanel(windowLifetime, shell, dir, pathChanges)
 				}
 			})
 		}
