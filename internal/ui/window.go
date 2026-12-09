@@ -9,8 +9,8 @@ import (
 	"devbox/internal/runtimeenv"
 	"devbox/internal/shellenv"
 	"devbox/internal/systeminfo"
-	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
+	"heforge-mygoui-shadcn/basenova"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"

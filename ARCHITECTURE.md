@@ -9,7 +9,7 @@ Devbox 是 Go 服务驱动的 MyGo 原生桌面应用。`internal/ui` 负责界�
 ```mermaid
 flowchart TD
     Main[main.go / 应用生命周期] --> UI[internal/ui 原生界面]
-    UI --> BaseNova[internal/ui/basenova 主题与控件]
+    UI --> BaseNova[heforge-mygoui-shadcn/basenova 主题与控件]
     UI --> SystemInfo[systeminfo]
     UI --> DevTools[devtools]
     UI --> Proxy[proxy]
@@ -41,7 +41,7 @@ flowchart TD
 | --- | --- |
 | [`main.go`](main.go)、[`quit_guard.go`](quit_guard.go) | 组装服务、创建窗口、分派代理查询子命令并协调退出生命周期 |
 | [`internal/ui`](internal/ui/index.md) | 组合窗口、页面与业务控件；管理导航、表单草稿、当前展示值和请求状态 |
-| [`internal/ui/basenova`](internal/ui/basenova/index.md) | 零业务依赖的 Base Nova 主题和可复用原生控件，不依赖 Devbox 服务 |
+| [`heforge-mygoui-shadcn/basenova`](heforge-mygoui-shadcn/basenova/index.md) | 零业务依赖的 Base Nova 独立子模块与可复用原生控件，不依赖 Devbox 服务 |
 | [`internal/systeminfo`](internal/systeminfo/index.md)、[`internal/runtimeenv`](internal/runtimeenv/index.md) | 系统信息和运行环境读取 |
 | [`internal/devtools`](internal/devtools/index.md) | 工具检测、安装渠道、工作区发行管理和安装任务 |
 | [`internal/proxy`](internal/proxy/index.md) | 应用代理配置、路由解析与连接检查 |
@@ -80,7 +80,7 @@ flowchart TD
 | 产品目标、支持平台和工具范围 | [`DESIGN.md`](DESIGN.md) |
 | 系统信息与运行环境 | [`SYSTEM_INFO_DESIGN.md`](SYSTEM_INFO_DESIGN.md) |
 | 工具检测、渠道与任务 | [`DEVTOOLS_DESIGN.md`](DEVTOOLS_DESIGN.md) |
-| 原生界面系统与交互约束 | [`internal/ui/index.md`](internal/ui/index.md)、[`internal/ui/basenova/index.md`](internal/ui/basenova/index.md) |
+| 原生界面系统与交互约束 | [`internal/ui/index.md`](internal/ui/index.md)、[`heforge-mygoui-shadcn/basenova/index.md`](heforge-mygoui-shadcn/basenova/index.md) |
 | 工作区工具隔离 | [`WORKSPACE_NODE_DESIGN.md`](WORKSPACE_NODE_DESIGN.md)、[`WORKSPACE_PNPM_DESIGN.md`](WORKSPACE_PNPM_DESIGN.md)、[`WORKSPACE_PYTHON_DESIGN.md`](WORKSPACE_PYTHON_DESIGN.md)、[`WORKSPACE_GIT_DESIGN.md`](WORKSPACE_GIT_DESIGN.md) |
 | 工作区终端 | [`WORKSPACE_TERMINAL_DESIGN.md`](WORKSPACE_TERMINAL_DESIGN.md) |
 | 应用代理 | [`PROXY_DESIGN.md`](PROXY_DESIGN.md) |

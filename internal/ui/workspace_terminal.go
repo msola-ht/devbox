@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
+	"heforge-mygoui-shadcn/basenova"
 
 	"github.com/egoist/mygo/ui"
 )

@@ -1,8 +1,8 @@
 # MyGo 原生界面
 
-由应用入口挂载为桌面默认窗口，组合 [Base Nova 组件库](basenova/index.md) 并直接调用 Go 业务服务。
+由应用入口挂载为桌面默认窗口，组合 [Base Nova 组件库](../../heforge-mygoui-shadcn/basenova/index.md) 并直接调用 Go 业务服务。
 
-- [basenova/](basenova/index.md) 独立于业务服务的 Base Nova 主题与原生基础控件包，可直接跨项目复用。
+- [heforge-mygoui-shadcn/basenova](../../heforge-mygoui-shadcn/basenova/index.md) 独立于业务服务的 Base Nova 主题与原生基础控件子模块，可直接跨项目复用。
 - [window.go](window.go) 组合顶栏、侧栏、主题切换、窄窗抽屉和页面。
 - [preferences.go](preferences.go) 读取和保存页面、主题、侧栏和工作区偏好。
 - [icons.go](icons.go) 提供 Devbox 业务专属的 Lucide 图标。

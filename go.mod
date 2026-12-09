@@ -11,7 +11,10 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.10
 	golang.org/x/net v0.59.0
 	golang.org/x/sys v0.48.0
+	heforge-mygoui-shadcn v0.0.0
 )
+
+replace heforge-mygoui-shadcn => ./heforge-mygoui-shadcn
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect

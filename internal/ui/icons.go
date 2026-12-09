@@ -1,6 +1,6 @@
 package desktop
 
-import "devbox/internal/ui/basenova"
+import "heforge-mygoui-shadcn/basenova"
 
 // Devbox-specific Lucide icons; generic kit icons live in package basenova.
 var (

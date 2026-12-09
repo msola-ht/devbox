@@ -17,7 +17,7 @@
 ## 多智能体协作与交接
 
 - 用户说「你是前端」或「你是后端」时，直接按指定角色开工。先读 `docs/collab/README.md` 和双方交接文档，再处理用户指定的任务及与其相关的交接事项。用户只指定角色时，先处理交接文档里已明确交给该角色、且在现有授权范围内的事项。没有可处理事项时，简要告知当前状态。
-- 前端负责 `internal/ui/` 和 `docs/collab/frontend.md`。后端负责应用入口、业务 Go 服务和 `docs/collab/backend.md`。双方只读对方负责的文件。共享文件需要改动时，由双方明确一方负责写入。
+- 前端负责 `internal/ui/`、`heforge-mygoui-shadcn/` 和 `docs/collab/frontend.md`。后端负责应用入口、业务 Go 服务和 `docs/collab/backend.md`。双方只读对方负责的文件。共享文件需要改动时，由双方明确一方负责写入。
 - 只把仍需跨端处理的问题、答复、阻塞和待接入变更记入自己的交接文档。沿用原条目的标题，注明对方下一步要做什么。由提出事项的一方维护原条目状态。`[待确认]` 表示等答复，`[待适配]` 表示可以接入；完成后移除条目，不把结项流水留在当前状态中。阻塞时继续推进独立工作。
 - 接入前核对 Go 接口和最新答复。改动接口签名或返回类型时，核对所有调用方并记录改动、接入方式和所在分支或提交。长期行为契约维护在 [架构文档](ARCHITECTURE.md) 中。
 - 每次完成阶段性改动或回复跨端事项时，及时同步更新自己负责的交接文档：刷新当前状态，清理已完成和过时条目。稳定行为契约写入架构或领域文档，不另建重复审查日志。
@@ -38,13 +38,13 @@
 - 组件规范化、重构和功能修复以现有界面为基准，保留侧栏区域及展开与折叠尺寸、页头和分割线、内容区留白、卡片结构和控件位置。只有用户明确要求时才调整全局布局或增删界面区域。
 - 修改前核对受影响的界面结构和布局，修改后对照组件组合、尺寸与位置，按本文件的验证规则检查。
 - 优先组合 MyGo 内置控件。确需自定义控件时，先说明内置控件的具体缺口和影响，实施前取得用户的明确许可。
-- 新增或改动界面优先复用 [internal/ui/basenova](internal/ui/basenova/index.md) 的 Base Nova 主题、正交按钮与容器样式（基于 `Element.BaseStyle` 保留底层布局原语，尺寸令牌不夹带 `AlignSelf`，动态样式走 `.Style`）以及共享积木（卡片、按钮、输入框、表单字段、单选组、骨架屏、提示条、图标提示、截断路径、状态点、徽章、进度条、侧栏切换器、模态弹窗、确认弹窗与全局 Toast 视口），保持 `basenova` 零业务依赖以便跨项目复用，避免回退为未统一样式的裸控件。
-- 新增或扩展 `basenova` 组件按真实复用引入，不提前抽象零调用组件；业务页不绕过排版令牌硬编码 `style.FontSize(...)`，成功/警告/错误色统一走 `style.Palette.Success/Warning/Danger` 以联动高对比度主题；交互与浮层过渡使用 MyGo 原生 `ui.Animate`/`style.Enter`/`style.Exit`/`ui.LiveOpacity` 并遵循 `ReduceMotion`（`Skeleton` 置于可销毁作用域，仅动态图标挂载 `ContentTransition`）；涉及异步提交的选择控件采用受控签名，不叠加父子双重禁用，只读提示不夹带手型光标；改动后同步更新 `internal/ui/basenova/index.md` 并通过 `go build ./...`、`go vet ./...` 与 `go tool mygo vet .`。
+- 新增或改动界面优先复用 [heforge-mygoui-shadcn/basenova](heforge-mygoui-shadcn/basenova/index.md) 的 Base Nova 主题、正交按钮与容器样式（基于 `Element.BaseStyle` 保留底层布局原语，尺寸令牌不夹带 `AlignSelf`，动态样式走 `.Style`）以及共享积木（卡片、按钮、输入框、表单字段、单选组、骨架屏、提示条、图标提示、截断路径、状态点、徽章、进度条、侧栏切换器、模态弹窗、确认弹窗与全局 Toast 视口），保持 `basenova` 零业务依赖以便跨项目复用，避免回退为未统一样式的裸控件。
+- 新增或扩展 `basenova` 组件按真实复用引入，不提前抽象零调用组件；业务页不绕过排版令牌硬编码 `style.FontSize(...)`，成功/警告/错误色统一走 `style.Palette.Success/Warning/Danger` 以联动高对比度主题；交互与浮层过渡使用 MyGo 原生 `ui.Animate`/`style.Enter`/`style.Exit`/`ui.LiveOpacity` 并遵循 `ReduceMotion`（`Skeleton` 置于可销毁作用域，仅动态图标挂载 `ContentTransition`）；涉及异步提交的选择控件采用受控签名，不叠加父子双重禁用，只读提示不夹带手型光标；改动后同步更新 `heforge-mygoui-shadcn/basenova/index.md` 并通过 `go build ./...`、`go vet ./...`、`go tool mygo vet .`，改动子模块时同时运行 `(cd heforge-mygoui-shadcn && go build ./...)` 与 `go tool mygo vet ./heforge-mygoui-shadcn`。
 - 多列卡片与字段使用原生 CSS Grid（`style.Columns`），不以 Flex 换行拉伸替代；路径、地址与日志使用等宽字体（长路径配合 `TruncateMiddle().TooltipTruncated()`），计数与百分比使用 `tnum`；重操作与长日志收口进自适应最小窗口（`480×360`）的模态弹窗；破坏性确认框挂在动态刷新子树之外；轮询态控件按稳定结构键挂载并绑定响应式属性，避免周期重建丢焦点。
 
 ## MyGo UI 开发流程
 
-1. 按 Git 工作流确认基线和任务分支。实现依据是代码和[架构文档](ARCHITECTURE.md)，视觉与控件基准见 [Base Nova 目录索引](internal/ui/basenova/index.md)。
+1. 按 Git 工作流确认基线和任务分支。实现依据是代码和[架构文档](ARCHITECTURE.md)，视觉与控件基准见 [Base Nova 目录索引](heforge-mygoui-shadcn/basenova/index.md)。
 2. 沿页面到 Go 服务追踪正常行为、失败、取消、平台差异和主题布局。按协作规则明确写入人并同步跨层事项。
 3. 核对应用入口、状态归属、交互及平台构建。按任务约定复审时覆盖完整阶段，检查是否引入额外复杂度。修复后复核并更新文档，记录实际验证的平台和待验收项。
 

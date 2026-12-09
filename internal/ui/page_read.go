@@ -3,7 +3,7 @@ package desktop
 import (
 	"context"
 
-	"devbox/internal/ui/basenova"
+	"heforge-mygoui-shadcn/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"

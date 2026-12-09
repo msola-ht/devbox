@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
+	"heforge-mygoui-shadcn/basenova"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
