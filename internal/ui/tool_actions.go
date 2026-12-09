@@ -33,11 +33,11 @@ func toolStatusColor(status devtools.ToolStatus, scoped bool) style.Color {
 		if scoped {
 			return basenova.StatusScoped
 		}
-		return basenova.StatusSuccess
+		return style.Palette.Success
 	case "unverified", "execution_blocked":
-		return basenova.StatusWarning
+		return style.Palette.Warning
 	case "failed", "project_unavailable":
-		return basenova.StatusDanger
+		return style.Palette.Danger
 	default:
 		return basenova.StatusMuted
 	}
@@ -112,7 +112,7 @@ func showCompactToolResult(result devtools.ToolDetection) {
 		if result.Path != "" {
 			ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
 				if source != "" {
-					ui.Text(source + " ·").Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					ui.Text(source + " ·").Style(basenova.CardDescStyle, style.NoShrink(true))
 				}
 				ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 					basenova.TruncatedPath(result.Path, true)
@@ -122,7 +122,7 @@ func showCompactToolResult(result devtools.ToolDetection) {
 			ui.Text(source).Style(basenova.CardDescStyle)
 		}
 		if result.Status == "execution_blocked" && result.Message != "" {
-			ui.Text(result.Message).Style(style.FontSize(12), style.TextColor(basenova.StatusWarning), style.BreakAll(true))
+			ui.Text(result.Message).Style(basenova.CaptionStyle, style.TextColor(style.Palette.Warning), style.BreakAll(true))
 		}
 	case "failed", "project_unavailable":
 		msg := result.Message
@@ -138,7 +138,7 @@ func showCompactToolResult(result devtools.ToolDetection) {
 		if msg == "" {
 			msg = "发现未核验的工具入口，可打开管理弹窗确认。"
 		}
-		ui.Text(msg).Style(style.FontSize(12), style.TextColor(basenova.StatusWarning), style.BreakAll(true))
+		ui.Text(msg).Style(basenova.CaptionStyle, style.TextColor(style.Palette.Warning), style.BreakAll(true))
 	default:
 		msg := result.Message
 		if msg == "" {
@@ -156,7 +156,7 @@ func showToolResultItem(result devtools.ToolDetection, scoped bool) {
 			if result.Version != "" {
 				value += " · " + result.Version
 			}
-			ui.Text(value).Style(style.FontWeight(style.Medium), style.BreakAll(true))
+			ui.Text(value).Style(basenova.SubTitleStyle, style.BreakAll(true))
 			if source := toolSourceLabel(result.Source); source != "" {
 				ui.Text(source).Style(basenova.FieldLabelStyle)
 			}
@@ -169,7 +169,7 @@ func showToolResultItem(result devtools.ToolDetection, scoped bool) {
 			if result.Status == "failed" || result.Status == "project_unavailable" {
 				color = style.Palette.Danger
 			}
-			ui.Text(result.Message).Style(style.FontSize(12), style.TextColor(color), style.BreakAll(true))
+			ui.Text(result.Message).Style(basenova.CaptionStyle, style.TextColor(color), style.BreakAll(true))
 		}
 	})
 }
@@ -223,7 +223,7 @@ func globalToolActions(tool devtools.InstallTool, channels []devtools.InstallCha
 					})
 				}
 				if info.help != "" {
-					ui.Link("查看安装说明", "").Style(style.FontSize(12.5)).OnClick(func() {
+					basenova.IconTextButton("查看安装说明", externalLinkIcon, basenova.SizeSM, basenova.VariantGhost).OnClick(func() {
 						openHelpURL(window, info.help)
 					})
 				}

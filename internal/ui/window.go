@@ -154,7 +154,15 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 							})
 						case "tools":
 							ui.Show(scope.restoring, func() {
-								ui.Text("正在恢复工作区…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
+								ui.Column().Role(ui.RoleStatus).Label("正在恢复工作区").Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
+									basenova.Skeleton(220, 20, 6)
+									basenova.Card(func() {
+										basenova.CardBody(func() {
+											basenova.Skeleton(140, 16, 6)
+											basenova.Skeleton(0, 14, 6)
+										})
+									})
+								})
 							}, func() {
 								developmentTools(tools, shell, scope.project, scope.openDirectory, contentWidth, toolChanges)
 							})
@@ -183,8 +191,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 			nav = ui.Sidebar(page, func() {
 				ui.Show(expanded, func() {
 					ui.Text("控制台").Style(
-						style.FontSize(12), style.FontWeight(style.Medium),
-						style.TextColor(style.Palette.TextMuted), style.Padding(4, 8),
+						basenova.CaptionStyle, style.FontWeight(style.Medium), style.Padding(4, 8),
 					)
 				})
 				for _, item := range pages {
@@ -237,7 +244,7 @@ func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Mod
 			basenova.IconButton(label, func() string { return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")" }, sidebarIcon, 28, basenova.VariantGhost).
 				OnClick(toggle)
 			basenova.VDivider(16)
-			ui.Text(title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
+			ui.Text(title).Style(basenova.SubTitleStyle, style.SingleLine(true))
 			ui.Spacer()
 			actions()
 			themeButton(prefs)
@@ -252,7 +259,13 @@ func themeButton(prefs *Preferences) {
 		}
 		return "切换到深色主题"
 	}
-	ui.ButtonBase().Label(label).Tooltip(label).BaseStyle(basenova.IconButtonStyle(28, basenova.VariantGhost)).OnClick(func() {
+	icon := func() *ui.SVG {
+		if ctx.Theme().Dark {
+			return sunIcon
+		}
+		return moonIcon
+	}
+	basenova.IconButton(label, label, icon, 28, basenova.VariantGhost).OnClick(func() {
 		if ctx.Theme().Dark {
 			prefs.Theme = mygo.ThemeLight
 		} else {
@@ -260,12 +273,5 @@ func themeButton(prefs *Preferences) {
 		}
 		mygo.Theme.SetSource(prefs.Theme)
 		prefs.save()
-	}).Children(func() {
-		ui.Icon(func() *ui.SVG {
-			if ctx.Theme().Dark {
-				return sunIcon
-			}
-			return moonIcon
-		}).AccessHidden(true).Style(style.Width(15), style.Height(15))
 	})
 }

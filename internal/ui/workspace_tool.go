@@ -19,7 +19,17 @@ func developmentTools(service *devtools.Service, shell *shellenv.Service, projec
 	options, _, loading, _ := pageRead(func(context.Context, bool) (toolOptions, error) {
 		return toolOptions{service.GetToolInstallOptions(), service.GetScopedToolInstallOptions()}, nil
 	})
-	ui.Show(loading, func() { ui.Text("正在读取开发工具目录…").Role(ui.RoleStatus).Style(basenova.CardDescStyle) })
+	ui.Show(loading, func() {
+		ui.Column().Role(ui.RoleStatus).Label("正在读取开发工具目录").Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
+			basenova.Skeleton(180, 18, 6)
+			basenova.Card(func() {
+				basenova.CardBody(func() {
+					basenova.Skeleton(120, 16, 6)
+					basenova.Skeleton(0, 14, 6)
+				})
+			})
+		})
+	})
 	ui.Dynamic(func() {
 		if catalog := options.Get(); catalog != nil {
 			toolCards(service, shell, project.Get(), openDir, contentWidth, *catalog, toolChanges)
@@ -122,18 +132,16 @@ func toolCards(service *devtools.Service, shell *shellenv.Service, project strin
 						}
 					}
 					return fmt.Sprintf("已就绪 %d / %d 项工具", ready, totalTools)
-				}).Role(ui.RoleStatus).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), basenova.TabularStyle, style.NoShrink(true))
+				}).Role(ui.RoleStatus).Style(basenova.CardDescStyle, basenova.TabularStyle, style.NoShrink(true))
 				if project != "" {
 					basenova.VDivider(14)
 					ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0), style.Shrink(1)).Children(func() {
 						ui.Icon(folderIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
 						basenova.TruncatedPath(project, true)
 						if openDir != nil {
-							ui.ButtonBase().Label("在文件管理器中打开工作区").Tooltip("在文件管理器中打开").
-								BaseStyle(basenova.IconButtonStyle(24, basenova.VariantGhost)).
-								OnClick(func() { openDir(project) }).Children(func() {
-								ui.Icon(folderOpenIcon).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
-							})
+							basenova.IconButton("在文件管理器中打开工作区", "在文件管理器中打开", folderOpenIcon, 24, basenova.VariantGhost).
+								Style(style.TextColor(style.Palette.TextMuted)).
+								OnClick(func() { openDir(project) })
 						}
 					})
 				}
@@ -321,7 +329,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 							}
 						}
 						return tool.name
-					}).Style(style.FontSize(14), style.FontWeight(style.Medium), style.SingleLine(true), style.MinWidth(0), style.Shrink(1),
+					}).Style(basenova.SubTitleStyle, style.SingleLine(true), style.MinWidth(0), style.Shrink(1),
 						style.Dynamic(func() style.Attr {
 							if found := detection.Get(); found != nil && len(*found) > 0 {
 								if primaryDetection(*found).Status == "not_found" {
@@ -350,13 +358,11 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 							Tooltip(func() string { return fmt.Sprintf("查看全部 %s 条检测结果", count()) }).
 							BaseStyle(basenova.IconButtonStyle(28, basenova.VariantSecondary)).
 							OnClick(func() { openResults.Set(true) }).Children(func() {
-							ui.Text(count).Style(style.FontSize(12), style.FontWeight(style.Medium), basenova.TabularStyle)
+							ui.Text(count).Style(basenova.CaptionStyle, style.FontWeight(style.Medium), style.TextColor(style.Palette.Text), basenova.TabularStyle)
 						})
 					})
 					if bundled {
-						ui.Box().Focusable().Label("随工作区 Node.js 一并管理").Tooltip("随工作区 Node.js 一并管理").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-							ui.Icon(infoIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
-						})
+						basenova.IconHint("随工作区 Node.js 一并管理", "随工作区 Node.js 一并管理", infoIcon)
 					} else {
 						type actionButtonKind struct {
 							mode    uint8
@@ -455,7 +461,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 									return current.Message
 								}
 								return ""
-							}).Role(ui.RoleStatus).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+							}).Role(ui.RoleStatus).Style(basenova.CaptionStyle, style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 							ui.Show(func() bool {
 								current := task.Get()
 								return current != nil && current.DownloadPercent != nil
@@ -465,7 +471,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 										return fmt.Sprintf("%d%%", *current.DownloadPercent)
 									}
 									return ""
-								}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), basenova.TabularStyle, style.NoShrink(true))
+								}).Style(basenova.CaptionStyle, basenova.TabularStyle, style.NoShrink(true))
 							})
 						})
 						basenova.ProgressBar(func() float64 { return taskProgressValue(task.Get()) })
@@ -482,7 +488,7 @@ func toolCard(service *devtools.Service, shell *shellenv.Service, tool toolDefin
 								return current.Message
 							}
 							return "任务执行失败"
-						}).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						}).Style(basenova.CaptionStyle, style.TextColor(style.Palette.Danger), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 						basenova.Button("查看日志", basenova.SizeXS, basenova.VariantGhost).OnClick(func() { openManage.Set(true) })
 					})
 				})

@@ -73,7 +73,16 @@ func infoCard(title, staleMessage string, columns func() int, read func(context.
 				}, "重试", refresh)
 			})
 			ui.Show(func() bool { return fields.Get() == nil && busy() }, func() {
-				ui.Text("正在读取" + title + "…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
+				ui.Column().Role(ui.RoleStatus).Label("正在读取" + title).Style(style.Align(style.Stretch)).Children(func() {
+					basenova.Grid(columns, 12, style.Start, func() {
+						for range 4 {
+							ui.Column().Style(style.MinWidth(0), style.Gap(6)).Children(func() {
+								basenova.Skeleton(72, 12, 4)
+								basenova.Skeleton(0, 16, 6)
+							})
+						}
+					})
+				})
 			})
 			ui.DynamicOn(fields.Get, func(data *[]basenova.InfoField) {
 				if data == nil {

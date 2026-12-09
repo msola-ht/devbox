@@ -40,7 +40,7 @@ func systemProxyMenuStatus(service *proxy.Service) {
 			return "正在读取系统代理…"
 		}
 		return failure.Get()
-	}).Style(style.BreakAll(true), style.FontSize(12))
+	}).Style(basenova.CaptionStyle, style.BreakAll(true))
 }
 
 func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
@@ -66,7 +66,7 @@ func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
 	}
 	ui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
-			ui.Text("当前系统代理").Style(style.FontWeight(style.Medium))
+			ui.Text("当前系统代理").Style(basenova.SectionTitleStyle)
 			ui.Spacer()
 			basenova.RefreshButton("刷新系统代理状态", busy, refresh, basenova.VariantGhost)
 		})

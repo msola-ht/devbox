@@ -148,7 +148,7 @@ func (p *proxySettings) switcher(expanded func() bool, closeDrawer, openSettings
 				style.Dynamic(func() style.Attr {
 					if hasIssue() {
 						return style.Of(
-							style.Background(basenova.DestructiveSurface), style.BorderColor(basenova.DestructiveSurfaceHover),
+							style.Background(basenova.DestructiveSurface), style.BorderColor(style.Palette.Danger),
 							style.TextColor(style.Palette.Danger),
 						)
 					}
@@ -209,7 +209,14 @@ func (p *proxySettings) panel(contentWidth func() float32) {
 					basenova.Alert(basenova.AlertDestructive, p.readError.Get, "重试", p.load)
 				}, func() {
 					ui.Show(p.busy, func() {
-						ui.Text("正在读取代理设置…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
+						ui.Column().Role(ui.RoleStatus).Label("正在读取代理设置").Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
+							basenova.Skeleton(88, 16, 6)
+							ui.Row().Style(style.Gap(8)).Children(func() {
+								basenova.Skeleton(84, 32, 8)
+								basenova.Skeleton(84, 32, 8)
+								basenova.Skeleton(84, 32, 8)
+							})
+						})
 					}, func() {
 						basenova.Alert(basenova.AlertDestructive, func() string { return "代理配置文件无效或版本不兼容，可恢复默认设置。" }, "", nil)
 					})
@@ -295,7 +302,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 
 	ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(16), style.Align(style.Stretch)).Children(func() {
 		ui.Column().Style(style.Gap(8)).Children(func() {
-			ui.Text("代理模式").Style(style.FontWeight(style.Medium))
+			ui.Text("代理模式").Style(basenova.SectionTitleStyle)
 			basenova.Segmented(mode, "代理模式", proxyLabels, p.busy.Get, clearCheck)
 		})
 		ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeManual }, func() {
@@ -318,10 +325,10 @@ func (p *proxySettings) form(contentWidth func() float32) {
 						}
 					})
 				})
-				ui.Field("代理地址", func() {
+				basenova.Field("代理地址", "HTTP 与 SOCKS5 使用同一代理地址，例如 127.0.0.1:7890", func() {
 					basenova.TextInput(address).Placeholder("127.0.0.1:7890").OnChange(clearCheck).
 						Disabled(p.busy).Style(basenova.MonoStyle, style.Width(style.Fill), style.MaxWidth(360))
-				}).Description("HTTP 与 SOCKS5 使用同一代理地址，例如 127.0.0.1:7890")
+				})
 			})
 		})
 		ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeSystem }, func() {
@@ -373,7 +380,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 				p.write(p.service.Reset, "已恢复默认设置", apply)
 			})
 			ui.Show(isDirty, func() {
-				ui.Text("修改尚未保存").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Text("修改尚未保存").Style(basenova.CaptionStyle)
 			})
 		})
 		ui.Show(func() bool { return checkResult.Get() != "" }, func() {

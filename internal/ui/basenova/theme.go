@@ -3,6 +3,8 @@
 package basenova
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,25 +52,61 @@ var (
 	NavHighlightPressed     = style.LightDark(neutral(.93), neutral(.32))
 	MutedSurface            = style.LightDark(neutral(.97).Alpha(.6), neutral(.269).Alpha(.55))
 	InputBackground         = style.LightDark(style.Transparent, neutral(1).Alpha(.05))
-	StatusSuccess           = style.LightDark(style.Oklch(.627, .194, 149.214), style.Oklch(.696, .17, 162.48))
 	StatusScoped            = style.LightDark(style.Oklch(.623, .214, 259.815), style.Oklch(.707, .165, 254.624))
-	StatusWarning           = style.LightDark(style.Oklch(.769, .188, 70.08), style.Oklch(.795, .184, 86.047))
-	StatusDanger            = style.LightDark(style.Oklch(.577, .245, 27.325), style.Oklch(.704, .191, 22.216))
 	StatusMuted             = style.LightDark(neutral(.556).Alpha(.4), neutral(.708).Alpha(.4))
 	DestructiveSurface      = style.LightDark(style.Oklch(.577, .245, 27.325).Alpha(.10), style.Oklch(.704, .191, 22.216).Alpha(.20))
 	DestructiveSurfaceHover = style.LightDark(style.Oklch(.577, .245, 27.325).Alpha(.20), style.Oklch(.704, .191, 22.216).Alpha(.30))
 
 	// Typography & utility tokens.
 	CardTitleStyle    = style.Of(style.FontSize(15), style.FontWeight(style.Medium))
+	SubTitleStyle     = style.Of(style.FontSize(14), style.FontWeight(style.Medium))
 	CardDescStyle     = style.Of(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 	SectionTitleStyle = style.Of(style.FontSize(13.5), style.FontWeight(style.Medium))
 	FieldLabelStyle   = style.Of(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+	SmallBodyStyle    = style.Of(style.FontSize(12.5))
+	CaptionStyle      = style.Of(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	MonoStyle         = style.Font("monospace")
+	SmallMonoStyle    = style.Of(MonoStyle, style.FontSize(12))
 	TabularStyle      = style.FontFeatures("tnum")
+
+	// Motion presets (automatically respect system ReduceMotion preferences).
+	colorTransition = &ui.Transition{
+		Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut},
+		Colors:    true,
+	}
+	popoverTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 100 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+		Pose:         true,
+		Flip:         true,
+	}
+	overlayEnterTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 120 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+		Pose:         true,
+	}
+	backdropFadeTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 120 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+	}
+	toastTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 130 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+		Pose:         true,
+		Position:     true,
+	}
 
 	// Surface & container tokens.
 	CardShellStyle = style.Of(
-		style.Align(style.Stretch), style.Radius(14), style.Overflow(style.Clip),
+		style.Align(style.Stretch), style.Radius(12), style.Overflow(style.Clip),
 		style.Background(PanelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 	)
 	CardBodyStyle = style.Of(
@@ -83,11 +121,16 @@ var (
 		style.Radius(8), style.Background(InputBackground),
 		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 	)
+	LogSurfaceStyle = style.Of(
+		style.Padding(8, 10), style.Radius(8),
+		style.Background(MutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+	)
 
-	// Base layout for ButtonBase so BaseStyle preserves horizontal centering and NoShrink.
+	// Base layout for ButtonBase so BaseStyle preserves horizontal centering, NoShrink and color transitions.
 	buttonBaseLayout = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center),
 		style.Justify(style.Center), style.NoShrink(true),
+		ui.Animate(colorTransition),
 	)
 
 	btnMD = style.Of(
@@ -104,11 +147,9 @@ var (
 	)
 	iconBox28 = style.Of(
 		style.Width(28), style.Height(28), style.Padding(0), style.Radius(7),
-		style.Cursor(style.CursorPointer),
 	)
 	iconBox24 = style.Of(
 		style.Width(24), style.Height(24), style.Padding(0), style.Radius(6),
-		style.Cursor(style.CursorPointer),
 	)
 
 	btnPrimary = style.Of(
@@ -158,6 +199,7 @@ var (
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
 		style.Focused(style.BorderColor(style.Palette.Accent)),
 		style.Invalid(style.BorderColor(style.Palette.Danger)),
+		ui.Animate(colorTransition),
 	)
 
 	badgeBaseStyle = style.Of(
@@ -181,8 +223,13 @@ var (
 	tooltipStyle = style.Of(style.Radius(6), style.Padding(4, 8), style.FontSize(12))
 
 	popoverMenuOpts = ui.PopoverMenuButtonOptions{
-		Panel: style.Of(style.Radius(10), style.Padding(4)),
-		Item:  style.Of(style.Radius(6), style.Padding(5, 8)),
+		Panel: style.Of(
+			style.Radius(10), style.Padding(4),
+			ui.Animate(popoverTransition),
+			style.Enter(style.Opacity(0), style.Scale(0.97), style.Y(-4)),
+			style.Exit(style.Opacity(0), style.Scale(0.97), style.Y(-4)),
+		),
+		Item: style.Of(style.Radius(6), style.Padding(5, 8)),
 	}
 )
 
@@ -233,7 +280,7 @@ func IconButtonStyle(boxSize float32, variant ButtonVariant) style.Attr {
 	if boxSize <= 24 {
 		box = iconBox24
 	}
-	return style.Of(buttonBaseLayout, box, BtnVariant(variant))
+	return style.Of(buttonBaseLayout, box, style.Cursor(style.CursorPointer), BtnVariant(variant))
 }
 
 func iconSizeForButton(size ButtonSize) float32 {

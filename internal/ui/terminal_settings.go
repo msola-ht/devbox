@@ -44,45 +44,52 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 						return
 					}
 					selectedAvailable, anyAvailable := false, false
-					ui.Row().Role(ui.RoleRadioGroup).Label("工作区终端").FocusGroup(ui.Horizontal | ui.Vertical).
-						Style(style.Wrap(true), style.Gap(8)).Children(func() {
-						for _, option := range current.Options {
-							selected := current.Selected == option.ID
-							anyAvailable = anyAvailable || option.Available
-							selectedAvailable = selectedAvailable || selected && option.Available
-							label := option.Label
-							if !option.Available {
-								label += "（不可用）"
+					choices := make([]basenova.RadioChoice, len(current.Options))
+					labelsByID := make(map[string]string, len(current.Options))
+					for i, option := range current.Options {
+						anyAvailable = anyAvailable || option.Available
+						selectedAvailable = selectedAvailable || (current.Selected == option.ID && option.Available)
+						label := option.Label
+						if !option.Available {
+							label += "（不可用）"
+						}
+						choices[i] = basenova.RadioChoice{
+							Value:    option.ID,
+							Label:    label,
+							Disabled: !option.Available,
+						}
+						labelsByID[option.ID] = option.Label
+					}
+					selected := ui.NewSignal(current.Selected)
+					basenova.RadioChoiceGroup(
+						selected.Get,
+						"工作区终端",
+						choices,
+						basenova.SizeMD,
+						func() bool { return busy() || saving.Get() },
+						func(choiceID string) {
+							if choiceID == selected.Peek() || saving.Peek() {
+								return
 							}
-							ui.ButtonBase().Role(ui.RoleRadio).Label(label).
-								Checked(selected).
-								Disabled(func() bool { return !option.Available || busy() || saving.Get() }).
-								BaseStyle(basenova.ChoiceStyle(basenova.SizeMD)).
-								OnClick(func() {
-									if selected || saving.Peek() {
+							saving.Set(true)
+							go func() {
+								err := service.SaveTerminal(choiceID)
+								window.Post(func() {
+									if windowLifetime.Err() != nil {
 										return
 									}
-									saving.Set(true)
-									go func() {
-										err := service.SaveTerminal(option.ID)
-										window.Post(func() {
-											if windowLifetime.Err() != nil {
-												return
-											}
-											saving.Set(false)
-											if err != nil {
-												toastError(window, "保存工作区终端失败："+err.Error())
-												return
-											}
-											saveRevision.Update(func(revision int) int { return revision + 1 })
-											window.AddToast(ui.Toast{Title: "工作区终端已保存，下次打开时使用 " + option.Label + "。", Type: "success"})
-										})
-									}()
-								}).Children(func() {
-								ui.Text(label).Style(style.SingleLine(true))
-							})
-						}
-					})
+									saving.Set(false)
+									if err != nil {
+										toastError(window, "保存工作区终端失败："+err.Error())
+										return
+									}
+									selected.Set(choiceID)
+									saveRevision.Update(func(revision int) int { return revision + 1 })
+									window.AddToast(ui.Toast{Title: "工作区终端已保存，下次打开时使用 " + labelsByID[choiceID] + "。", Type: "success"})
+								})
+							}()
+						},
+					)
 					ui.Show(saving, func() {
 						ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))

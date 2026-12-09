@@ -190,16 +190,16 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 		if len(options.Backups) > 0 {
 			ui.Divider()
 			ui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
-				ui.Text("已保留的环境").Style(style.FontWeight(style.Medium))
+				ui.Text("已保留的环境").Style(basenova.SectionTitleStyle)
 				for _, backup := range options.Backups {
 					ui.Row().Style(basenova.ItemSurfaceStyle, style.Wrap(true), style.Align(style.Center), style.Gap(8), style.Padding(8, 10)).Children(func() {
 						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 							ui.Text(fmt.Sprintf("Python %s · %s", backup.Version, time.UnixMilli(backup.SavedAt).Format("2006-01-02 15:04"))).
-								Style(style.FontSize(12.5), style.FontWeight(style.Medium), basenova.TabularStyle)
+								Style(basenova.SmallBodyStyle, style.FontWeight(style.Medium), basenova.TabularStyle)
 							if backup.Deleting {
-								ui.Text("删除未完成").Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+								ui.Text("删除未完成").Style(basenova.CaptionStyle, style.TextColor(style.Palette.Danger))
 							} else if !backup.Available {
-								ui.Text("基础解释器不可用").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+								ui.Text("基础解释器不可用").Style(basenova.CaptionStyle)
 							}
 						})
 						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {

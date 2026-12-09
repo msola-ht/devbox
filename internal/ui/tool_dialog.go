@@ -134,7 +134,7 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 					return current.Message
 				}
 				return ""
-			}).Role(ui.RoleStatus).Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5), style.BreakAll(true), style.Dynamic(func() style.Attr {
+			}).Role(ui.RoleStatus).Style(style.Grow(1), style.MinWidth(0), basenova.SmallBodyStyle, style.BreakAll(true), style.Dynamic(func() style.Attr {
 				if current := task.Get(); current != nil && current.Status == "failed" {
 					return style.TextColor(style.Palette.Danger)
 				}
@@ -149,7 +149,7 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 						return fmt.Sprintf("%d%%", *current.DownloadPercent)
 					}
 					return ""
-				}).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), basenova.TabularStyle, style.NoShrink(true))
+				}).Style(basenova.CaptionStyle, basenova.TabularStyle, style.NoShrink(true))
 			})
 		})
 		ui.Show(func() bool { return taskActive(task.Get()) }, func() {
@@ -165,8 +165,7 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 				OnClick(func() { basenova.CopyText(window, output()) })
 		})
 		ui.ScrollView().TrackScroll(scroll).Label("任务输出").Style(
-			style.Padding(8, 10), style.Radius(8),
-			style.Background(basenova.MutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+			basenova.LogSurfaceStyle,
 			style.Dynamic(func() style.Attr {
 				if window.Size().Get().Height < 520 {
 					return style.Height(112)
@@ -182,7 +181,7 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 					return "等待输出…"
 				}
 				return "暂无输出"
-			}).Style(basenova.MonoStyle, style.FontSize(12), style.BreakAll(true), style.Dynamic(func() style.Attr {
+			}).Style(basenova.SmallMonoStyle, style.BreakAll(true), style.Dynamic(func() style.Attr {
 				if output() == "" {
 					return style.TextColor(style.Palette.TextMuted)
 				}

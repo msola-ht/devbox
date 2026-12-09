@@ -1,6 +1,9 @@
 package basenova
 
 import (
+	"strings"
+	"time"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -32,20 +35,35 @@ func IconTextButton(label string, icon *ui.SVG, size ButtonSize, variant ButtonV
 	})
 }
 
-// IconButton renders a square icon-only button with an accessible label and tooltip.
-func IconButton[L, T ui.StringValue](label L, tooltip T, icon *ui.SVG, boxSize float32, variant ButtonVariant) ui.Element {
+// IconButton renders a square icon-only button with an accessible label, tooltip,
+// and support for static or reactive SVG icons.
+func IconButton[L, T ui.StringValue, V ui.SVGValue](label L, tooltip T, icon V, boxSize float32, variant ButtonVariant) ui.Element {
 	iconSz := float32(14)
 	if boxSize <= 24 {
 		iconSz = 13
 	}
 	return ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(boxSize, variant)).Children(func() {
-		ui.Icon(icon).AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz))
+		el := ui.Icon(icon).AccessHidden(true)
+		if _, static := any(icon).(*ui.SVG); !static {
+			el.ContentTransition(ui.ContentTransition{})
+		}
+		el.Style(style.Width(iconSz), style.Height(iconSz))
 	})
 }
 
 // RefreshButton renders a 28px icon button that swaps to a spinner while busy.
 func RefreshButton(label string, busy func() bool, refresh func(), variant ButtonVariant) {
-	ui.ButtonBase().Label(label).Tooltip(label).BaseStyle(IconButtonStyle(28, variant)).
+	busyTooltip := label
+	if !strings.HasPrefix(busyTooltip, "正在") {
+		busyTooltip = "正在" + label
+	}
+	tooltip := func() string {
+		if busy != nil && busy() {
+			return busyTooltip
+		}
+		return label
+	}
+	ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(28, variant)).
 		Disabled(busy).OnClick(refresh).Children(func() {
 		ui.Show(busy, func() {
 			ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
@@ -62,6 +80,29 @@ func TextInput(value *ui.Signal[string]) *ui.TextInputElement {
 	return in
 }
 
+// Field renders a labeled form field with an optional muted description below the control.
+func Field(label, description string, content func()) ui.Element {
+	return ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
+		if label != "" {
+			ui.Text(label).Style(FieldLabelStyle)
+		}
+		if content != nil {
+			content()
+		}
+		if description != "" {
+			ui.Text(description).Style(CaptionStyle, style.BreakAll(true))
+		}
+	})
+}
+
+// IconHint renders a 28x28 focusable icon indicator with an accessible label and tooltip.
+func IconHint(label, tooltip string, icon *ui.SVG) ui.Element {
+	return ui.Box().Focusable().Label(label).Tooltip(tooltip).
+		Style(iconBox28, style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Icon(icon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
+	})
+}
+
 // Segmented renders an outline single-select group backed by ui.SegmentedBase.
 // Disabled is applied only to the outer group to avoid double opacity dimming.
 func Segmented(selected *ui.Signal[int], label string, labels []string, disabled func() bool, onChange func()) {
@@ -76,20 +117,77 @@ func Segmented(selected *ui.Signal[int], label string, labels []string, disabled
 	})
 }
 
-// RadioChoices renders a compact string-driven outline radio group.
-func RadioChoices(selected *ui.Signal[string], label string, options []string, disabled func() bool) {
+// RadioChoice describes a single option in RadioChoiceGroup.
+type RadioChoice struct {
+	Value    string
+	Label    string
+	Disabled bool
+}
+
+// RadioChoiceGroup renders a controlled outline radio group supporting custom sizes,
+// per-option disabled state, and selection callbacks without double-dimming disabled items.
+func RadioChoiceGroup(selected func() string, label string, options []RadioChoice, size ButtonSize, disabled func() bool, onSelect func(string)) {
+	gap := float32(6)
+	if size == SizeMD {
+		gap = 8
+	}
 	ui.Row().Role(ui.RoleRadioGroup).Label(label).FocusGroup(ui.Horizontal | ui.Vertical).
-		Disabled(disabled).Style(style.Wrap(true), style.Gap(6)).Children(func() {
+		Style(style.Wrap(true), style.Gap(gap)).Children(func() {
 		for _, option := range options {
-			ui.ButtonBase().Role(ui.RoleRadio).Label(option).
-				Checked(func() bool { return selected.Get() == option }).
-				BaseStyle(ChoiceStyle(SizeSM)).
-				OnClick(func() { selected.Set(option) }).
+			text := option.Label
+			if text == "" {
+				text = option.Value
+			}
+			isDisabled := func() bool {
+				return option.Disabled || (disabled != nil && disabled())
+			}
+			ui.ButtonBase().Role(ui.RoleRadio).Label(text).
+				Checked(func() bool { return selected() == option.Value }).
+				Disabled(isDisabled).
+				BaseStyle(ChoiceStyle(size)).
+				OnClick(func() {
+					if isDisabled() {
+						return
+					}
+					if onSelect != nil {
+						onSelect(option.Value)
+					}
+				}).
 				Children(func() {
-					ui.Text(option).Style(style.SingleLine(true))
+					ui.Text(text).Style(style.SingleLine(true))
 				})
 		}
 	})
+}
+
+// RadioChoices renders a compact string-driven outline radio group.
+func RadioChoices(selected *ui.Signal[string], label string, options []string, disabled func() bool) {
+	choices := make([]RadioChoice, len(options))
+	for i, option := range options {
+		choices[i] = RadioChoice{Value: option, Label: option}
+	}
+	RadioChoiceGroup(selected.Get, label, choices, SizeSM, disabled, selected.Set)
+}
+
+// Skeleton renders a pulsing Base Nova placeholder bar driven by LiveOpacity (no layout invalidation).
+// Pass width <= 0 to fill available horizontal space; radius <= 0 defaults to 6.
+func Skeleton(width, height, radius float32) ui.Element {
+	if radius <= 0 {
+		radius = 6
+	}
+	pulse := ui.Keyframes([]ui.Keyframe{
+		{At: 0, Value: 1},
+		{At: 750 * time.Millisecond, Value: 0.45, Ease: ui.EaseInOut},
+		{At: 1500 * time.Millisecond, Value: 1, Ease: ui.EaseInOut},
+	}, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true})
+	sizeAttr := style.Width(style.Fill)
+	if width > 0 {
+		sizeAttr = style.Width(width)
+	}
+	return ui.Box().AccessHidden(true).Style(
+		sizeAttr, style.Height(height), style.Radius(radius),
+		style.Background(NavHighlight), ui.LiveOpacity(pulse),
+	)
 }
 
 // Badge renders a Base Nova outline pill badge.
@@ -114,7 +212,7 @@ func Alert(kind AlertKind, message func() string, actionLabel string, onAction f
 	case AlertDestructive:
 		color = style.Palette.Danger
 	case AlertSuccess:
-		icon, color = IconCheckCircle, StatusSuccess
+		icon, color = IconCheckCircle, style.Palette.Success
 	}
 	ui.Row().BaseStyle(alertBoxStyle).Children(func() {
 		ui.Icon(icon).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(color))
@@ -132,10 +230,9 @@ func TruncatedPath(path string, copyable bool) {
 		ui.Text(path).Style(MonoStyle, style.FontSize(12.5), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).
 			TruncateMiddle().TooltipTruncated()
 		if copyable {
-			ui.ButtonBase().Label("复制路径").Tooltip("复制路径").BaseStyle(IconButtonStyle(24, VariantGhost)).
-				OnClick(func() { CopyText(window, path) }).Children(func() {
-				ui.Icon(IconCopy).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
-			})
+			IconButton("复制路径", "复制路径", IconCopy, 24, VariantGhost).
+				Style(style.TextColor(style.Palette.TextMuted)).
+				OnClick(func() { CopyText(window, path) })
 		}
 	})
 }
@@ -200,7 +297,7 @@ func CardBody(fn func()) ui.Element {
 // CardHeader renders a card title, optional muted description, and optional trailing action.
 func CardHeader(title, description string, action func()) {
 	if action == nil {
-		ui.Column().Style(style.Gap(4)).Children(func() {
+		ui.Column().Style(style.Gap(3)).Children(func() {
 			ui.Text(title).Style(CardTitleStyle)
 			if description != "" {
 				ui.Text(description).Style(CardDescStyle)
@@ -209,7 +306,7 @@ func CardHeader(title, description string, action func()) {
 		return
 	}
 	ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 			ui.Text(title).Style(CardTitleStyle)
 			if description != "" {
 				ui.Text(description).Style(CardDescStyle)
@@ -274,7 +371,7 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 		ui.Show(cfg.Expanded, func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
 				ui.Text(cfg.Title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
-				ui.Text(cfg.Subtitle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				ui.Text(cfg.Subtitle).Style(CaptionStyle, style.SingleLine(true))
 			})
 			ui.Icon(IconChevronsUpDown).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
 		})

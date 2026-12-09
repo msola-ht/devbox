@@ -5,6 +5,7 @@ import (
 
 	"devbox/internal/ui/basenova"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -61,7 +62,10 @@ func refreshOnFocus(refresh func()) {
 
 func readFeedback(title string, failure *ui.Signal[string], busy, hasValue func() bool, retry func()) {
 	ui.Show(func() bool { return busy() && !hasValue() }, func() {
-		ui.Text("正在读取" + title + "…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
+		ui.Column().Role(ui.RoleStatus).Label("正在读取" + title).Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
+			basenova.Skeleton(140, 14, 5)
+			basenova.Skeleton(0, 14, 5)
+		})
 	})
 	ui.Show(func() bool { return !busy() && failure.Get() != "" }, func() {
 		basenova.Alert(basenova.AlertDestructive, func() string {

@@ -69,17 +69,17 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 		basenova.CardFooter(func() {
 			readFeedback("Shell PATH", failure, busy, func() bool { return value.Get() != nil }, func() { reload(true) })
 			ui.Show(func() bool { return result.Get() != "" }, func() {
-				ui.Text(result).Role(ui.RoleStatus).Style(style.FontSize(12), style.BreakAll(true), style.Dynamic(func() style.Attr {
+				ui.Text(result).Role(ui.RoleStatus).Style(basenova.CaptionStyle, style.BreakAll(true), style.Dynamic(func() style.Attr {
 					if resultFailed.Get() {
 						return style.TextColor(style.Palette.Danger)
 					}
-					return style.TextColor(basenova.StatusSuccess)
+					return style.TextColor(style.Palette.Success)
 				}))
 			})
 			ui.DynamicOn(backup.Get, func(path string) {
 				if path != "" {
 					ui.Column().Style(style.Gap(2), style.MinWidth(0)).Children(func() {
-						ui.Text("恢复副本").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Text("恢复副本").Style(basenova.CaptionStyle)
 						basenova.TruncatedPath(path, true)
 					})
 				}
@@ -93,7 +93,7 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 					label, variant, icon = "移除配置", basenova.VariantOutline, trashIcon
 				}
 				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
-					ui.Text("Shell 配置").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					ui.Text("Shell 配置").Style(basenova.CaptionStyle, style.NoShrink(true))
 					ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 						basenova.TruncatedPath(status.ProfilePath, false)
 					})
