@@ -57,12 +57,14 @@ func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
 			reload(false)
 		}
 	})
+	window := ui.Current()
 	columns := func() int {
 		w := contentWidth()
+		s := textScale(window)
 		switch {
-		case w >= 640:
+		case w >= 640*s:
 			return 3
-		case w >= 380:
+		case w >= 380*s:
 			return 2
 		default:
 			return 1

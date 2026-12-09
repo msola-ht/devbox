@@ -187,7 +187,8 @@ func (s *workspaceScope) switcher(expanded func() bool, progress *ui.Animated, c
 		}
 	}
 	buildMenu := func(menu *ui.Menu) {
-		menu.MaxWidth(240).Style(style.MinWidth(240))
+		menuW := popoverMenuBaseWidth(s.window, 240, 360)
+		menu.MaxWidth(menuW).Style(style.MinWidth(menuW))
 		current := s.project.Peek()
 		defaultPath := s.defaultProject.Peek()
 		pinned := current
@@ -278,7 +279,11 @@ func (s *workspaceScope) switcher(expanded func() bool, progress *ui.Animated, c
 			Busy:        s.busy.Get,
 			BuildMenu:   buildMenu,
 		}).Tooltip(tooltip).Disabled(s.busy).
-			Style(style.MaxWidth(176), style.MinWidth(0))
+			Style(style.MaxWidth(func() float32 {
+				scale := textScale(s.window)
+				w := s.window.Size().Get().Width
+				return min(176*scale, max(float32(120), w*0.38))
+			}), style.MinWidth(0))
 		return
 	}
 

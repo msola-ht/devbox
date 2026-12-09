@@ -152,7 +152,7 @@ func (p *proxySettings) switcher(expanded func() bool, progress *ui.Animated, on
 		}
 		return networkIcon
 	}
-	ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() {
+	ui.Column().Style(style.Padding(sidebarOuterPadding), style.Align(style.Stretch)).Children(func() {
 		basenova.SidebarSwitcher(basenova.SidebarSwitcherConfig{
 			Label: func() string { return "网络代理 · " + title() },
 			Tooltip: func() string {
@@ -188,7 +188,8 @@ func (p *proxySettings) switcher(expanded func() bool, progress *ui.Animated, on
 			),
 			Placement: ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 4, EdgeMargin: 8},
 			BuildMenu: func(menu *ui.Menu) {
-				menu.MaxWidth(240).Style(style.MinWidth(240))
+				menuW := popoverMenuBaseWidth(p.ctx, 240, 360)
+				menu.MaxWidth(menuW).Style(style.MinWidth(menuW))
 				saved := p.saved.Peek()
 				hasItems := false
 				if saved != nil {
@@ -442,7 +443,7 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 							in.Label("代理地址").
 								Invalid(func() bool { return addressError.Get() != "" }).
 								Disabled(p.busy).
-								Style(basenova.MonoStyle, style.Width(style.Fill), style.MaxWidth(360))
+								Style(basenova.MonoStyle, style.Width(style.Fill), style.MaxWidth(scaled(p.ctx, 360)))
 						})
 					})
 				})
@@ -539,15 +540,17 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 					}).Style(basenova.CaptionStyle)
 				})
 				ui.Show(func() bool { return checkResult.Get() != "" && !checkFailed.Get() }, func() {
-					ui.Row().Role(ui.RoleStatus).Style(style.Align(style.Center), style.Gap(5), style.MinWidth(0)).Children(func() {
-						ui.Icon(basenova.IconCheckCircle).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.Success))
+					iconSz := scaled(p.ctx, 14)
+					ui.Row().Role(ui.RoleStatus).Style(style.Align(style.Center), style.Gap(scaled(p.ctx, 5)), style.MinWidth(0)).Children(func() {
+						ui.Icon(basenova.IconCheckCircle).AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true), style.TextColor(style.Palette.Success))
 						ui.Text(checkResult).Style(basenova.SmallBodyStyle, style.TextColor(style.Palette.Success), style.MinWidth(0), style.Shrink(1))
 					})
 				})
 			})
 			ui.Show(func() bool { return checkResult.Get() != "" && checkFailed.Get() }, func() {
-				ui.Row().Role(ui.RoleAlert).Style(style.Align(style.Start), style.Gap(6), style.MinWidth(0)).Children(func() {
-					ui.Icon(basenova.IconAlertCircle).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Margin(2, 0, 0, 0), style.TextColor(style.Palette.Danger))
+				iconSz := scaled(p.ctx, 14)
+				ui.Row().Role(ui.RoleAlert).Style(style.Align(style.Start), style.Gap(scaled(p.ctx, 6)), style.MinWidth(0)).Children(func() {
+					ui.Icon(basenova.IconAlertCircle).AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true), style.MarginTop(scaled(p.ctx, 2)), style.TextColor(style.Palette.Danger))
 					ui.Text(checkResult).Style(basenova.SmallBodyStyle, style.TextColor(style.Palette.Danger), style.Grow(1), style.MinWidth(0), style.BreakAll(true))
 				})
 			})

@@ -46,12 +46,13 @@ func (o toolOptions) forTool(tool toolDefinition, project string) (string, []dev
 	return "", channels
 }
 
-func groupCardColumns(groupWidth float32, visibleCount int) int {
-	cols := max(1, min(4, int((groupWidth+16)/300)))
+func groupCardColumns(groupWidth float32, visibleCount int, scale float32) int {
+	cols := max(1, min(4, int((groupWidth+16)/(300*scale))))
 	return min(cols, max(1, visibleCount))
 }
 
 func toolCards(windowLifetime context.Context, service *devtools.Service, shell *shellenv.Service, project string, openDir func(string), contentWidth func() float32, catalog toolOptions, toolChanges *ui.Signal[*devtools.ToolEntriesChange]) {
+	ctx := ui.Current()
 	refreshAll := ui.NewSignal(0)
 	availability := ui.NewSignalFunc(map[devtools.InstallTool]bool{}, maps.Equal)
 	checking := ui.NewSignalFunc(map[devtools.InstallTool]bool{}, maps.Equal)
@@ -116,7 +117,7 @@ func toolCards(windowLifetime context.Context, service *devtools.Service, shell 
 		ui.Column().Style(style.Gap(10), style.Align(style.Stretch), style.MinWidth(0)).Children(func() {
 			ui.Text(group.title).Style(basenova.SectionTitleStyle)
 			basenova.Grid(func() int {
-				return groupCardColumns(widthFn(), len(group.tools))
+				return groupCardColumns(widthFn(), len(group.tools), textScale(ctx))
 			}, 16, style.Stretch, func() {
 				for _, tool := range group.tools {
 					scope, channels := catalog.forTool(tool, project)
@@ -146,11 +147,12 @@ func toolCards(windowLifetime context.Context, service *devtools.Service, shell 
 						return fmt.Sprintf("已就绪 %d / %d 项工具", ready, totalTools)
 					}).Role(ui.RoleStatus).Style(basenova.CardDescStyle, basenova.TabularStyle, style.NoShrink(true))
 					if project != "" {
-						ui.Show(func() bool { return contentWidth() >= 560 }, func() {
-							basenova.VDivider(14)
+						ui.Show(func() bool { return contentWidth() >= 560*textScale(ctx) }, func() {
+							basenova.VDivider(0).Style(style.Height(scaled(ctx, 14)))
 						})
-						ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0), style.Shrink(1)).Children(func() {
-							ui.Icon(folderIcon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Align(style.Center), style.Gap(scaled(ctx, 6)), style.MinWidth(0), style.Shrink(1)).Children(func() {
+							folderSz := scaled(ctx, 14)
+							ui.Icon(folderIcon).AccessHidden(true).Style(style.Width(folderSz), style.Height(folderSz), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
 							basenova.TruncatedPath(project, true)
 							if openDir != nil {
 								basenova.IconButton("在文件管理器中打开工作区", "在文件管理器中打开", folderOpenIcon, basenova.SizeXS, basenova.VariantGhost).
@@ -179,7 +181,7 @@ func toolCards(windowLifetime context.Context, service *devtools.Service, shell 
 		})
 
 		if len(pairedGroups) > 0 {
-			pairWide := func() bool { return len(pairedGroups) > 1 && contentWidth() >= 640 }
+			pairWide := func() bool { return len(pairedGroups) > 1 && contentWidth() >= 640*textScale(ctx) }
 			basenova.Grid(func() int {
 				if pairWide() {
 					return 2
@@ -610,7 +612,7 @@ func renderToolCard(windowLifetime context.Context, service *devtools.Service, s
 					})
 				})
 			}
-		}).Style(style.Grow(1), style.Gap(10))
+		}).Style(style.Grow(1), style.Gap(scaled(window, 10)))
 		if !bundled && project == "" {
 			ui.DynamicOn(func() string {
 				if found := detection.Get(); found != nil {

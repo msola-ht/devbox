@@ -19,13 +19,59 @@ import (
 )
 
 const (
-	settingsPage     = "settings"
-	sidebarExpanded  = 256
-	sidebarCollapsed = 48
-	sidebarRail      = 4
-	pagePadding      = 16
-	overviewTwoCol   = 768
+	settingsPage        = "settings"
+	sidebarExpanded     = 256
+	sidebarExpandedMax  = 360
+	sidebarIconBox      = 32
+	sidebarOuterPadding = 8
+	sidebarRail         = 4
+	pagePadding         = 16
+	overviewTwoCol      = 768
 )
+
+func textScale(ctx *ui.Context) float32 {
+	if s := ctx.Preferences().TextScale; s > 0 {
+		return s
+	}
+	return 1
+}
+
+func scaled(ctx *ui.Context, base float32) func() float32 {
+	return func() float32 { return base * textScale(ctx) }
+}
+
+func scaledPad(ctx *ui.Context, edges ...float32) style.Attr {
+	return style.Padding(func() style.Edges {
+		s := textScale(ctx)
+		out := make([]float32, len(edges))
+		for i, edge := range edges {
+			out[i] = edge * s
+		}
+		return style.Pad(out...)
+	})
+}
+
+func sidebarCollapsedWidth(scale float32) float32 {
+	return sidebarIconBox*scale + 2*sidebarOuterPadding
+}
+
+func sidebarExpandedWidth(scale float32) float32 {
+	if scale <= 1 {
+		return sidebarExpanded
+	}
+	return min(sidebarExpanded+(sidebarExpandedMax-sidebarExpanded)*(scale-1), sidebarExpandedMax)
+}
+
+// popoverMenuBaseWidth converts a clamped target menu width into the unscaled
+// BaseStyle width passed to ui.Menu, which MyGo scales by Theme.Spacing / 4.
+func popoverMenuBaseWidth(ctx *ui.Context, base, maxScaled float32) float32 {
+	s := textScale(ctx)
+	target := min(base*s, maxScaled)
+	if winW := ctx.Size().Peek().Width; winW > 0 {
+		target = min(target, max(float32(200), winW-16))
+	}
+	return target / s
+}
 
 type pageDefinition struct {
 	id, label string
@@ -49,7 +95,9 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	windowLifetime, cancelWindow := context.WithCancel(context.Background())
 	ui.OnCleanup(cancelWindow)
 	size := ctx.Size()
-	compact := ui.NewMemo(func() bool { return size.Get().Width < 768 })
+	expandedSidebarWidth := func() float32 { return sidebarExpandedWidth(textScale(ctx)) }
+	collapsedSidebarWidth := func() float32 { return sidebarCollapsedWidth(textScale(ctx)) }
+	compact := ui.NewMemo(func() bool { return size.Get().Width < expandedSidebarWidth()+512 })
 	page := ui.NewSignal(prefs.Page)
 	sidebar := ui.NewSignal(prefs.SidebarOpen)
 	pageScroll := ui.NewScrollState()
@@ -79,13 +127,15 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		return 0
 	}, basenova.SidebarMotion)
 	animatedSidebarWidth := func() float32 {
-		return sidebarCollapsed + (sidebarExpanded-sidebarCollapsed)*sidebarProgress.Get()
+		collapsed := collapsedSidebarWidth()
+		expanded := expandedSidebarWidth()
+		return collapsed + (expanded-collapsed)*sidebarProgress.Get()
 	}
 	sidebarWidth := func() float32 {
 		if sidebar.Get() {
-			return sidebarExpanded
+			return expandedSidebarWidth()
 		}
-		return sidebarCollapsed
+		return collapsedSidebarWidth()
 	}
 	contentWidth := func() float32 {
 		width := size.Get().Width - 2*pagePadding
@@ -153,10 +203,12 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 					scope.switcher(nil, nil, true, nil)
 				})
 				if workspaceterminal.Supported() {
-					workspaceTerminalButton(windowLifetime, terminal, scope, terminalPrefs.saving, func() bool { return size.Get().Width >= 640 })
+					workspaceTerminalButton(windowLifetime, terminal, scope, terminalPrefs.saving, func() bool {
+						return size.Get().Width >= 480+160*textScale(ctx)
+					})
 				}
 			})
-			ui.Divider()
+			basenova.Separator()
 			ui.ScrollView().TrackScroll(pageScroll).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Padding(pagePadding), style.Align(style.Stretch)).Children(func() {
 					ui.DynamicOn(page.Get, func(active string) {
@@ -189,26 +241,29 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 				})
 			})
 		})
-		mobile.Drawer(drawer, mobile.DrawerOptions{Width: sidebarExpanded}, func() {
-			ui.Column().Label("导航抽屉").OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
-				Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
-				navigation(page, nil, nil, scope, proxySettings, closeDrawer, openSettings)
+		ui.DynamicOn(expandedSidebarWidth, func(drawerWidth float32) {
+			mobile.Drawer(drawer, mobile.DrawerOptions{Width: drawerWidth}, func() {
+				ui.Column().Label("导航抽屉").OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
+					Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
+					navigation(page, nil, nil, scope, proxySettings, closeDrawer, openSettings)
+				})
 			})
 		})
 	})
 }
 
 func navigation(page *ui.Signal[string], expanded func() bool, progress *ui.Animated, scope *workspaceScope, settings *proxySettings, choose, openSettings func()) {
+	ctx := ui.Current()
 	ui.Column().Role(ui.RoleComplementary).Label("侧栏").
 		Style(style.Grow(1), style.Align(style.Stretch), style.Background(basenova.SidebarBackground)).
 		Children(func() {
-			ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() {
+			ui.Column().Style(style.Padding(sidebarOuterPadding), style.Align(style.Stretch)).Children(func() {
 				scope.switcher(expanded, progress, false, choose)
 			})
 			nav := ui.Sidebar(page, func() {
 				headingStyle := style.Of(
 					basenova.CaptionStyle, style.FontWeight(style.Medium),
-					style.Padding(4, 8), style.Margin(0, 0, 2, 0),
+					scaledPad(ctx, 4, 8), style.Margin(0, 0, 2, 0),
 					style.SingleLine(true), style.NoShrink(true),
 				)
 				if expanded == nil {
@@ -222,11 +277,11 @@ func navigation(page *ui.Signal[string], expanded func() bool, progress *ui.Anim
 						ui.LiveOpacity(progress),
 					)
 				}
-				ui.Column().Style(style.Gap(2), style.Align(style.Stretch)).Children(func() {
+				ui.Column().Style(style.Gap(scaled(ctx, 2)), style.Align(style.Stretch)).Children(func() {
 					for _, item := range pages {
 						el := ui.SidebarItem(item.id, item.icon, item.label).Label(item.label).Style(
-							style.Width(style.Fill), style.Height(32), style.MinWidth(0),
-							style.Padding(6, 8), style.Radius(8), style.NoShrink(true),
+							style.Width(style.Fill), style.MinHeight(scaled(ctx, 32)), style.MinWidth(0),
+							style.Radius(8), style.NoShrink(true),
 							style.Overflow(style.Clip),
 						)
 						if expanded != nil {
@@ -235,7 +290,19 @@ func navigation(page *ui.Signal[string], expanded func() bool, progress *ui.Anim
 									return ""
 								}
 								return item.label
-							}).Style(style.Gap(func() float32 { return 8 * progress.Get() }))
+							}).Style(
+								style.Padding(func() style.Edges {
+									s := textScale(ctx)
+									p := progress.Get()
+									// Center ui.SidebarItem's fixed 16px icon inside the 32*s collapsed box.
+									collapsedPadX := (sidebarIconBox*s - 16) / 2
+									padX := collapsedPadX*(1-p) + (8*s)*p
+									return style.Pad(6*s, padX)
+								}),
+								style.Gap(func() float32 { return 8 * textScale(ctx) * progress.Get() }),
+							)
+						} else {
+							el.Style(scaledPad(ctx, 6, 8), style.Gap(scaled(ctx, 8)))
 						}
 						if choose != nil {
 							el.OnClick(func() {
@@ -246,7 +313,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, progress *ui.Anim
 					}
 				})
 			}).Label("应用导航").Style(
-				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Gap(0), style.Background(style.Transparent),
+				style.Grow(1), style.MinHeight(0), style.Padding(sidebarOuterPadding), style.Gap(0), style.Background(style.Transparent),
 			)
 			if choose != nil {
 				// Keep drawer open while arrow keys browse pages; Enter or Space confirms and closes.
@@ -258,12 +325,13 @@ func navigation(page *ui.Signal[string], expanded func() bool, progress *ui.Anim
 					return false
 				})
 			}
-			ui.Divider()
+			basenova.Separator()
 			settings.switcher(expanded, progress, func() bool { return page.Peek() == settingsPage }, choose, openSettings)
 		})
 }
 
 func header(title func() string, navOpen, compact func() bool, shortcut ui.Modifiers, toggle func(), prefs *Preferences, actions func()) {
+	ctx := ui.Current()
 	label := func() string {
 		if compact() {
 			if navOpen() {
@@ -279,11 +347,11 @@ func header(title func() string, navOpen, compact func() bool, shortcut ui.Modif
 	tooltip := func() string {
 		return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")"
 	}
-	ui.Row().Style(style.Height(48), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(8)).
+	ui.Row().Style(style.MinHeight(scaled(ctx, 48)), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(scaled(ctx, 8))).
 		Children(func() {
 			basenova.IconButton(label, tooltip, sidebarIcon, basenova.SizeSM, basenova.VariantGhost).
 				OnClick(toggle)
-			basenova.VDivider(16)
+			basenova.VDivider(0).Style(style.Height(scaled(ctx, 16)))
 			ui.Text(title).Style(basenova.SubTitleStyle, style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 			ui.Spacer()
 			actions()

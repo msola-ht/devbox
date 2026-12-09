@@ -14,25 +14,28 @@ import (
 )
 
 func overview(system *systeminfo.Service, env *runtimeenv.Service, contentWidth func() float32) {
+	ctx := ui.Current()
+	twoColThreshold := func() float32 { return overviewTwoCol * textScale(ctx) }
 	cardWidth := func() float32 {
 		w := contentWidth()
-		if w >= overviewTwoCol {
+		if w >= twoColThreshold() {
 			return (w - 16) / 2
 		}
 		return w
 	}
 	basenova.Grid(func() int {
-		if contentWidth() >= overviewTwoCol {
+		if contentWidth() >= twoColThreshold() {
 			return 2
 		}
 		return 1
 	}, 16, style.Stretch, func() {
 		infoCard("系统信息", 4, func() int {
 			w := cardWidth()
+			s := textScale(ctx)
 			switch {
-			case w >= 480:
+			case w >= 480*s:
 				return 3
-			case w >= 280:
+			case w >= 280*s:
 				return 2
 			default:
 				return 1
@@ -42,7 +45,7 @@ func overview(system *systeminfo.Service, env *runtimeenv.Service, contentWidth 
 			return systemFields(snapshot.Info), err
 		})
 		infoCard("运行环境", 2, func() int {
-			if cardWidth() >= 280 {
+			if cardWidth() >= 280*textScale(ctx) {
 				return 2
 			}
 			return 1

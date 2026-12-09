@@ -220,11 +220,14 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 		})
 		ui.ScrollView().TrackScroll(scroll).Label("任务输出").Style(
 			basenova.LogSurfaceStyle,
-			style.Dynamic(func() style.Attr {
-				if window.Size().Get().Height < 520 {
-					return style.Height(112)
+			scaledPad(window, 8, 10),
+			style.Height(func() float32 {
+				s := textScale(window)
+				h := window.Size().Get().Height
+				if h < 520 {
+					return min(112*s, max(float32(96), h*0.32))
 				}
-				return style.Height(184)
+				return min(184*s, max(float32(140), h*0.35))
 			}),
 		).Children(func() {
 			ui.Text(func() string {

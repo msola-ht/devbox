@@ -254,6 +254,6 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 					})
 				})
 			})
-		}).Style(style.Gap(8))
+		}).Style(style.Gap(scaled(window, 8)))
 	})
 }
