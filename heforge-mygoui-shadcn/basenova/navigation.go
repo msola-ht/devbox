@@ -69,9 +69,11 @@ func Tabs(selected *ui.Signal[int], items []TabItem, variant TabVariant) ui.Elem
 						})
 					}
 					if item.Icon != nil {
-						ui.Icon(item.Icon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+						ui.Icon(item.Icon).AccessHidden(true).Style(
+							style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true),
+						)
 					}
-					ui.Text(item.Label).Style(style.SingleLine(true))
+					ui.Text(item.Label).Style(tabTextStyle(), style.SingleLine(true))
 				})
 			}
 		})
@@ -99,7 +101,7 @@ func Tabs(selected *ui.Signal[int], items []TabItem, variant TabVariant) ui.Elem
 	if variant == TabVariantUnderline {
 		listAlign = style.AlignSelf(style.Stretch)
 	}
-	return ui.Column().Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
+	return ui.Column().Style(style.Gap(scaled(12)), style.Align(style.Stretch)).Children(func() {
 		buildList(listAlign)
 		ui.TabPanels(selected, panels...)
 	})
@@ -121,7 +123,7 @@ func Segmented(selected *ui.Signal[int], labels ...string) ui.Element {
 				ui.Show(isSelected, func() {
 					ui.Box().AccessHidden(true).Style(segmentedPillBgStyle, ui.Animate(matchTransition))
 				})
-				ui.Text(label).Style(style.SingleLine(true))
+				ui.Text(label).Style(tabTextStyle(), style.SingleLine(true))
 			})
 		}
 	})
@@ -135,7 +137,7 @@ func Collapsible(title string, open *ui.Signal[bool], content func()) ui.Element
 		parts.Trigger.Label(title).BaseStyle(collapsibleTriggerStyle).Children(func() {
 			ui.Text(title).Style(SmallBodyStyle, style.FontWeight(style.Medium), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 			ui.Icon(IconChevronDown).AccessHidden(true).Style(
-				style.Width(15), style.Height(15), style.NoShrink(true),
+				style.Width(scaled(15)), style.Height(scaled(15)), style.NoShrink(true),
 				style.TextColor(style.Palette.TextMuted),
 				ui.Animate(chevronRotateTransition),
 				style.Rotate(func() float32 {
@@ -154,7 +156,7 @@ func Collapsible(title string, open *ui.Signal[bool], content func()) ui.Element
 				style.Exit(style.Collapse(true), style.Opacity(0)),
 			)
 			if content != nil {
-				ui.Column().Style(style.Padding(4, 10, 10, 10), style.Gap(8), style.Align(style.Stretch)).Children(content)
+				ui.Column().Style(scaledPad(4, 10, 10, 10), style.Gap(scaled(8)), style.Align(style.Stretch)).Children(content)
 			}
 		})
 	})
@@ -210,7 +212,7 @@ func Accordion(items []AccordionItemConfig, single bool) ui.Element {
 				trigger.Children(func() {
 					ui.Text(item.Title).Style(SmallBodyStyle, style.FontWeight(style.Medium), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					ui.Icon(IconChevronDown).AccessHidden(true).Style(
-						style.Width(15), style.Height(15), style.NoShrink(true),
+						style.Width(scaled(15)), style.Height(scaled(15)), style.NoShrink(true),
 						style.TextColor(style.Palette.TextMuted),
 						ui.Animate(chevronRotateTransition),
 						style.Rotate(func() float32 {
@@ -229,7 +231,7 @@ func Accordion(items []AccordionItemConfig, single bool) ui.Element {
 						style.Exit(style.Collapse(true), style.Opacity(0)),
 					)
 					if item.Content != nil {
-						ui.Column().Style(style.Padding(0, 6, 12, 6), style.Gap(8), style.Align(style.Stretch)).Children(item.Content)
+						ui.Column().Style(scaledPad(0, 6, 12, 6), style.Gap(scaled(8)), style.Align(style.Stretch)).Children(item.Content)
 					}
 				})
 			})
@@ -247,11 +249,11 @@ type BreadcrumbItem struct {
 // Preceding items act as links while the final item renders as the current page.
 func Breadcrumbs(items []BreadcrumbItem) ui.Element {
 	return ui.Row().Role(ui.RoleNavigation).Label("面包屑导航").
-		Style(style.Align(style.Center), style.Wrap(true), style.Gap(4)).Children(func() {
+		Style(style.Align(style.Center), style.Wrap(true), style.Gap(scaled(4))).Children(func() {
 		for i, item := range items {
 			if i > 0 {
 				ui.Icon(IconChevronRight).AccessHidden(true).Style(
-					style.Width(13), style.Height(13), style.NoShrink(true),
+					style.Width(scaled(13)), style.Height(scaled(13)), style.NoShrink(true),
 					style.TextColor(style.Palette.TextMuted),
 				)
 			}
@@ -291,7 +293,7 @@ func Avatar(name string, image *ui.Bitmap, size ButtonSize) ui.Element {
 		textStyle = CaptionStyle
 	}
 	return ui.Box().Role(ui.RoleImage).Label(name).Style(
-		style.Width(dim), style.Height(dim), style.Radius(999),
+		style.Width(scaled(dim)), style.Height(scaled(dim)), style.Radius(999),
 		style.Overflow(style.Clip), style.NoShrink(true),
 		style.Align(style.Center), style.Justify(style.Center),
 		style.Background(mutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
@@ -334,28 +336,44 @@ func Link[L ui.StringValue](label L, url string) ui.Element {
 
 // Meter renders a Base Nova semantic meter bar backed by ui.Meter.
 func Meter[V ui.FloatValue](value V, lo, hi float64, levels *ui.MeterLevels) ui.Element {
-	return ui.Meter(value, lo, hi, levels).BaseStyle(meterBaseStyle)
+	return ui.Meter(value, lo, hi, levels).Style(meterBaseStyle)
 }
 
 // Separator renders a 1px Base Nova separator adapting to horizontal or vertical parent flow.
 func Separator() ui.Element {
-	return ui.Divider()
+	return ui.Divider().Style(style.MinHeight(1), style.MinWidth(1))
 }
 
 // Table renders a virtualized Base Nova data table backed by ui.Table, pre-styled with
 // Base Nova frame, rounded rows, and neutral selection colors while preserving full TableElement APIs.
 func Table[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, columns []ui.TableColumn, cell func(item T, col int)) *ui.TableElement[T, K] {
-	tb := ui.Table(items, key, columns, cell).RowHeight(34).RoundRows().Style(tableFrameStyle)
+	tb := ui.Table(items, key, columns, cell).RoundRows().Style(tableFrameStyle)
 	tb.Rows.SelectionColor(style.Palette.SurfaceHover).SelectionTextColor(style.Palette.Text)
+	ui.Watch(func() float32 {
+		return normalizedTextScale(textScaleSignal.Get())
+	}, func(next, prev float32) {
+		if next != prev {
+			tb.RowHeight(defaultTableRowHeight * next)
+		}
+	})
 	return tb
 }
+
+const defaultTableRowHeight = 34
 
 // List renders a virtualized Base Nova list backed by ui.List, pre-styled with
 // Base Nova neutral selection colors and row padding while preserving full ListElement APIs.
 func List[T any, K comparable, V ui.ListValue[T]](items V, key func(T) K, row func(item T, r ui.ListRow)) *ui.ListElement[T, K] {
-	return ui.List(items, key, row).
-		RowHeight(34).
+	list := ui.List(items, key, row).
 		SelectionColor(style.Palette.SurfaceHover).
 		SelectionTextColor(style.Palette.Text).
 		RowStyle(style.Of(style.Radius(6), style.Padding(6, 8)))
+	ui.Watch(func() float32 {
+		return normalizedTextScale(textScaleSignal.Get())
+	}, func(next, prev float32) {
+		if next != prev {
+			list.RowHeight(defaultTableRowHeight * next)
+		}
+	})
+	return list
 }

@@ -25,7 +25,7 @@ var (
 		style.Exit(style.Opacity(0)),
 	)
 	confirmPanelPositionStyle = style.Attach(style.AnchorCenter, style.AnchorCenter)
-	sheetBackdropBaseStyle = style.Of(
+	sheetBackdropBaseStyle    = style.Of(
 		style.Width(style.Fill), style.Height(style.Fill),
 		style.Padding(0), style.Background(style.RGBA(0, 0, 0, 0.35)),
 		ui.Animate(sheetBackdropTransition),
@@ -33,7 +33,7 @@ var (
 		style.Exit(style.Opacity(0)),
 	)
 	popoverCardStyle = style.Of(
-		style.Radius(10), style.Padding(12),
+		style.Radius(10), scaledPad(12),
 		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
 		ui.Animate(popoverTransition),
@@ -41,7 +41,7 @@ var (
 		style.Exit(style.Opacity(0), style.Scale(0.97), style.Y(-4)),
 	)
 	previewCardPanelStyle = style.Of(
-		style.Radius(10), style.Padding(12), style.MaxWidth(320),
+		style.Radius(10), scaledPad(12), style.MaxWidth(320),
 		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
 		ui.Animate(previewCardTransition),
@@ -64,8 +64,8 @@ var (
 		style.Exit(style.Opacity(0), style.Scale(0.96), style.Y(6)),
 	)
 	toastCardStyle = style.Of(
-		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(10),
-		style.Padding(10, 12), style.Radius(12),
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(scaled(10)),
+		scaledPad(10, 12), style.Radius(12),
 		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.18)}),
 		ui.Animate(toastTransition),
@@ -100,8 +100,8 @@ func Dialog(open *ui.Signal[bool], title, subtitle string, body, footer func(), 
 		// Focus the panel container so opening never auto-focuses the top-right close button
 		// (mygo@v1.0.0-beta.4 Focus() sets focusVisible=true; revisit if a quiet focus API is added).
 		panel.Focus()
-		ui.Row().Style(style.Padding(16, 12, 12, 16), style.Gap(8), style.Align(style.Start), style.NoShrink(true)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+		ui.Row().Style(scaledPad(16, 12, 12, 16), style.Gap(scaled(8)), style.Align(style.Start), style.NoShrink(true)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(3))).Children(func() {
 				ui.Text(title).Style(cardTitleStyle, style.BreakAll(true))
 				if subtitle != "" {
 					ui.Text(subtitle).Style(CardDescStyle, style.BreakAll(true))
@@ -117,7 +117,7 @@ func Dialog(open *ui.Signal[bool], title, subtitle string, body, footer func(), 
 		}
 		sv.Children(func() {
 			if body != nil {
-				ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(12), style.Align(style.Stretch)).Children(body)
+				ui.Column().Style(scaledPad(0, 16, 16, 16), style.Gap(scaled(12)), style.Align(style.Stretch)).Children(body)
 			}
 		})
 		if footer != nil {
@@ -146,16 +146,16 @@ func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, me
 					confirmPanelPositionStyle,
 					dialogSizeAttr(window, 420, 260, 200),
 				).Children(func() {
-				ui.Column().Style(style.Padding(16, 16, 8, 16), style.NoShrink(true)).Children(func() {
+				ui.Column().Style(scaledPad(16, 16, 8, 16), style.NoShrink(true)).Children(func() {
 					ui.Text(title).Style(cardTitleStyle, style.BreakAll(true))
 				})
 				ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-					ui.Column().Style(style.Padding(0, 16, 16, 16), style.Align(style.Stretch)).Children(func() {
+					ui.Column().Style(scaledPad(0, 16, 16, 16), style.Align(style.Stretch)).Children(func() {
 						ui.Text(message).Style(CardDescStyle, style.BreakAll(true))
 					})
 				})
 				CardFooter(func() {
-					ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(scaled(8)), style.Align(style.Center)).Children(func() {
 						Button(cancelLabel, SizeSM, VariantOutline).OnClick(closeDialog)
 						confirmBtn := Button(confirmLabel, SizeSM, VariantPrimary).Style(style.Dynamic(func() style.Attr {
 							if isDestructive() {
@@ -186,22 +186,23 @@ func toastViewport() {
 		// Never set Width(Fill)/Height(Fill) so the viewport stays 0x0 when empty and passes clicks through.
 		v.Style(
 			style.Position(style.Absolute), style.Bottom(16), style.Right(16),
-			style.Gap(8), style.Align(style.End),
+			style.Gap(scaled(8)), style.Align(style.End),
 			style.Dynamic(func() style.Attr {
 				w := window.Size().Get().Width
-				return style.MaxWidth(min(float32(380), max(float32(240), w-32)))
+				scale := normalizedTextScale(textScaleSignal.Get())
+				return style.MaxWidth(min(380*scale, max(float32(1), w-32)))
 			}),
 		)
 	}, func(t ui.ToastParts) {
 		t.Root.Style(toastCardStyle)
 		if t.Timeout < 0 {
-			ui.Spinner().AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true))
+			ui.Spinner().AccessHidden(true).Style(style.Width(scaled(16)), style.Height(scaled(16)), style.NoShrink(true))
 		} else if t.Type == "error" {
-			ui.Icon(IconAlertCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Danger))
+			ui.Icon(IconAlertCircle).AccessHidden(true).Style(style.Width(scaled(16)), style.Height(scaled(16)), style.NoShrink(true), style.TextColor(style.Palette.Danger))
 		} else if t.Type == "success" {
-			ui.Icon(IconCheckCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Success))
+			ui.Icon(IconCheckCircle).AccessHidden(true).Style(style.Width(scaled(16)), style.Height(scaled(16)), style.NoShrink(true), style.TextColor(style.Palette.Success))
 		}
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(2))).Children(func() {
 			titleStyle := style.Of(SmallBodyStyle, style.FontWeight(style.Medium), style.BreakAll(true))
 			if t.Type == "error" {
 				titleStyle = style.Of(titleStyle, style.TextColor(style.Palette.Danger))
@@ -212,13 +213,13 @@ func toastViewport() {
 			}
 		})
 		if t.Action != "" {
-			t.ActionButton().BaseStyle(ButtonStyle(SizeSM, VariantOutline)).Children(func() {
+			t.ActionButton().BaseStyle(ButtonStyle(SizeSM, VariantOutline)).Style(buttonTextStyle(SizeSM)).Children(func() {
 				ui.Text(t.Action).Style(style.SingleLine(true))
 			})
 		}
 		if t.Timeout >= 0 {
 			t.CloseButton().Label("关闭提示").Tooltip("关闭提示").BaseStyle(IconButtonStyle(SizeXS, VariantGhost)).Children(func() {
-				ui.Icon(iconX).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+				ui.Icon(iconX).AccessHidden(true).Style(style.Width(scaled(13)), style.Height(scaled(13)), style.TextColor(style.Palette.TextMuted))
 			})
 		}
 	})
@@ -349,8 +350,8 @@ func Sheet(open *ui.Signal[bool], cfg SheetConfig) {
 			panel.Description(cfg.Subtitle)
 		}
 		panel.Focus()
-		ui.Row().Style(style.Padding(16, 12, 12, 16), style.Gap(8), style.Align(style.Start), style.NoShrink(true)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+		ui.Row().Style(scaledPad(16, 12, 12, 16), style.Gap(scaled(8)), style.Align(style.Start), style.NoShrink(true)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(3))).Children(func() {
 				if cfg.Title != "" {
 					ui.Text(cfg.Title).Style(cardTitleStyle, style.BreakAll(true))
 				}
@@ -368,7 +369,7 @@ func Sheet(open *ui.Signal[bool], cfg SheetConfig) {
 		}
 		sv.Children(func() {
 			if cfg.Body != nil {
-				ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(12), style.Align(style.Stretch)).Children(cfg.Body)
+				ui.Column().Style(scaledPad(0, 16, 16, 16), style.Gap(scaled(12)), style.Align(style.Stretch)).Children(cfg.Body)
 			}
 		})
 		if cfg.Footer != nil {

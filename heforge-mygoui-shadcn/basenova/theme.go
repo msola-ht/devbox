@@ -13,6 +13,36 @@ const defaultRadius = 10
 
 func neutral(lightness float32) style.Color { return style.Oklch(lightness, 0, 0) }
 
+// textScaleSignal is the system text scale Setup reads before the first frame.
+// Typography and text-adjacent metrics follow it; 1 keeps the 1x design.
+var textScaleSignal = ui.NewSignal[float32](1)
+
+func normalizedTextScale(scale float32) float32 {
+	if scale <= 0 {
+		return 1
+	}
+	return scale
+}
+
+// scaled returns a reactive DIP value that follows the system text scale.
+func scaled(base float32) func() float32 {
+	return func() float32 { return base * normalizedTextScale(textScaleSignal.Get()) }
+}
+
+func scaledFont(base float32) style.Attr { return style.FontSize(scaled(base)) }
+
+// scaledPad scales each padding edge; rounded and border dimensions stay fixed.
+func scaledPad(edges ...float32) style.Attr {
+	return style.Padding(func() style.Edges {
+		scale := normalizedTextScale(textScaleSignal.Get())
+		sized := make([]float32, len(edges))
+		for i, edge := range edges {
+			sized[i] = edge * scale
+		}
+		return style.Pad(sized...)
+	})
+}
+
 // ButtonSize selects an orthogonal button height, padding, radius and icon size.
 type ButtonSize uint8
 
@@ -57,16 +87,16 @@ var (
 	destructiveSurfaceHover = style.Palette.Danger.Alpha(.18)
 
 	// Typography & utility tokens.
-	cardTitleStyle    = style.Of(style.FontSize(15), style.FontWeight(style.Medium))
-	SubTitleStyle     = style.Of(style.FontSize(14), style.FontWeight(style.Medium))
-	CardDescStyle     = style.Of(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
-	SectionTitleStyle = style.Of(style.FontSize(13.5), style.FontWeight(style.Medium))
-	FieldLabelStyle   = style.Of(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
-	SmallBodyStyle    = style.Of(style.FontSize(12.5))
-	CaptionStyle      = style.Of(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+	cardTitleStyle    = style.Of(scaledFont(15), style.FontWeight(style.Medium))
+	SubTitleStyle     = style.Of(scaledFont(14), style.FontWeight(style.Medium))
+	CardDescStyle     = style.Of(scaledFont(12.5), style.TextColor(style.Palette.TextMuted))
+	SectionTitleStyle = style.Of(scaledFont(13.5), style.FontWeight(style.Medium))
+	FieldLabelStyle   = style.Of(scaledFont(12.5), style.TextColor(style.Palette.TextMuted))
+	SmallBodyStyle    = style.Of(scaledFont(12.5))
+	CaptionStyle      = style.Of(scaledFont(12), style.TextColor(style.Palette.TextMuted))
 	MonoStyle         = style.Font("monospace")
-	monoBodyStyle     = style.Of(MonoStyle, style.FontSize(12.5))
-	SmallMonoStyle    = style.Of(MonoStyle, style.FontSize(12))
+	monoBodyStyle     = style.Of(MonoStyle, scaledFont(12.5))
+	SmallMonoStyle    = style.Of(MonoStyle, scaledFont(12))
 	TabularStyle      = style.FontFeatures("tnum")
 
 	// Motion presets (automatically respect system ReduceMotion preferences).
@@ -318,7 +348,7 @@ var (
 		style.Background(mutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 	)
 	popupPanelStyle = style.Of(
-		style.Radius(10), style.Padding(4),
+		style.Radius(10), scaledPad(4),
 		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
 		ui.Animate(popoverTransition),
@@ -430,8 +460,6 @@ var (
 	statusDotBaseStyle = style.Of(
 		style.Width(8), style.Height(8), style.Radius(999), style.NoShrink(true),
 	)
-	tooltipStyle = style.Of(style.Radius(6), style.Padding(4, 8), style.FontSize(12))
-
 	popoverMenuOpts = ui.PopoverMenuButtonOptions{
 		Panel: style.Of(
 			style.Radius(10), style.Padding(4),
@@ -493,6 +521,17 @@ func iconBoxForSize(size ButtonSize) style.Attr {
 	}
 }
 
+func iconBoxSizeFor(size ButtonSize) float32 {
+	switch size {
+	case SizeMD:
+		return 32
+	case SizeXS:
+		return 24
+	default:
+		return 28
+	}
+}
+
 // IconButtonStyle returns a complete constant BaseStyle bundle for square icon buttons.
 func IconButtonStyle(size ButtonSize, variant ButtonVariant) style.Attr {
 	return style.Of(buttonBaseLayout, iconBoxForSize(size), style.Cursor(style.CursorPointer), BtnVariant(variant))
@@ -520,9 +559,38 @@ func iconSizeForSquare(size ButtonSize) float32 {
 	}
 }
 
+func buttonTextStyle(size ButtonSize) style.Attr {
+	switch size {
+	case SizeSM:
+		return scaledFont(12.5)
+	case SizeXS:
+		return scaledFont(12)
+	}
+	return style.Attr{}
+}
+
+func tabTextStyle() style.Attr { return scaledFont(12.5) }
+
+func tooltipStyleFor(scale float32) style.Attr {
+	scale = normalizedTextScale(scale)
+	// Padding stays unscaled here because SetTooltipStyle feeds tip.baseStyle,
+	// which Theme.Spacing scales by text scale; FontSize is not scaled by Spacing.
+	return style.Of(style.Radius(6), style.Padding(4, 8), style.FontSize(12*scale))
+}
+
 // Setup installs the global Base Nova theme, scrollbar, tooltip, and toast viewport
 // on the current MyGo window. Call once at the root of the window's view.
 func Setup() {
+	ctx := ui.Current()
+	// Watch's first apply runs now, before the first frame, so the initial scale
+	// is already in place; later system changes update the same value.
+	ui.Watch(func() float32 {
+		return normalizedTextScale(ctx.Preferences().TextScale)
+	}, func(next, prev float32) {
+		if next != prev {
+			textScaleSignal.Set(next)
+		}
+	})
 	applyTheme()
 	toastViewport()
 }
@@ -543,14 +611,16 @@ func applyTheme() {
 		neutral(.922), neutral(.205), neutral(.556),
 		style.Oklch(.704, .191, 22.216), style.Oklch(.696, .17, 162.48), style.Oklch(.795, .184, 86.047),
 	)
-	ctx.SetTooltipStyle(tooltipStyle)
 	ui.Effect(func() {
 		prefs := ctx.Preferences()
 		prefs.Accent = style.Color{}
-		// Base Nova typography tokens use fixed DIP sizes; keep Theme.FontSize unscaled
-		// so unstyled body text never scales past heading and caption tokens.
-		prefs.TextScale = 1
+		// Follow the system text scale: Theme.FontSize and the explicit Base Nova
+		// typography tokens scale together, and BaseStyle metrics follow Theme.Spacing.
 		l, d := light.WithPreferences(prefs), dark.WithPreferences(prefs)
+		scale := normalizedTextScale(prefs.TextScale)
+		// BaseStyle metrics follow Theme.Spacing: paddings, gaps and minimum sizes
+		// grow with text, while radii, borders and text-scale-independent geometry do not.
+		l.Spacing, d.Spacing = 4*scale, 4*scale
 		hoverA, activeA := float32(.32), float32(.45)
 		if prefs.HighContrast {
 			hoverA, activeA = .55, .72
@@ -559,6 +629,7 @@ func applyTheme() {
 		l.ScrollbarStyle = ui.ScrollbarStyle{ThumbWidth: 6, TrackWidth: 10, MinLength: 24, Hover: lightText.Alpha(hoverA), Active: lightText.Alpha(activeA)}
 		d.ScrollbarStyle = ui.ScrollbarStyle{ThumbWidth: 6, TrackWidth: 10, MinLength: 24, Hover: darkText.Alpha(hoverA), Active: darkText.Alpha(activeA)}
 		ctx.SetThemes(l, d)
+		ctx.SetTooltipStyle(tooltipStyleFor(scale))
 	})
 }
 

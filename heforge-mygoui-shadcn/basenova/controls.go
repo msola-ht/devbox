@@ -27,15 +27,15 @@ func CopyText(window *ui.Context, value string) {
 
 // Button renders a single-line Base Nova button accepting static or reactive labels.
 func Button[L ui.StringValue](label L, size ButtonSize, variant ButtonVariant) ui.Element {
-	return ui.ButtonBase().Label(label).BaseStyle(ButtonStyle(size, variant)).Children(func() {
+	return ui.ButtonBase().Label(label).BaseStyle(ButtonStyle(size, variant)).Style(buttonTextStyle(size)).Children(func() {
 		ui.Text(label).Style(style.SingleLine(true))
 	})
 }
 
 // IconTextButton renders a Base Nova button with a leading icon sized to match ButtonSize.
 func IconTextButton[L ui.StringValue](label L, icon *ui.SVG, size ButtonSize, variant ButtonVariant) ui.Element {
-	iconSz := iconSizeForButton(size)
-	return ui.ButtonBase().Label(label).BaseStyle(ButtonStyle(size, variant)).Children(func() {
+	iconSz := scaled(iconSizeForButton(size))
+	return ui.ButtonBase().Label(label).BaseStyle(ButtonStyle(size, variant)).Style(buttonTextStyle(size)).Children(func() {
 		ui.Icon(icon).AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz))
 		ui.Text(label).Style(style.SingleLine(true))
 	})
@@ -44,7 +44,7 @@ func IconTextButton[L ui.StringValue](label L, icon *ui.SVG, size ButtonSize, va
 // IconButton renders a square icon-only button with an accessible label, tooltip,
 // and support for static or reactive SVG icons.
 func IconButton[L, T ui.StringValue, V ui.SVGValue](label L, tooltip T, icon V, size ButtonSize, variant ButtonVariant) ui.Element {
-	iconSz := iconSizeForSquare(size)
+	iconSz := scaled(iconSizeForSquare(size))
 	return ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(size, variant)).Children(func() {
 		el := ui.Icon(icon).AccessHidden(true)
 		if _, static := any(icon).(*ui.SVG); !static {
@@ -72,8 +72,9 @@ type ActionButtonConfig struct {
 // ActionButton renders a Base Nova button supporting loading spinners without coupling
 // loading to hard disable, plus optional dynamic icon/variant and narrow-window label collapse.
 func ActionButton(cfg ActionButtonConfig) ui.Element {
-	iconSz := iconSizeForButton(cfg.Size)
-	btn := ui.ButtonBase().BaseStyle(ButtonStyle(cfg.Size, cfg.Variant))
+	iconSz := scaled(iconSizeForButton(cfg.Size))
+	iconBox := scaled(iconBoxSizeFor(cfg.Size))
+	btn := ui.ButtonBase().BaseStyle(ButtonStyle(cfg.Size, cfg.Variant)).Style(buttonTextStyle(cfg.Size))
 	if cfg.Label != nil {
 		btn.Label(cfg.Label)
 	} else if cfg.Text != nil {
@@ -89,7 +90,7 @@ func ActionButton(cfg ActionButtonConfig) ui.Element {
 				attrs = append(attrs, BtnVariant(cfg.DynamicVariant()))
 			}
 			if cfg.ShowLabel != nil && !cfg.ShowLabel() {
-				attrs = append(attrs, iconBoxForSize(cfg.Size))
+				attrs = append(attrs, iconBoxForSize(cfg.Size), style.Width(iconBox), style.Height(iconBox))
 			}
 			if cfg.SoftDisabled != nil && cfg.SoftDisabled() {
 				attrs = append(attrs, SoftDisabledStyle)
@@ -146,7 +147,7 @@ type LoadingIconButtonConfig struct {
 
 // LoadingIconButton renders a square icon button with optional loading spinner and dynamic icon/color.
 func LoadingIconButton(cfg LoadingIconButtonConfig) ui.Element {
-	iconSz := iconSizeForSquare(cfg.Size)
+	iconSz := scaled(iconSizeForSquare(cfg.Size))
 	btn := ui.ButtonBase().BaseStyle(IconButtonStyle(cfg.Size, cfg.Variant))
 	if cfg.Label != nil {
 		btn.Label(cfg.Label)
@@ -220,12 +221,12 @@ type MenuButtonConfig struct {
 
 // MenuButton renders a Base Nova button with a trailing chevron that opens a Base Nova popover menu.
 func MenuButton(cfg MenuButtonConfig) ui.Element {
-	iconSz := iconSizeForButton(cfg.Size)
+	iconSz := scaled(iconSizeForButton(cfg.Size))
 	menuOpts := popoverMenuOpts
 	if cfg.Placement.Side != 0 || cfg.Placement.Align != 0 || cfg.Placement.Offset != 0 || cfg.Placement.EdgeMargin != 0 || cfg.Placement.MatchWidth {
 		menuOpts.Placement = cfg.Placement
 	}
-	btn := ui.ButtonBase().BaseStyle(ButtonStyle(cfg.Size, cfg.Variant))
+	btn := ui.ButtonBase().BaseStyle(ButtonStyle(cfg.Size, cfg.Variant)).Style(buttonTextStyle(cfg.Size))
 	if cfg.Label != nil {
 		btn.Label(cfg.Label)
 	} else if cfg.Text != nil {
@@ -265,17 +266,17 @@ func MenuButton(cfg MenuButtonConfig) ui.Element {
 // InlineLoading renders a muted inline spinner and status text (role="status").
 // Mount inside ui.Show(busy, ...) so the spinner unmounts when idle.
 func InlineLoading[L ui.StringValue](label L, size ButtonSize) ui.Element {
-	spinnerSz := float32(14)
+	spinnerSz := scaled(14)
 	textStyle := CardDescStyle
 	switch size {
 	case SizeSM:
-		spinnerSz = 13
+		spinnerSz = scaled(13)
 		textStyle = CaptionStyle
 	case SizeXS:
-		spinnerSz = 12
+		spinnerSz = scaled(12)
 		textStyle = CaptionStyle
 	}
-	return ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+	return ui.Row().Style(style.Align(style.Center), style.Gap(scaled(6))).Children(func() {
 		ui.Spinner().AccessHidden(true).Style(style.Width(spinnerSz), style.Height(spinnerSz), style.NoShrink(true))
 		ui.Text(label).Role(ui.RoleStatus).Style(textStyle)
 	})
@@ -355,18 +356,18 @@ func MenuChoiceDynamic(m *ui.Menu, label string, subtitle func(highlighted func(
 			}
 			return style.TextColor(style.Palette.Text)
 		})
-		ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(scaled(8)), style.Grow(1), style.MinWidth(0)).Children(func() {
 			if icon != nil {
-				ui.Icon(icon).AccessHidden(true).Style(style.Width(15), style.Height(15), style.NoShrink(true), fg)
+				ui.Icon(icon).AccessHidden(true).Style(style.Width(scaled(15)), style.Height(scaled(15)), style.NoShrink(true), fg)
 			}
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(2))).Children(func() {
 				ui.Text(label).Style(style.SingleLine(true), style.MinWidth(0), fg)
 				if subtitle != nil {
 					subtitle(hi)
 				}
 			})
 			if selected {
-				ui.Icon(iconCheck).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), fg)
+				ui.Icon(iconCheck).AccessHidden(true).Style(style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true), fg)
 			}
 		})
 	})
@@ -375,8 +376,8 @@ func MenuChoiceDynamic(m *ui.Menu, label string, subtitle func(highlighted func(
 // IconHint renders a 28x28 focusable icon indicator with an accessible label and tooltip.
 func IconHint(label, tooltip string, icon *ui.SVG) ui.Element {
 	return ui.Box().Focusable().Label(label).Tooltip(tooltip).
-		Style(iconBox28, style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-		ui.Icon(icon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
+		BaseStyle(iconBox28).Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Icon(icon).AccessHidden(true).Style(style.Width(scaled(14)), style.Height(scaled(14)), style.TextColor(style.Palette.TextMuted))
 	})
 }
 
@@ -403,7 +404,16 @@ func Skeleton(width, height, radius float32) ui.Element {
 
 // Badge renders a Base Nova outline pill badge.
 func Badge[L ui.StringValue](text L) ui.Element {
-	return ui.Badge(text).BaseStyle(badgeBaseStyle)
+	window := ui.Current()
+	return ui.Box().BaseStyle(badgeBaseStyle).Children(func() {
+		ui.Text(text).Style(
+			style.FontSize(func() float32 {
+				scale := normalizedTextScale(textScaleSignal.Get())
+				return max(window.Theme().FontSize-2*scale, 1)
+			}),
+			style.SingleLine(true),
+		)
+	})
 }
 
 // StatusDot renders an 8x8 circular status indicator accepting static or reactive colors.
@@ -413,7 +423,7 @@ func StatusDot[V style.ColorValue](color V) ui.Element {
 
 // ProgressBar renders a Base Nova 4px rounded progress bar (negative value = indeterminate).
 func ProgressBar[V ui.FloatValue](value V) ui.Element {
-	return ui.ProgressBar(value).BaseStyle(progressBarBaseStyle)
+	return ui.ProgressBar(value).Style(progressBarBaseStyle)
 }
 
 // AlertConfig configures an orthogonal Base Nova Alert banner.
@@ -446,12 +456,12 @@ func Alert(cfg AlertConfig) ui.Element {
 		role = ui.RoleAlert
 	}
 	return ui.Row().Role(role).BaseStyle(alertBoxStyle).Style(style.Align(align)).Children(func() {
-		iconStyle := style.Of(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(color))
+		iconStyle := style.Of(style.Width(scaled(16)), style.Height(scaled(16)), style.NoShrink(true), style.TextColor(color))
 		if cfg.Title != nil {
-			iconStyle = style.Of(iconStyle, style.Margin(2, 0, 0, 0))
+			iconStyle = style.Of(iconStyle, style.MarginTop(scaled(2)))
 		}
 		ui.Icon(icon).AccessHidden(true).Style(iconStyle)
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(2))).Children(func() {
 			if cfg.Title != nil {
 				ui.Show(func() bool { return cfg.Title() != "" }, func() {
 					ui.Text(cfg.Title).Style(SmallBodyStyle, style.FontWeight(style.Medium), style.TextColor(color), style.BreakAll(true))
@@ -477,7 +487,7 @@ func Alert(cfg AlertConfig) ui.Element {
 // TruncatedPath renders a single-line middle-truncated monospace path with automatic full-path tooltip.
 func TruncatedPath(path string, copyable bool) ui.Element {
 	window := ui.Current()
-	return ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
+	return ui.Row().Style(style.Align(style.Center), style.Gap(scaled(4)), style.MinWidth(0)).Children(func() {
 		ui.Text(path).Style(monoBodyStyle, style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).
 			TruncateMiddle().TooltipTruncated()
 		if copyable {
@@ -521,7 +531,7 @@ func InfoFields(fields []InfoField, columns func() int) {
 	}
 	Grid(columns, 12, style.Start, func() {
 		for _, field := range fields {
-			ui.Column().Style(style.MinWidth(0), style.Gap(4)).Children(func() {
+			ui.Column().Style(style.MinWidth(0), style.Gap(scaled(4))).Children(func() {
 				ui.Text(field.Label).Style(FieldLabelStyle)
 				if field.Value == "" {
 					ui.Text("暂不可用").Style(style.TextColor(style.Palette.TextMuted))
@@ -557,7 +567,7 @@ func CardBody(fn func()) ui.Element {
 // CardHeader renders a card title, optional muted description, and optional trailing action.
 func CardHeader(title, description string, action func()) {
 	if action == nil {
-		ui.Column().Style(style.Gap(3)).Children(func() {
+		ui.Column().Style(style.Gap(scaled(3))).Children(func() {
 			ui.Text(title).Style(cardTitleStyle)
 			if description != "" {
 				ui.Text(description).Style(CardDescStyle)
@@ -565,8 +575,8 @@ func CardHeader(title, description string, action func()) {
 		})
 		return
 	}
-	ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+	ui.Row().Style(style.Align(style.Center), style.Gap(scaled(8))).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(3))).Children(func() {
 			ui.Text(title).Style(cardTitleStyle)
 			if description != "" {
 				ui.Text(description).Style(CardDescStyle)
@@ -640,24 +650,32 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 	)
 	if collapsible {
 		btn.Style(
-			style.Height(func() float32 { return 32 + 16*progress.Get() }),
-			style.PaddingY(func() float32 { return 4 * progress.Get() }),
-			style.PaddingX(func() float32 { return 8 * progress.Get() }),
-			style.Gap(func() float32 { return 8 * progress.Get() }),
+			style.Height(func() float32 {
+				return (32 + 16*progress.Get()) * normalizedTextScale(textScaleSignal.Get())
+			}),
+			style.PaddingY(func() float32 {
+				return 4 * progress.Get() * normalizedTextScale(textScaleSignal.Get())
+			}),
+			style.PaddingX(func() float32 {
+				return 8 * progress.Get() * normalizedTextScale(textScaleSignal.Get())
+			}),
+			style.Gap(func() float32 {
+				return 8 * progress.Get() * normalizedTextScale(textScaleSignal.Get())
+			}),
 		)
 	} else {
-		btn.Style(style.MinHeight(48), style.Padding(4, 8), style.Gap(8))
+		btn.Style(style.MinHeight(scaled(48)), scaledPad(4, 8), style.Gap(scaled(8)))
 	}
 	renderContent := func(liveOpacity *ui.Animated) {
 		rowStyle := style.Of(
 			style.Grow(1), style.MinWidth(0), style.Align(style.Center),
-			style.Gap(8), style.Overflow(style.Clip),
+			style.Gap(scaled(8)), style.Overflow(style.Clip),
 		)
 		if liveOpacity != nil {
 			rowStyle = style.Of(rowStyle, ui.LiveOpacity(liveOpacity))
 		}
 		ui.Row().Style(rowStyle).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(1))).Children(func() {
 				if cfg.Title != nil {
 					ui.Text(cfg.Title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
 				}
@@ -665,18 +683,22 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 					ui.Text(cfg.Subtitle).Style(CaptionStyle, style.SingleLine(true))
 				}
 			})
-			ui.Icon(IconChevronsUpDown).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
+			ui.Icon(IconChevronsUpDown).AccessHidden(true).Style(
+				style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true), style.TextColor(style.Palette.TextMuted),
+			)
 		})
 	}
 	btn.PopoverMenuButton(cfg.BuildMenu, menuOpts).Children(func() {
 		ui.Box().AccessHidden(true).Style(
-			style.Width(32), style.Height(32), style.Radius(8), style.NoShrink(true),
+			style.Width(scaled(32)), style.Height(scaled(32)), style.Radius(8), style.NoShrink(true),
 			style.Align(style.Center), style.Justify(style.Center),
 			cfg.IconBoxStyle,
 		).Children(func() {
 			renderIcon := func() {
 				if cfg.Icon != nil {
-					ui.Icon(cfg.Icon).AccessHidden(true).ContentTransition(ui.ContentTransition{}).Style(style.Width(16), style.Height(16))
+					ui.Icon(cfg.Icon).AccessHidden(true).ContentTransition(ui.ContentTransition{}).Style(
+						style.Width(scaled(16)), style.Height(scaled(16)),
+					)
 				}
 			}
 			if cfg.Busy == nil {
@@ -684,7 +706,7 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 				return
 			}
 			ui.Show(cfg.Busy, func() {
-				spinnerStyle := style.Of(style.Width(16), style.Height(16))
+				spinnerStyle := style.Of(style.Width(scaled(16)), style.Height(scaled(16)))
 				if cfg.SpinnerColor.IsSet() {
 					spinnerStyle = style.Of(spinnerStyle, style.TextColor(cfg.SpinnerColor))
 				}

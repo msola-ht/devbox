@@ -32,7 +32,7 @@ func SearchInput(query *ui.Signal[string], placeholder string) ui.Element {
 	var input *ui.TextInputElement
 	return ui.Row().BaseStyle(searchShellStyle).Children(func() {
 		ui.Icon(IconSearch).AccessHidden(true).Style(
-			style.Width(14), style.Height(14), style.NoShrink(true),
+			style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true),
 			style.TextColor(style.Palette.TextMuted),
 		)
 		input = ui.TextInputBase(query).Search()
@@ -99,14 +99,14 @@ func NumberInput(value *ui.Signal[float64], lo, hi, step float64) ui.Element {
 	atMin := func() bool { return value.Get() <= lo+1e-9 }
 	atMax := func() bool { return value.Get() >= hi-1e-9 }
 
-	return ui.Row().Role(ui.RoleGroup).Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+	return ui.Row().Role(ui.RoleGroup).Style(style.Align(style.Center), style.Gap(scaled(4)), style.NoShrink(true)).Children(func() {
 		IconButton("减少", "减少", IconMinus, SizeMD, VariantOutline).
 			Disabled(atMin).
 			OnClick(func() { stepBy(-step) })
 		in := TextInput(text)
 		in.OnSubmit(commitText)
 		in.Step(step).
-			Style(style.Width(84), TabularStyle).
+			Style(style.Width(scaled(84)), TabularStyle).
 			OnFocus(func(focused bool) {
 				if !focused {
 					commitText()
@@ -152,7 +152,7 @@ func formatStepNumber(v, step float64) string {
 
 // Field renders a labeled form field with optional description and reactive inline error text.
 func Field(label, description string, errorText func() string, content func()) ui.Element {
-	return ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
+	return ui.Column().Style(style.Gap(scaled(6)), style.Align(style.Stretch)).Children(func() {
 		if label != "" {
 			ui.Text(label).Style(FieldLabelStyle)
 		}
@@ -211,7 +211,7 @@ func renderCheckBoxVisual(state func() ui.CheckState) {
 	})).Children(func() {
 		ui.Show(func() bool { return state() == ui.CheckOn }, func() {
 			ui.Icon(iconCheck).AccessHidden(true).Style(
-				style.Width(11), style.Height(11),
+				style.Width(scaled(11)), style.Height(scaled(11)),
 				ui.Animate(checkMarkTransition),
 				style.Enter(style.Opacity(0), style.Scale(0.6)),
 				style.Exit(style.Opacity(0), style.Scale(0.6)),
@@ -219,7 +219,7 @@ func renderCheckBoxVisual(state func() ui.CheckState) {
 		})
 		ui.Show(func() bool { return state() == ui.CheckMixed }, func() {
 			ui.Icon(IconMinus).AccessHidden(true).Style(
-				style.Width(11), style.Height(11),
+				style.Width(scaled(11)), style.Height(scaled(11)),
 				ui.Animate(checkMarkTransition),
 				style.Enter(style.Opacity(0), style.Scale(0.6)),
 				style.Exit(style.Opacity(0), style.Scale(0.6)),
@@ -269,7 +269,7 @@ func CheckboxGroup(label string, items []CheckboxGroupItem) ui.Element {
 			break
 		}
 	}
-	return ui.Column().Role(ui.RoleGroup).Label(label).Style(style.Gap(8), style.Align(style.Start)).Children(func() {
+	return ui.Column().Role(ui.RoleGroup).Label(label).Style(style.Gap(scaled(8)), style.Align(style.Start)).Children(func() {
 		parent := CheckboxState(parentState, label).OnChange(func() {
 			allEnabledChecked := true
 			for _, item := range items {
@@ -289,7 +289,7 @@ func CheckboxGroup(label string, items []CheckboxGroupItem) ui.Element {
 		if !hasEnabled {
 			parent.Disabled(true)
 		}
-		ui.Column().Style(style.Gap(6), style.Padding(0, 0, 0, 24), style.Align(style.Start)).Children(func() {
+		ui.Column().Style(style.Gap(scaled(6)), scaledPad(0, 0, 0, 24), style.Align(style.Start)).Children(func() {
 			for _, item := range items {
 				if item.Checked == nil {
 					continue
@@ -315,19 +315,34 @@ func Switch[L ui.StringValue](on *ui.Signal[bool], label L) ui.Element {
 			return style.Attr{}
 		})).Children(func() {
 			ui.Box().AccessHidden(true).BaseStyle(switchThumbStyle).Style(style.X(func() float32 {
+				travel := switchThumbTravel()
 				if !on.Get() {
 					return 0
 				}
 				if window.Direction() == ui.RightToLeft {
-					return -16
+					return -travel
 				}
-				return 16
+				return travel
 			}))
 		})
 		if !isStaticEmptyString(label) {
 			ui.Text(label).Style(SmallBodyStyle, style.SingleLine(true))
 		}
 	})
+}
+
+const (
+	switchTrackWidth   = 36
+	switchTrackPadding = 2
+	switchTrackBorder  = 1
+	switchThumbSize    = 14
+)
+
+// switchThumbTravel keeps the thumb inside the track as Theme.Spacing scales
+// the track and thumb while the border stays one DIP.
+func switchThumbTravel() float32 {
+	scale := normalizedTextScale(textScaleSignal.Get())
+	return (switchTrackWidth-2*switchTrackPadding-switchThumbSize)*scale - 2*switchTrackBorder
 }
 
 // Toggle renders a Base Nova pressable toggle button backed by ui.ToggleBase.
@@ -339,6 +354,7 @@ func Toggle[L ui.StringValue](on *ui.Signal[bool], label L, size ButtonSize, var
 	}
 	return ui.ToggleBase(on).Label(label).
 		BaseStyle(buttonBaseLayout, btnSize(size), visual).
+		Style(buttonTextStyle(size)).
 		Children(func() {
 			ui.Text(label).Style(style.SingleLine(true))
 		})
@@ -373,7 +389,8 @@ func RadioGroup[T comparable](selected *ui.Signal[T], label string, options []Ra
 			}
 			btn := ui.RadioBase(selected, option.Value).Label(option.Label).
 				Disabled(isDisabled).
-				BaseStyle(choiceStyle(size))
+				BaseStyle(choiceStyle(size)).
+				Style(buttonTextStyle(size))
 			if option.Mono {
 				btn.Style(MonoStyle)
 			}
@@ -384,7 +401,7 @@ func RadioGroup[T comparable](selected *ui.Signal[T], label string, options []Ra
 				ui.Text(option.Label).Style(style.SingleLine(true))
 			})
 		}
-	}).Label(label).Style(style.Direction(style.Horizontal), style.Wrap(true), style.Gap(gap))
+	}).Label(label).Style(style.Direction(style.Horizontal), style.Wrap(true), style.Gap(scaled(gap)))
 }
 
 // ChoiceGroup renders a controlled outline choice group for async-commit actions:
@@ -394,8 +411,8 @@ func ChoiceGroup(selected func() string, label string, options []RadioOption[str
 	if size == SizeMD {
 		gap = 8
 	}
-	ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal | ui.Vertical).
-		Style(style.Wrap(true), style.Gap(gap)).Children(func() {
+	ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal|ui.Vertical).
+		Style(style.Wrap(true), style.Gap(scaled(gap))).Children(func() {
 		for _, option := range options {
 			text := option.Label
 			if text == "" {
@@ -408,6 +425,7 @@ func ChoiceGroup(selected func() string, label string, options []RadioOption[str
 				Checked(func() bool { return selected() == option.Value }).
 				Disabled(isDisabled).
 				BaseStyle(choiceStyle(size)).
+				Style(buttonTextStyle(size)).
 				OnClick(func() {
 					if onSelect != nil {
 						onSelect(option.Value)
@@ -438,7 +456,7 @@ func Select[T comparable](selected *ui.Signal[T], options []SelectOption[T], pla
 	if placeholder == "" {
 		placeholder = "请选择"
 	}
-	iconSz := iconSizeForButton(size)
+	iconSz := scaled(iconSizeForButton(size))
 	parts := ui.SelectBase(selected)
 	findSelected := func() (SelectOption[T], bool) {
 		cur := selected.Get()
@@ -457,6 +475,7 @@ func Select[T comparable](selected *ui.Signal[T], options []SelectOption[T], pla
 	}
 	parts.Trigger.Label(triggerLabel).
 		BaseStyle(ButtonStyle(size, VariantOutline), style.Justify(style.SpaceBetween)).
+		Style(buttonTextStyle(size)).
 		Children(func() {
 			ui.Text(triggerLabel).Style(
 				style.SingleLine(true), style.Grow(1), style.MinWidth(0),
@@ -473,10 +492,11 @@ func Select[T comparable](selected *ui.Signal[T], options []SelectOption[T], pla
 			)
 		})
 	parts.Popup(func(panel ui.Element) {
-		// Use Style (not BaseStyle) so SelectBase's MinWidth(triggerWidth) is preserved.
-		panel.Style(popupPanelStyle)
+		// Override SelectBase's baseStyle(MinWidth(triggerWidth)) via Style so Theme.Spacing
+		// does not scale the already-laid-out trigger width a second time.
+		panel.Style(popupPanelStyle, style.MinWidth(parts.Trigger.LayoutBounds().W))
 		ui.ScrollView().Style(style.MaxHeight(260), style.Align(style.Stretch)).Children(func() {
-			ui.Column().Style(style.Gap(1), style.Align(style.Stretch)).Children(func() {
+			ui.Column().Style(style.Gap(scaled(1)), style.Align(style.Stretch)).Children(func() {
 				for _, opt := range options {
 					item := parts.Item(opt.Value).Label(opt.Label).FocusRing(false).BaseStyle(popupOptionStyle)
 					if opt.Disabled {
@@ -484,16 +504,16 @@ func Select[T comparable](selected *ui.Signal[T], options []SelectOption[T], pla
 					}
 					item.Children(func() {
 						if opt.Icon != nil {
-							ui.Icon(opt.Icon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+							ui.Icon(opt.Icon).AccessHidden(true).Style(style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true))
 						}
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(2))).Children(func() {
 							ui.Text(opt.Label).Style(SmallBodyStyle, style.SingleLine(true), style.MinWidth(0))
 							if opt.Description != "" {
 								ui.Text(opt.Description).Style(CaptionStyle, style.SingleLine(true), style.MinWidth(0))
 							}
 						})
 						ui.Show(func() bool { return selected.Get() == opt.Value }, func() {
-							ui.Icon(iconCheck).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+							ui.Icon(iconCheck).AccessHidden(true).Style(style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true))
 						})
 					})
 				}
@@ -508,7 +528,7 @@ func MultiSelect[T comparable](selected *ui.Signal[[]T], options []SelectOption[
 	if placeholder == "" {
 		placeholder = "请选择"
 	}
-	iconSz := iconSizeForButton(size)
+	iconSz := scaled(iconSizeForButton(size))
 	parts := ui.SelectBaseMultiple(selected)
 	summary := func() (string, bool) {
 		cur := selected.Get()
@@ -535,6 +555,7 @@ func MultiSelect[T comparable](selected *ui.Signal[[]T], options []SelectOption[
 	}
 	parts.Trigger.Label(triggerLabel).
 		BaseStyle(ButtonStyle(size, VariantOutline), style.Justify(style.SpaceBetween)).
+		Style(buttonTextStyle(size)).
 		Children(func() {
 			ui.Text(triggerLabel).Style(
 				style.SingleLine(true), style.Grow(1), style.MinWidth(0), TabularStyle,
@@ -551,9 +572,9 @@ func MultiSelect[T comparable](selected *ui.Signal[[]T], options []SelectOption[
 			)
 		})
 	parts.Popup(func(panel ui.Element) {
-		panel.Style(popupPanelStyle)
+		panel.Style(popupPanelStyle, style.MinWidth(parts.Trigger.LayoutBounds().W))
 		ui.ScrollView().Style(style.MaxHeight(260), style.Align(style.Stretch)).Children(func() {
-			ui.Column().Style(style.Gap(1), style.Align(style.Stretch)).Children(func() {
+			ui.Column().Style(style.Gap(scaled(1)), style.Align(style.Stretch)).Children(func() {
 				for _, opt := range options {
 					isSelected := func() bool { return slices.Contains(selected.Get(), opt.Value) }
 					item := parts.Item(opt.Value).Label(opt.Label).FocusRing(false).BaseStyle(popupOptionStyle)
@@ -569,7 +590,7 @@ func MultiSelect[T comparable](selected *ui.Signal[[]T], options []SelectOption[
 						})).Children(func() {
 							ui.Show(isSelected, func() {
 								ui.Icon(iconCheck).AccessHidden(true).Style(
-									style.Width(11), style.Height(11),
+									style.Width(scaled(11)), style.Height(scaled(11)),
 									ui.Animate(checkMarkTransition),
 									style.Enter(style.Opacity(0), style.Scale(0.6)),
 									style.Exit(style.Opacity(0), style.Scale(0.6)),
@@ -577,9 +598,9 @@ func MultiSelect[T comparable](selected *ui.Signal[[]T], options []SelectOption[
 							})
 						})
 						if opt.Icon != nil {
-							ui.Icon(opt.Icon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+							ui.Icon(opt.Icon).AccessHidden(true).Style(style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true))
 						}
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(2))).Children(func() {
 							ui.Text(opt.Label).Style(SmallBodyStyle, style.SingleLine(true), style.MinWidth(0))
 							if opt.Description != "" {
 								ui.Text(opt.Description).Style(CaptionStyle, style.SingleLine(true), style.MinWidth(0))
@@ -604,9 +625,9 @@ func Combobox(value *ui.Signal[string], options []SelectOption[string], placehol
 		parts.Input.Placeholder(placeholder)
 	}
 	parts.Popup(func(panel ui.Element) {
-		panel.Style(popupPanelStyle)
+		panel.Style(popupPanelStyle, style.MinWidth(parts.Input.LayoutBounds().W))
 		ui.ScrollView().Style(style.MaxHeight(240), style.Align(style.Stretch)).Children(func() {
-			ui.Column().Style(style.Gap(1), style.Align(style.Stretch)).Children(func() {
+			ui.Column().Style(style.Gap(scaled(1)), style.Align(style.Stretch)).Children(func() {
 				ui.Dynamic(func() {
 					filter := strings.ToLower(strings.TrimSpace(parts.Filter()))
 					for _, opt := range options {
@@ -625,22 +646,22 @@ func Combobox(value *ui.Signal[string], options []SelectOption[string], placehol
 						}
 						item.Children(func() {
 							if opt.Icon != nil {
-								ui.Icon(opt.Icon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+								ui.Icon(opt.Icon).AccessHidden(true).Style(style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true))
 							}
-							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(scaled(2))).Children(func() {
 								ui.Text(label).Style(SmallBodyStyle, style.SingleLine(true), style.MinWidth(0))
 								if opt.Description != "" {
 									ui.Text(opt.Description).Style(CaptionStyle, style.SingleLine(true), style.MinWidth(0))
 								}
 							})
 							ui.Show(func() bool { return value.Get() == opt.Value }, func() {
-								ui.Icon(iconCheck).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true))
+								ui.Icon(iconCheck).AccessHidden(true).Style(style.Width(scaled(14)), style.Height(scaled(14)), style.NoShrink(true))
 							})
 						})
 					}
 				})
 				parts.Empty(func() {
-					ui.Box().Style(style.Padding(12, 8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Box().Style(scaledPad(12, 8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Text(emptyText).Style(CaptionStyle)
 					})
 				})
@@ -673,7 +694,9 @@ func Slider(value *ui.Signal[float64], lo, hi float64, options ...ui.SliderOptio
 			style.Cursor(style.CursorPointer),
 		)
 	}
-	sl := ui.SliderBase(value, lo, hi, options...).BaseStyle(baseStyle)
+	// Use Style (not BaseStyle) so Theme.Spacing does not scale padding/height out of
+	// sync with Slider.Draw's fixed pad and knob geometry.
+	sl := ui.SliderBase(value, lo, hi, options...).Style(baseStyle)
 	sl.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:

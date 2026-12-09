@@ -30,7 +30,7 @@ go work init ./your-app /path/to/devbox/heforge-mygoui-shadcn
 import "heforge-mygoui-shadcn/basenova"
 
 func view() {
-	basenova.Setup() // 在窗口根部调用一次，安装浅深主题、滚动条、Tooltip 与 Toast 视口
+	basenova.Setup() // 在窗口根部调用一次，安装主题、滚动条、Tooltip 与 Toast 视口，并跟随系统文字缩放
 
 	basenova.Card(func() {
 		basenova.CardBody(func() {
