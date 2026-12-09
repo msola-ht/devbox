@@ -11,13 +11,13 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [main.go](main.go) | 分派系统代理查询子命令，组装 Go 服务和退出清理，创建窗口并启动 MyGo 应用 |
 | [quit_guard.go](quit_guard.go) | 将最后窗口关闭转为应用退出，管理退出阶段、会话结束标记与弹窗防重，支持注册式退出守卫 |
 | [mygo.config.ts](mygo.config.ts) | 配置前端开发地址、构建命令、产物和接口生成路径 |
-| [src/main.tsx](src/main.tsx) | 恢复上次路由，挂载 React、StrictMode、HashRouter、代理配置、系统代理状态和浮动提示 |
+| [src/main.tsx](src/main.tsx) | 恢复上次路由，挂载 React、StrictMode、HashRouter、应用级配置状态和浮动提示 |
 | [src/app.tsx](src/app.tsx) | 将合法路由映射为页面，组合应用外壳、导航和页面 |
 | [src/app-routes.ts](src/app-routes.ts) | 定义路由及标题，校验路径，保存与恢复上次页面 |
 | [src/features](src/features/index.md) | 按业务组织页面、组件、Hook 和业务内工具 |
 | [src/features/runtime-env](src/features/runtime-env/index.md) | 概览页的运行环境展示 |
 | [src/features/devtools](src/features/devtools/index.md) | 工具目录、检测卡片、安装详情与本机安装操作 |
-| [src/features/settings](src/features/settings/index.md) | 代理设置、配置恢复和连接检查 |
+| [src/features/settings](src/features/settings/index.md) | 代理设置、配置恢复、连接检查和工作区终端选择 |
 | [src/components/ui](src/components/ui/index.md) | shadcn 基础组件，由业务组件组合使用 |
 | [src/lib](src/lib/index.md) | 已被复用的通用前端工具 |
 | [src/mygo.ts](src/mygo.ts) | MyGo 生成的 TypeScript 类型与服务调用入口 |
@@ -26,6 +26,7 @@ Devbox 使用 MyGo 承载 React 界面和 Go 本机服务。前端负责展示�
 | [internal/shellenv](internal/shellenv/index.md) | Unix 登录 Shell 配置文件的 Devbox `PATH` 标记块检测、写入与移除 |
 | [internal/devtools](internal/devtools/index.md) | 本机开发工具检测与 macOS、Windows、Ubuntu 的安装 |
 | [internal/projectdir](internal/projectdir/index.md) | 工作区目录校验、受限目录根打开、子进程独立 Home 覆盖与 `ProjectDialog` MyGo 绑定服务 |
+| [internal/workspaceterminal](internal/workspaceterminal/index.md) | 终端偏好、可用宿主发现与工作区会话启动 |
 | [internal/proxy](internal/proxy/index.md) | 代理配置、路由解析和连接检查 |
 | [internal/configfile](internal/configfile/index.md) | 配置文件定位和 JSON 写入 |
 | [internal/localcmd](internal/localcmd/index.md) | 本机命令执行、输出与子进程取消 |
@@ -48,6 +49,10 @@ flowchart TD
     ShellEnv --> Environment
     Service --> DevTools[开发工具检测与安装]
     Service --> ProjectDialog[项目目录绑定]
+    Service --> WorkspaceTerminal[工作区终端]
+    WorkspaceTerminal --> DevTools
+    WorkspaceTerminal --> ProjectDirectory
+    WorkspaceTerminal --> ConfigFile
     DevTools --> ProjectDirectory[项目目录]
     ProjectDialog --> ProjectDirectory
     Service --> Proxy[代理设置]
@@ -79,7 +84,7 @@ flowchart TD
 
 ### 当前通信入口
 
-Go 在 `main.go` 中注册系统信息服务 `SystemService`、运行环境服务 `EnvironmentService`、Shell 环境服务 `ShellEnvService`、开发工具服务 `DevToolsService`、代理设置服务 `ProxyService` 和目录操作 `ProjectDialog`。前端通过 `src/mygo.ts` 中生成的接口调用它们。
+Go 在 `main.go` 中注册系统信息服务 `SystemService`、运行环境服务 `EnvironmentService`、Shell 环境服务 `ShellEnvService`、开发工具服务 `DevToolsService`、代理设置服务 `ProxyService`、目录操作 `ProjectDialog` 和工作区终端服务 `WorkspaceTerminalService`。前端通过 `src/mygo.ts` 中生成的接口调用它们。
 
 `src/mygo.ts` 是生成产物，类型与方法签名以 Go 定义为源。修改 Go 对外契约后运行 `bun run generate`，同步调整调用方并检查类型。前端共用生成类型与调用入口。
 
@@ -126,6 +131,7 @@ MyGo 接口生成会执行应用入口直到 `App.Run`。入口中保持服务�
 | 已保存的代理设置和写入状态 | 应用级 React Context，供侧栏与设置页读取 |
 | 系统代理展示结果 | `ProxyService` 管理 30 秒缓存，前端共享最新展示结果 |
 | 代理表单草稿和连接检查状态 | 设置页面的 React 内存状态 |
+| 工作区终端偏好 | `WorkspaceTerminalService` 将宿主标识写入 `os.UserConfigDir()/devbox/terminal.json`。应用级 React Context 协调保存，设置页管理读取和显示 |
 | 主题、侧栏展开状态、上次页面、作用范围模式、已确认的工作区目录、已确认的默认工作区目录与最近目录 | 前端 `localStorage`，分别由主题、外壳、路由和工作区作用范围模块管理 |
 
 业务数据的存储格式、兼容性和采集策略由 Go 管理。前端本地存储用于界面偏好。主题在 [index.html](index.html) 中先恢复，再由主题模块切换；调整主题存储约定时需要同时核对这两个入口。
@@ -270,11 +276,23 @@ Shell 提交登记与退出获准使用同一把生命周期锁。退出获准�
 
 **默认工作区接口**：[ProjectDialog.ensureDefaultDirectory()](internal/projectdir/service.go) 校验并返回 `<用户主目录>/.heforge-devbox` 的规范绝对路径；目录缺失时仅创建该目录，已有目录和其中的内容保持原样。创建前检查取消；创建成功后保留目录，即使调用随后取消。作用范围菜单在「选择工作区目录…」上方提供「使用默认工作区」，仅在用户点击时调用该接口；当前请求仍有效时直接保存返回路径并切入工作区模式，不再二次校验或清理失效目录，失败时保留当前环境并提示错误；当已确认的默认工作区已出现在当前目录或最近目录列表中时隐藏该入口，移出列表或失效移除后重新显示。此接口不参与启动、恢复或自选目录流程。
 
+[ProjectDialog.validateDirectory(path) 与 openDirectory(path)](internal/projectdir/service.go) 在目录校验的文件系统操作之间检查请求是否取消。`openDirectory` 在把打开请求交给系统文件管理器前再次检查取消，交付后由系统处理。
+
 **子进程用户目录约定**：[home_env.go](internal/projectdir/home_env.go) 提供 `projectdir.ApplyHomeEnv(baseEnv, homeDir)`，供后续确实需要在工作区运行的子进程使用：
 - `homeDir` 为空（全局模式）时原样返回环境变量，不做任何覆盖。
 - `homeDir` 非空时先经 `projectdir.Open` 校验，再仅覆盖用户主目录变量：macOS / Linux 覆盖 `HOME`，Windows 覆盖 `USERPROFILE` 与 `HOME`，不改动 `XDG_*`、`APPDATA` 等其他系统变量。
 
 开发工具页通过 `useEnvironmentScope()` 读取当前生效目录 `activeProject`，在工作区模式下展示就绪数、目录路径及复制／打开快捷操作。通用工具通过 `DevToolsService.getScopedToolInstallOptions()` 启用目录隔离，未支持的工具继续使用全局检测与渠道。工作区 Python 始终检测所选目录，创建资格不影响读取、任务回读或离线移除。确实需要在工作区运行的子进程可复用 `ApplyHomeEnv`；Python 的准备命令在应用私有目录运行。
+
+### 工作区终端
+
+macOS 和 Windows 桌面端在「设置 → 工作区终端」选择宿主。页面进入和窗口重新聚焦时通过 `WorkspaceTerminalService.getSettings()` 读取已保存的标识和当前平台选项，禁用不可用的选项。刷新失败时保留上次读取的选项并提供重试。`saveTerminal(id)` 复核该选项的可用性，用同目录临时文件替换配置，成功后更新选中项。保存可跨路由完成，期间页头显示保存中并暂停发起新的终端打开请求。偏好由所有工作区共用。配置缺失时 macOS 使用系统「终端」，Windows 由系统默认终端宿主接管 Windows PowerShell 控制台。配置无效时可在设置中重新选择。 [设置界面](src/features/settings/terminal-settings-card.tsx) · [保存状态](src/features/workspace/terminal-preference.tsx) · [偏好实现](internal/workspaceterminal/settings.go)
+
+选中工作区后，页头「终端」通过 `WorkspaceTerminalService.open(project, handoff)` 读取本次宿主偏好并重新发现宿主。不可用时提示安装或重新选择。服务打开已确认的工作区目录，在 30 秒核验预算内读取当前平台支持的本地活动记录，复用入口和整树核验。两端接入 Node.js/npm 和 pnpm，Windows 另接入 PortableGit。工具缺装时仍可打开，记录与目录不一致或核验失败时提示对应工具。点击通知中的「取消」、关闭该通知或切回全局，都会取消尚在准备的调用。Go 复核目录身份后通过请求专属的 MyGo Channel 发送宿主名称，再执行原生交付。前端此时显示等待宿主响应，直到调用返回期间抑制重复打开。 [启动编排](internal/workspaceterminal/service.go) · [前端状态](src/features/workspace/environment-scope.tsx)
+
+两端从当前工作区启动独立会话。会话 PATH 优先使用已核验的入口，去除底座 PATH 中当前工作区的已知入口、相对路径和空项，其余绝对路径保持顺序。macOS 按应用标识发现系统「终端」、iTerm2 和 Ghostty。系统「终端」接收一次性 `.command`，iTerm2 通过原生 AppleScript 接口在默认配置下创建窗口，Ghostty 通过启动参数创建独立实例和窗口。三者共用交互登录 zsh 初始化，加载用户配置，在首次进入行编辑器时落实工作区目录和 PATH。Windows 两个选项共用基于 Devbox 进程 PATH 的组装逻辑。显式选择 Windows Terminal 时，通过 `wt.exe new-tab -d .` 交付工作区，由终端设置决定窗口或标签页。Windows PowerShell 在交互前设置本次会话的 PATH，自身的启动配置通过 `-NoProfile` 跳过。共享 `.local/bin` 和 Python `.venv` 由用户按需使用。 [macOS 宿主](internal/workspaceterminal/hosts_darwin.go) · [登录 zsh 启动](internal/workspaceterminal/login_zsh_darwin.go) · [Windows 宿主](internal/workspaceterminal/launch_windows.go)
+
+平台宿主登记发现和启动函数。工作区与发行核验由服务共用，宿主选择和工具发行渠道独立扩展。Windows 的交付边界为进程创建。macOS 由 LaunchServices 接收系统「终端」与 Ghostty 的启动请求，iTerm2 通过 AppleScript 返回开窗请求结果，系统可能在首次请求时提示允许自动化控制。宿主管理已交付会话，独立于 Devbox 的安装任务、打开请求和退出守卫。 [终端方案与验收](WORKSPACE_TERMINAL_DESIGN.md)
 
 ### 工作区工具隔离
 

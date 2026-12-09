@@ -4,6 +4,7 @@
 
 - [alert.tsx](alert.tsx)：提示与错误信息。
 - [avatar.tsx](avatar.tsx)：头像与占位内容。
+- [badge.tsx](badge.tsx)：标签与状态徽标。
 - [breadcrumb.tsx](breadcrumb.tsx)：面包屑。
 - [button.tsx](button.tsx)：按钮与尺寸、样式变体。
 - [card.tsx](card.tsx)：卡片及标题、描述、操作区和内容区。

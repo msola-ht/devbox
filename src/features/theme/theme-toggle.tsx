@@ -40,7 +40,7 @@ export function ThemeToggle() {
           <MoonIcon aria-hidden />
         )}
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
   );
 }

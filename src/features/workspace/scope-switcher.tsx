@@ -30,7 +30,7 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { useLatestRequest } from "@/hooks/use-latest-request";
 import { formatPathForDisplay } from "@/lib/utils";
 
-import { getDirectoryDisplayName, useEnvironmentScope } from "./environment-scope";
+import { getDirectoryLabel, useEnvironmentScope } from "./environment-scope";
 
 const globalRadioValue = "__global__";
 
@@ -79,9 +79,7 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   const isDefaultDirectory = (path: string) =>
     Boolean(path && scope.defaultDirectory && path === scope.defaultDirectory);
   const getScopeDirectoryLabel = (path: string) =>
-    isDefaultDirectory(path)
-      ? "默认工作区"
-      : formatPathForDisplay(getDirectoryDisplayName(path));
+    getDirectoryLabel(path, scope.defaultDirectory);
   const currentDirName = getScopeDirectoryLabel(scope.directory);
   const otherRecents = scope.recentDirectories.filter((item) => item !== scope.directory);
 
@@ -93,7 +91,6 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   );
   const showUseDefaultDirectory = canSelectDirectory && !hasDefaultDirectoryInList;
   const showDirectoryActions = isProjectMode && Boolean(scope.directory);
-  const hasFooterActions = canSelectDirectory || showDirectoryActions;
 
   const triggerText = isProjectMode ? currentDirName : "全局环境";
   const triggerLabel = isProjectMode
@@ -121,6 +118,11 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
   async function changeDirectory(action: () => Promise<boolean>) {
     const dismissal = mobileDrawerOpen ? startDismissal() : null;
     if (await action() && dismissal && !dismissal.aborted) closeMobileSidebar();
+  }
+
+  function openDirectory() {
+    if (mobileDrawerOpen) closeMobileSidebar();
+    void scope.openDirectory();
   }
 
   function handleScopeValueChange(value: string) {
@@ -230,7 +232,7 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
             </>
           )}
         </DropdownMenuRadioGroup>
-        {hasFooterActions && (
+        {canSelectDirectory && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
@@ -243,23 +245,29 @@ export function ScopeSwitcher({ placement }: { placement: "header" | "sidebar" }
                   <span>使用默认工作区</span>
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem
+                disabled={scope.busy}
+                onClick={() => void changeDirectory(scope.selectDirectory)}
+              >
+                <FolderPlusIcon aria-hidden />
+                <span>选择工作区目录…</span>
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </>
+        )}
+        {showDirectoryActions && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => void copy(scope.directory)}>
+                <CopyIcon aria-hidden />
+                <span>复制工作区路径</span>
+              </DropdownMenuItem>
               {canSelectDirectory && (
                 <DropdownMenuItem
                   disabled={scope.busy}
-                  onClick={() => void changeDirectory(scope.selectDirectory)}
+                  onClick={openDirectory}
                 >
-                  <FolderPlusIcon aria-hidden />
-                  <span>选择工作区目录…</span>
-                </DropdownMenuItem>
-              )}
-              {showDirectoryActions && (
-                <DropdownMenuItem onClick={() => void copy(scope.directory)}>
-                  <CopyIcon aria-hidden />
-                  <span>复制工作区路径</span>
-                </DropdownMenuItem>
-              )}
-              {canSelectDirectory && showDirectoryActions && (
-                <DropdownMenuItem disabled={scope.busy} onClick={() => void scope.openDirectory()}>
                   <FolderOpenIcon aria-hidden />
                   <span>在文件管理器中打开</span>
                 </DropdownMenuItem>
