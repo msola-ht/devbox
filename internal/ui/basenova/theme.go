@@ -70,9 +70,14 @@ var (
 	TabularStyle      = style.FontFeatures("tnum")
 
 	// Motion presets (automatically respect system ReduceMotion preferences).
-	colorTransition = &ui.Transition{
+	ColorTransition = &ui.Transition{
 		Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut},
 		Colors:    true,
+	}
+	SidebarMotion             = ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}
+	SidebarCollapseTransition = &ui.Transition{
+		Animation: SidebarMotion,
+		Opacity:   true,
 	}
 	popoverTransition = &ui.Transition{
 		Animation:    ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut},
@@ -137,7 +142,7 @@ var (
 	buttonBaseLayout = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center),
 		style.Justify(style.Center), style.NoShrink(true),
-		ui.Animate(colorTransition),
+		ui.Animate(ColorTransition),
 	)
 
 	btnMD = style.Of(
@@ -201,7 +206,7 @@ var (
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
 		style.Focused(style.BorderColor(style.Palette.Accent)),
 		style.Invalid(style.BorderColor(style.Palette.Danger)),
-		ui.Animate(colorTransition),
+		ui.Animate(ColorTransition),
 	)
 
 	badgeBaseStyle = style.Of(

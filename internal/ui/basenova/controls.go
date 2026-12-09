@@ -477,12 +477,14 @@ func CardFooter(fn func()) ui.Element {
 }
 
 // SidebarSwitcherConfig configures a 48px/32px Base Nova sidebar popover switcher.
+// Leave Expanded and Progress nil for a statically expanded switcher (e.g. inside a drawer).
 type SidebarSwitcherConfig struct {
 	Label        func() string
 	Tooltip      func() string
 	Title        func() string
 	Subtitle     func() string
 	Expanded     func() bool
+	Progress     *ui.Animated
 	Disabled     func() bool
 	Busy         func() bool
 	Icon         func() *ui.SVG
@@ -501,7 +503,19 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 	} else {
 		menuOpts.Placement = ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 4, EdgeMargin: 8}
 	}
-	expanded := boolOrFalse(cfg.Expanded)
+	collapsible := cfg.Expanded != nil || cfg.Progress != nil
+	var progress *ui.Animated
+	if collapsible {
+		progress = cfg.Progress
+		if progress == nil {
+			progress = ui.AnimateTo(func() float32 {
+				if cfg.Expanded() {
+					return 1
+				}
+				return 0
+			}, SidebarMotion)
+		}
+	}
 	btn := ui.ButtonBase()
 	if cfg.Label != nil {
 		btn.Label(cfg.Label)
@@ -515,16 +529,41 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 	btn.BaseStyle(
 		buttonBaseLayout, style.Radius(8), style.Background(style.Transparent),
 		style.BorderWidth(0), style.Cursor(style.CursorPointer),
+		style.Width(style.Fill), style.Justify(style.Start), style.Overflow(style.Clip),
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
 		style.Pressed(style.Background(style.Palette.SurfacePressed)),
-	).
-		Style(style.Dynamic(func() style.Attr {
-			if expanded() {
-				return style.Of(style.Width(style.Fill), style.MinHeight(48), style.Padding(6, 8), style.Gap(8), style.Justify(style.Start))
-			}
-			return style.Of(style.Width(32), style.Height(32), style.Padding(0), style.Justify(style.Center), style.AlignSelf(style.Center))
-		})).
-		PopoverMenuButton(cfg.BuildMenu, menuOpts).Children(func() {
+	)
+	if collapsible {
+		btn.Style(
+			style.Height(func() float32 { return 32 + 16*progress.Get() }),
+			style.PaddingY(func() float32 { return 4 * progress.Get() }),
+			style.PaddingX(func() float32 { return 8 * progress.Get() }),
+			style.Gap(func() float32 { return 8 * progress.Get() }),
+		)
+	} else {
+		btn.Style(style.MinHeight(48), style.Padding(4, 8), style.Gap(8))
+	}
+	renderContent := func(liveOpacity *ui.Animated) {
+		rowStyle := style.Of(
+			style.Grow(1), style.MinWidth(0), style.Align(style.Center),
+			style.Gap(8), style.Overflow(style.Clip),
+		)
+		if liveOpacity != nil {
+			rowStyle = style.Of(rowStyle, ui.LiveOpacity(liveOpacity))
+		}
+		ui.Row().Style(rowStyle).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+				if cfg.Title != nil {
+					ui.Text(cfg.Title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
+				}
+				if cfg.Subtitle != nil {
+					ui.Text(cfg.Subtitle).Style(CaptionStyle, style.SingleLine(true))
+				}
+			})
+			ui.Icon(IconChevronsUpDown).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
+		})
+	}
+	btn.PopoverMenuButton(cfg.BuildMenu, menuOpts).Children(func() {
 		ui.Box().AccessHidden(true).Style(
 			style.Width(32), style.Height(32), style.Radius(8), style.NoShrink(true),
 			style.Align(style.Center), style.Justify(style.Center),
@@ -547,16 +586,14 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 				ui.Spinner().AccessHidden(true).Style(spinnerStyle)
 			}, renderIcon)
 		})
-		ui.Show(expanded, func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-				if cfg.Title != nil {
-					ui.Text(cfg.Title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
-				}
-				if cfg.Subtitle != nil {
-					ui.Text(cfg.Subtitle).Style(CaptionStyle, style.SingleLine(true))
-				}
-			})
-			ui.Icon(IconChevronsUpDown).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
+		if !collapsible {
+			renderContent(nil)
+			return
+		}
+		ui.Show(func() bool {
+			return (cfg.Expanded != nil && cfg.Expanded()) || progress.Get() > 0
+		}, func() {
+			renderContent(progress)
 		})
 	})
 }

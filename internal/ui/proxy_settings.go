@@ -115,7 +115,7 @@ func (p *proxySettings) write(action func() (proxy.Settings, error), success str
 	}()
 }
 
-func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, openSettings func()) {
+func (p *proxySettings) switcher(expanded func() bool, progress *ui.Animated, onSettings func() bool, closeDrawer, openSettings func()) {
 	title := func() string {
 		if p.busy.Get() && p.saved.Get() == nil {
 			return "代理设置"
@@ -156,7 +156,7 @@ func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, 
 		basenova.SidebarSwitcher(basenova.SidebarSwitcherConfig{
 			Label: func() string { return "网络代理 · " + title() },
 			Tooltip: func() string {
-				if expanded() {
+				if expanded == nil || expanded() {
 					if saved := p.saved.Get(); saved != nil && saved.Mode == proxy.ModeManual && saved.Manual.Address != "" {
 						return title() + " · " + saved.Manual.Address
 					}
@@ -167,6 +167,7 @@ func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, 
 			Title:    title,
 			Subtitle: subtitle,
 			Expanded: expanded,
+			Progress: progress,
 			Disabled: p.busy.Get,
 			Busy:     p.busy.Get,
 			Icon:     modeIcon,

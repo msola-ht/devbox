@@ -159,7 +159,7 @@ func (s *workspaceScope) scopeIcon() *ui.SVG {
 	return icon
 }
 
-func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, closeDrawer func()) {
+func (s *workspaceScope) switcher(expanded func() bool, progress *ui.Animated, compactHeader bool, closeDrawer func()) {
 	title := func() string {
 		if s.project.Get() != "" {
 			return "工作区"
@@ -262,7 +262,7 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 		if path := s.project.Get(); path != "" {
 			return path
 		}
-		if expanded() && !compactHeader {
+		if (expanded == nil || expanded()) && !compactHeader {
 			return ""
 		}
 		return title()
@@ -291,6 +291,7 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 		Title:        title,
 		Subtitle:     subtitle,
 		Expanded:     expanded,
+		Progress:     progress,
 		Disabled:     s.busy.Get,
 		Busy:         s.busy.Get,
 		Icon:         s.scopeIcon,

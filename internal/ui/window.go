@@ -72,6 +72,15 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	scope := newWorkspaceScope(ctx, windowLifetime, prefs)
 	proxySettings := newProxySettings(ctx, windowLifetime, service)
 	terminalPrefs := newTerminalSettings(ctx, windowLifetime, terminal)
+	sidebarProgress := ui.AnimateTo(func() float32 {
+		if sidebar.Get() {
+			return 1
+		}
+		return 0
+	}, basenova.SidebarMotion)
+	animatedSidebarWidth := func() float32 {
+		return sidebarCollapsed + (sidebarExpanded-sidebarCollapsed)*sidebarProgress.Get()
+	}
 	sidebarWidth := func() float32 {
 		if sidebar.Get() {
 			return sidebarExpanded
@@ -124,8 +133,10 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		ui.Shortcut(shortcut, ui.KeyB, toggle)
 		ui.Show(func() bool { return !compact.Get() }, func() {
-			ui.Column().Style(style.Width(sidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX)).Children(func() {
-				navigation(page, sidebar.Get, scope, proxySettings, nil, openSettings)
+			ui.Column().Style(
+				style.Width(animatedSidebarWidth), style.NoShrink(true), style.Overflow(style.ClipX),
+			).Children(func() {
+				navigation(page, sidebar.Get, sidebarProgress, scope, proxySettings, nil, openSettings)
 			})
 			basenova.VDivider(0)
 			ui.ButtonBase().TabStop(false).AccessHidden(true).FocusRing(false).
@@ -133,12 +144,13 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 					style.Width(sidebarRail), style.Padding(0), style.Radius(0), style.BorderWidth(0),
 					style.NoShrink(true), style.Background(style.Transparent), style.Cursor(style.CursorPointer),
 					style.Hover(style.Background(style.Palette.BorderStrong)),
+					ui.Animate(basenova.ColorTransition),
 				).OnClick(toggleSidebar)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			header(title, navOpen, compact.Get, shortcut, toggle, prefs, func() {
 				ui.Show(compact, func() {
-					scope.switcher(func() bool { return true }, true, nil)
+					scope.switcher(nil, nil, true, nil)
 				})
 				if workspaceterminal.Supported() {
 					workspaceTerminalButton(windowLifetime, terminal, scope, terminalPrefs.saving, func() bool { return size.Get().Width >= 640 })
@@ -180,47 +192,61 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		mobile.Drawer(drawer, mobile.DrawerOptions{Width: sidebarExpanded}, func() {
 			ui.Column().Label("导航抽屉").OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
 				Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
-				navigation(page, func() bool { return true }, scope, proxySettings, closeDrawer, openSettings)
+				navigation(page, nil, nil, scope, proxySettings, closeDrawer, openSettings)
 			})
 		})
 	})
 }
 
-func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceScope, settings *proxySettings, choose, openSettings func()) {
+func navigation(page *ui.Signal[string], expanded func() bool, progress *ui.Animated, scope *workspaceScope, settings *proxySettings, choose, openSettings func()) {
 	ui.Column().Role(ui.RoleComplementary).Label("侧栏").
 		Style(style.Grow(1), style.Align(style.Stretch), style.Background(basenova.SidebarBackground)).
 		Children(func() {
 			ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() {
-				scope.switcher(expanded, false, choose)
+				scope.switcher(expanded, progress, false, choose)
 			})
 			nav := ui.Sidebar(page, func() {
-				ui.Show(expanded, func() {
-					ui.Text("控制台").Style(
-						basenova.CaptionStyle, style.FontWeight(style.Medium), style.Padding(4, 8),
+				headingStyle := style.Of(
+					basenova.CaptionStyle, style.FontWeight(style.Medium),
+					style.Padding(4, 8), style.Margin(0, 0, 2, 0),
+					style.SingleLine(true), style.NoShrink(true),
+				)
+				if expanded == nil {
+					ui.Text("控制台").Style(headingStyle)
+				} else {
+					collapsed := func() bool { return !expanded() }
+					ui.Text("控制台").AccessHidden(collapsed).Style(
+						headingStyle,
+						style.Collapse(collapsed),
+						ui.Animate(basenova.SidebarCollapseTransition),
+						ui.LiveOpacity(progress),
 					)
-				})
-				for _, item := range pages {
-					el := ui.SidebarItem(item.id, item.icon, item.label).
-						Label(item.label).Tooltip(func() string {
-						if expanded() {
-							return ""
-						}
-						return item.label
-					}).Style(style.Radius(8), style.Dynamic(func() style.Attr {
-						if !expanded() {
-							return style.Of(style.Width(32), style.Height(32), style.Padding(6, 8), style.Gap(0), style.Overflow(style.Clip), style.AlignSelf(style.Center))
-						}
-						return style.MinHeight(32)
-					}))
-					if choose != nil {
-						el.OnClick(func() {
-							page.Set(item.id)
-							choose()
-						})
-					}
 				}
+				ui.Column().Style(style.Gap(2), style.Align(style.Stretch)).Children(func() {
+					for _, item := range pages {
+						el := ui.SidebarItem(item.id, item.icon, item.label).Label(item.label).Style(
+							style.Width(style.Fill), style.Height(32), style.MinWidth(0),
+							style.Padding(6, 8), style.Radius(8), style.Overflow(style.Clip),
+							ui.Animate(basenova.ColorTransition),
+						)
+						if expanded != nil {
+							el.Tooltip(func() string {
+								if expanded() {
+									return ""
+								}
+								return item.label
+							}).Style(style.Gap(func() float32 { return 8 * progress.Get() }))
+						}
+						if choose != nil {
+							el.OnClick(func() {
+								page.Set(item.id)
+								choose()
+							})
+						}
+					}
+				})
 			}).Label("应用导航").Style(
-				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Background(style.Transparent),
+				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Gap(0), style.Background(style.Transparent),
 			)
 			if choose != nil {
 				// Keep drawer open while arrow keys browse pages; Enter or Space confirms and closes.
@@ -233,7 +259,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 				})
 			}
 			ui.Divider()
-			settings.switcher(expanded, func() bool { return page.Peek() == settingsPage }, choose, openSettings)
+			settings.switcher(expanded, progress, func() bool { return page.Peek() == settingsPage }, choose, openSettings)
 		})
 }
 
