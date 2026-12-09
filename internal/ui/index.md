@@ -10,7 +10,7 @@
 - [overview.go](overview.go) 展示系统信息和运行环境，提供独立刷新。
 - [system_proxy.go](system_proxy.go) 展示系统代理设置及应用路由。
 - [terminal_settings.go](terminal_settings.go) 读取和保存工作区终端偏好。
-- [workspace_terminal.go](workspace_terminal.go) 提供页头终端操作、准备取消与宿主响应提示。
+- [workspace_terminal.go](workspace_terminal.go) 提供页头终端操作、准备取消与单一打开进度提示。
 - [workspace_scope.go](workspace_scope.go) 管理窗口作用范围、目录校验和最近目录。
 - [workspace_tool.go](workspace_tool.go) 组合开发工具分组网格、紧凑状态卡片与任务进度联动。
 - [tool_dialog.go](tool_dialog.go) 提供工具管理弹窗、多检测结果弹窗与任务日志输出视图。

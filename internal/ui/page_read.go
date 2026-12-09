@@ -10,8 +10,9 @@ import (
 )
 
 type readResult[T any] struct {
-	value T
-	err   error
+	sequence int
+	value    T
+	err      error
 }
 
 type readRequest struct {
@@ -26,7 +27,7 @@ func pageRead[T any](read func(context.Context, bool) (T, error), equal ...func(
 	request := ui.NewSignal(readRequest{})
 	result := ui.NewAsync(request.Get, func(ctx context.Context, next readRequest) (*readResult[T], error) {
 		value, err := read(ctx, next.force)
-		return &readResult[T]{value: value, err: err}, nil
+		return &readResult[T]{sequence: next.sequence, value: value, err: err}, nil
 	})
 	if len(equal) > 0 && equal[0] != nil {
 		value = ui.NewSignalFunc[*T](nil, equal[0])
@@ -34,7 +35,7 @@ func pageRead[T any](read func(context.Context, bool) (T, error), equal ...func(
 		value = ui.NewSignal[*T](nil)
 	}
 	failure = ui.NewSignal("")
-	finished := ui.NewSignal(false)
+	pending := ui.NewSignal(true)
 	ui.Watch(result.Get, func(next, _ *readResult[T]) {
 		if next.err == nil {
 			value.Set(&next.value)
@@ -42,10 +43,13 @@ func pageRead[T any](read func(context.Context, bool) (T, error), equal ...func(
 		} else {
 			failure.Set(next.err.Error())
 		}
-		finished.Set(true)
+		if next.sequence == request.Peek().sequence {
+			pending.Set(false)
+		}
 	})
-	busy = func() bool { return !finished.Get() || ui.IsPending(func() { result.Get() }) }
+	busy = pending.Get
 	reload = func(force bool) {
+		pending.Set(true)
 		request.Set(readRequest{sequence: request.Peek().sequence + 1, force: force})
 	}
 	return

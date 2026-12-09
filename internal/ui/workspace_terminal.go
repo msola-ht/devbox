@@ -68,12 +68,13 @@ func workspaceTerminalButton(lifetime context.Context, service *workspacetermina
 				return
 			}
 			ctx, cancel := context.WithCancel(lifetime)
-			const preparingLabel = "正在准备工作区终端…"
+			const openingLabel = "正在打开工作区终端…"
 			const toastID = "workspace-terminal"
-			status.Set(preparingLabel)
+			status.Set(openingLabel)
 			// Cancellation and handoff compete for the same preparation phase.
 			var preparing atomic.Bool
 			preparing.Store(true)
+			cancelableToastShown := false
 			stopDelay := func() {}
 			cancelPreparation = func() {
 				if preparing.Swap(false) {
@@ -82,37 +83,27 @@ func workspaceTerminalButton(lifetime context.Context, service *workspacetermina
 					window.CloseToast(toastID)
 				}
 			}
-			showProgress := false
-			updateToast := func() {
-				current := status.Peek()
-				toast := ui.Toast{ID: toastID, Title: current, Timeout: -1}
-				if preparing.Load() {
-					toast.Action = "取消"
-					toast.OnClose = cancelPreparation
-				} else if current == preparingLabel {
-					return
-				}
-				window.AddToast(toast)
-			}
 			stopDelay = window.After(300*time.Millisecond, func() {
 				if lifetime.Err() != nil {
 					return
 				}
-				showProgress = true
-				updateToast()
+				toast := ui.Toast{ID: toastID, Title: openingLabel, Timeout: -1}
+				if preparing.Load() {
+					cancelableToastShown = true
+					toast.Action = "取消"
+					toast.OnClose = cancelPreparation
+				}
+				window.AddToast(toast)
 			})
 			go func() {
 				defer cancel()
-				err := service.Open(ctx, path, func(host string) error {
+				err := service.Open(ctx, path, func(string) error {
 					if !preparing.Swap(false) {
 						return context.Canceled
 					}
 					window.Post(func() {
-						if lifetime.Err() == nil {
-							status.Set("正在等待 " + host + " 响应…")
-							if showProgress {
-								updateToast()
-							}
+						if lifetime.Err() == nil && cancelableToastShown {
+							window.CloseToast(toastID)
 						}
 					})
 					return nil

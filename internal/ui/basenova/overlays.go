@@ -159,7 +159,7 @@ func toastViewport() {
 		} else if t.Type == "error" {
 			ui.Icon(IconAlertCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Danger))
 		} else if t.Type == "success" {
-			ui.Icon(iconCheckCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Success))
+			ui.Icon(IconCheckCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Success))
 		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 			titleStyle := style.Of(SmallBodyStyle, style.FontWeight(style.Medium), style.BreakAll(true))

@@ -10,12 +10,12 @@ func Lucide(body string) *ui.SVG {
 // Shared Lucide icons exported for callers that reuse Base Nova semantic glyphs.
 var (
 	IconCopy           = Lucide(`<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`)
+	IconCheckCircle    = Lucide(`<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`)
 	IconAlertCircle    = Lucide(`<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>`)
 	IconAlertTriangle  = Lucide(`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>`)
 	IconChevronsUpDown = Lucide(`<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>`)
 	IconRefresh        = Lucide(`<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/>`)
 
-	iconCheck       = Lucide(`<path d="M20 6 9 17l-5-5"/>`)
-	iconCheckCircle = Lucide(`<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`)
-	iconX           = Lucide(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
+	iconCheck = Lucide(`<path d="M20 6 9 17l-5-5"/>`)
+	iconX     = Lucide(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
 )

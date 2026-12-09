@@ -572,7 +572,7 @@ func renderToolCard(windowLifetime context.Context, service *devtools.Service, s
 						basenova.RefreshButton(
 							"刷新"+tool.name,
 							busy,
-							func() bool { return card.submitting.Get() || (card.active() && !bundled) },
+							func() bool { return card.submitting.Get() || card.active() },
 							card.refresh,
 							basenova.VariantOutline,
 						)

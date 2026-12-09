@@ -330,7 +330,7 @@ func Alert(cfg AlertConfig) ui.Element {
 	case AlertDestructive:
 		color = style.Palette.Danger
 	case AlertSuccess:
-		icon, color = iconCheckCircle, style.Palette.Success
+		icon, color = IconCheckCircle, style.Palette.Success
 	}
 	align := style.Center
 	if cfg.Title != nil {

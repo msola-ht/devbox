@@ -508,13 +508,13 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 								clearCheck()
 								if err != nil {
 									checkFailed.Set(true)
-									checkResult.Set(err.Error())
+									checkResult.Set("连接检查失败：" + err.Error())
 								} else {
 									checkFailed.Set(false)
 									if testingDraft {
-										checkResult.Set("当前草稿连接测试通过，保存后生效。")
+										checkResult.Set("草稿连接测试通过，保存后生效")
 									} else {
-										checkResult.Set("连接检查通过。")
+										checkResult.Set("连接检查通过")
 									}
 								}
 							})
@@ -535,19 +535,17 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 						return "修改尚未保存"
 					}).Style(basenova.CaptionStyle)
 				})
+				ui.Show(func() bool { return checkResult.Get() != "" && !checkFailed.Get() }, func() {
+					ui.Row().Role(ui.RoleStatus).Style(style.Align(style.Center), style.Gap(5), style.MinWidth(0)).Children(func() {
+						ui.Icon(basenova.IconCheckCircle).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.Success))
+						ui.Text(checkResult).Style(basenova.SmallBodyStyle, style.TextColor(style.Palette.Success), style.MinWidth(0), style.Shrink(1))
+					})
+				})
 			})
-			ui.Show(func() bool { return checkResult.Get() != "" }, func() {
-				ui.Show(checkFailed, func() {
-					basenova.Alert(basenova.AlertConfig{
-						Kind:    basenova.AlertDestructive,
-						Title:   func() string { return "连接检查失败" },
-						Message: checkResult.Get,
-					})
-				}, func() {
-					basenova.Alert(basenova.AlertConfig{
-						Kind:    basenova.AlertSuccess,
-						Message: checkResult.Get,
-					})
+			ui.Show(func() bool { return checkResult.Get() != "" && checkFailed.Get() }, func() {
+				ui.Row().Role(ui.RoleAlert).Style(style.Align(style.Start), style.Gap(6), style.MinWidth(0)).Children(func() {
+					ui.Icon(basenova.IconAlertCircle).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Margin(2, 0, 0, 0), style.TextColor(style.Palette.Danger))
+					ui.Text(checkResult).Style(basenova.SmallBodyStyle, style.TextColor(style.Palette.Danger), style.Grow(1), style.MinWidth(0), style.BreakAll(true))
 				})
 			})
 		})
