@@ -1,10 +1,33 @@
 package basenova
 
-import "github.com/egoist/mygo/ui"
+import (
+	"sync"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+var menuIconCache sync.Map
 
 // Lucide parses a 24x24 Lucide SVG body using stroke-width 2 and currentColor.
 func Lucide(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+}
+
+// MenuIcon converts and caches a Lucide SVG as a template ui.MenuIcon for popover menus.
+func MenuIcon(svg *ui.SVG) ui.MenuIcon {
+	if svg == nil {
+		return nil
+	}
+	if cached, ok := menuIconCache.Load(svg); ok {
+		return cached.(ui.MenuIcon)
+	}
+	icon, err := mygo.NewMenuIconSVG(svg, true)
+	if err != nil || icon == nil {
+		return nil
+	}
+	actual, _ := menuIconCache.LoadOrStore(svg, ui.MenuIcon(icon))
+	return actual.(ui.MenuIcon)
 }
 
 // Shared Lucide icons used by basenova controls and overlays.

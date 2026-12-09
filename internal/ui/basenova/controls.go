@@ -80,8 +80,8 @@ func TextInput(value *ui.Signal[string]) *ui.TextInputElement {
 	return in
 }
 
-// Field renders a labeled form field with an optional muted description below the control.
-func Field(label, description string, content func()) ui.Element {
+// Field renders a labeled form field with optional description and reactive inline error text.
+func Field(label, description string, errorText func() string, content func()) ui.Element {
 	return ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
 		if label != "" {
 			ui.Text(label).Style(FieldLabelStyle)
@@ -89,9 +89,26 @@ func Field(label, description string, content func()) ui.Element {
 		if content != nil {
 			content()
 		}
+		if errorText != nil {
+			ui.Show(func() bool { return errorText() != "" }, func() {
+				ui.Text(errorText).Role(ui.RoleAlert).Style(CaptionStyle, style.TextColor(style.Palette.Danger), style.BreakAll(true))
+			})
+		}
 		if description != "" {
 			ui.Text(description).Style(CaptionStyle, style.BreakAll(true))
 		}
+	})
+}
+
+// MenuSectionLabel appends a non-interactive Base Nova section heading to a popover menu.
+// Note: mygo@v1.0.0-beta.4 lacks a native Menu.Section API, so this uses a disabled item;
+// on Windows, keyboard arrow navigation still stops on disabled menu items.
+func MenuSectionLabel(m *ui.Menu, label string) {
+	if m == nil || label == "" {
+		return
+	}
+	m.Item(label).Disabled(true).Content(func(ui.MenuItemContent) {
+		ui.Text(label).Style(CaptionStyle, style.FontWeight(style.Medium), style.SingleLine(true))
 	})
 }
 
@@ -207,6 +224,15 @@ func ProgressBar[V ui.FloatValue](value V) ui.Element {
 
 // Alert renders a bordered status banner with semantic icon and optional trailing action button.
 func Alert(kind AlertKind, message func() string, actionLabel string, onAction func()) {
+	renderAlert(kind, nil, message, actionLabel, onAction)
+}
+
+// AlertWithTitle renders a bordered status banner with an optional bold title above the message.
+func AlertWithTitle(kind AlertKind, title, message func() string, actionLabel string, onAction func()) {
+	renderAlert(kind, title, message, actionLabel, onAction)
+}
+
+func renderAlert(kind AlertKind, title, message func() string, actionLabel string, onAction func()) {
 	icon, color := IconAlertCircle, style.Palette.Text
 	switch kind {
 	case AlertDestructive:
@@ -214,11 +240,36 @@ func Alert(kind AlertKind, message func() string, actionLabel string, onAction f
 	case AlertSuccess:
 		icon, color = IconCheckCircle, style.Palette.Success
 	}
-	ui.Row().BaseStyle(alertBoxStyle).Children(func() {
-		ui.Icon(icon).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(color))
-		ui.Text(message).Role(ui.RoleStatus).Style(style.Grow(1), style.MinWidth(0), style.BreakAll(true), style.FontSize(12.5), style.TextColor(color))
+	align := style.Center
+	if title != nil {
+		align = style.Start
+	}
+	role := ui.RoleStatus
+	if kind == AlertDestructive {
+		role = ui.RoleAlert
+	}
+	ui.Row().BaseStyle(alertBoxStyle).Style(style.Align(align)).Children(func() {
+		iconStyle := style.Of(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(color))
+		if title != nil {
+			iconStyle = style.Of(iconStyle, style.Margin(2, 0, 0, 0))
+		}
+		ui.Icon(icon).AccessHidden(true).Style(iconStyle)
+		ui.Column().Role(role).Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			if title != nil {
+				ui.Show(func() bool { return title() != "" }, func() {
+					ui.Text(title).Style(SmallBodyStyle, style.FontWeight(style.Medium), style.TextColor(color), style.BreakAll(true))
+				})
+			}
+			if message != nil {
+				msgColor := color
+				if title != nil && kind == AlertDefault {
+					msgColor = style.Palette.TextMuted
+				}
+				ui.Text(message).Style(SmallBodyStyle, style.BreakAll(true), style.TextColor(msgColor))
+			}
+		})
 		if actionLabel != "" && onAction != nil {
-			Button(actionLabel, SizeSM, VariantOutline).OnClick(onAction)
+			Button(actionLabel, SizeSM, VariantOutline).Style(style.AlignSelf(style.Center)).OnClick(onAction)
 		}
 	})
 }

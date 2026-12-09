@@ -171,11 +171,15 @@ func (p *proxySettings) switcher(expanded func() bool, closeDrawer, openSettings
 						})
 						menu.Separator()
 					case proxy.ModeManual:
-						menu.Item(saved.Manual.Address).Disabled(true)
+						menu.Item(saved.Manual.Address).Disabled(true).Content(func(ui.MenuItemContent) {
+							ui.Text(saved.Manual.Address).Style(basenova.SmallMonoStyle, style.TextColor(style.Palette.TextMuted), style.BreakAll(true))
+						})
 						menu.Separator()
 					}
+					basenova.MenuSectionLabel(menu, "代理模式")
+					modeIcons := []*ui.SVG{globeIcon, networkIcon, unplugIcon}
 					for i, mode := range proxyModes {
-						menu.Item(proxyLabels[i]).Radio(saved.Mode == mode).OnClick(func() {
+						menu.Item(proxyLabels[i]).Icon(basenova.MenuIcon(modeIcons[i])).Radio(saved.Mode == mode).OnClick(func() {
 							if p.busy.Peek() || saved.Mode == mode {
 								return
 							}
@@ -187,13 +191,13 @@ func (p *proxySettings) switcher(expanded func() bool, closeDrawer, openSettings
 					}
 				} else if p.readError.Peek() != "" {
 					hasItems = true
-					menu.Item("重试读取").OnClick(p.load)
+					menu.Item("重试读取").Icon(basenova.MenuIcon(basenova.IconRefresh)).OnClick(p.load)
 				}
 				if openSettings != nil {
 					if hasItems {
 						menu.Separator()
 					}
-					menu.Item("代理设置").OnClick(openSettings)
+					menu.Item("代理设置").Icon(basenova.MenuIcon(settingsIcon)).OnClick(openSettings)
 				}
 			},
 		})
@@ -218,7 +222,12 @@ func (p *proxySettings) panel(contentWidth func() float32) {
 							})
 						})
 					}, func() {
-						basenova.Alert(basenova.AlertDestructive, func() string { return "代理配置文件无效或版本不兼容，可恢复默认设置。" }, "", nil)
+						basenova.AlertWithTitle(
+							basenova.AlertDestructive,
+							func() string { return "代理配置无效" },
+							func() string { return "代理配置文件无效或版本不兼容，可恢复默认设置。" },
+							"", nil,
+						)
 					})
 				})
 			})
@@ -247,6 +256,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 	checking := ui.NewSignal(false)
 	checkResult := ui.NewSignal("")
 	checkFailed := ui.NewSignal(false)
+	addressError := ui.NewSignal("")
 	var cancelCheck context.CancelFunc
 	clearCheck := func() {
 		if cancelCheck != nil {
@@ -256,6 +266,10 @@ func (p *proxySettings) form(contentWidth func() float32) {
 		checking.Set(false)
 		checkResult.Set("")
 		checkFailed.Set(false)
+	}
+	clearInputFeedback := func() {
+		addressError.Set("")
+		clearCheck()
 	}
 	setDraft := func(saved proxy.Settings) {
 		for i, value := range proxyModes {
@@ -282,7 +296,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 		if saved == nil || previous == nil {
 			return
 		}
-		clearCheck()
+		clearInputFeedback()
 		current := draft()
 		merged := *saved
 		editedAddress := current.Manual != previous.Manual
@@ -296,6 +310,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 	})
 	apply := func(saved proxy.Settings) {
 		if lifetime.Err() == nil {
+			addressError.Set("")
 			setDraft(saved)
 		}
 	}
@@ -303,7 +318,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 	ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(16), style.Align(style.Stretch)).Children(func() {
 		ui.Column().Style(style.Gap(8)).Children(func() {
 			ui.Text("代理模式").Style(basenova.SectionTitleStyle)
-			basenova.Segmented(mode, "代理模式", proxyLabels, p.busy.Get, clearCheck)
+			basenova.Segmented(mode, "代理模式", proxyLabels, p.busy.Get, clearInputFeedback)
 		})
 		ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeManual }, func() {
 			ui.Column().Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
@@ -318,15 +333,16 @@ func (p *proxySettings) form(contentWidth func() float32) {
 								Style(basenova.MonoStyle).
 								OnClick(func() {
 									address.Set(preset)
-									clearCheck()
+									clearInputFeedback()
 								}).Children(func() {
 								ui.Text(preset).Style(style.SingleLine(true))
 							})
 						}
 					})
 				})
-				basenova.Field("代理地址", "HTTP 与 SOCKS5 使用同一代理地址，例如 127.0.0.1:7890", func() {
-					basenova.TextInput(address).Placeholder("127.0.0.1:7890").OnChange(clearCheck).
+				basenova.Field("代理地址", "HTTP 与 SOCKS5 使用同一代理地址，暂不支持认证信息", addressError.Get, func() {
+					basenova.TextInput(address).Placeholder("127.0.0.1:7890").Label("代理地址").OnChange(clearInputFeedback).
+						Invalid(func() bool { return addressError.Get() != "" }).
 						Disabled(p.busy).Style(basenova.MonoStyle, style.Width(style.Fill), style.MaxWidth(360))
 				})
 			})
@@ -343,6 +359,13 @@ func (p *proxySettings) form(contentWidth func() float32) {
 			}).OnClick(func() {
 				clearCheck()
 				next := draft()
+				if next.Mode == proxy.ModeManual {
+					if err := proxy.ValidateManualAddress(next.Manual.Address); err != nil {
+						addressError.Set(err.Error())
+						return
+					}
+				}
+				addressError.Set("")
 				p.write(func() (proxy.Settings, error) { return p.service.Save(next) }, "设置已保存", apply)
 			})
 			ui.Show(checking, func() {
@@ -350,9 +373,16 @@ func (p *proxySettings) form(contentWidth func() float32) {
 			}, func() {
 				basenova.Button("检查连接", basenova.SizeMD, basenova.VariantOutline).Disabled(p.busy).OnClick(func() {
 					clearCheck()
+					next := draft()
+					if next.Mode == proxy.ModeManual {
+						if err := proxy.ValidateManualAddress(next.Manual.Address); err != nil {
+							addressError.Set(err.Error())
+							return
+						}
+					}
+					addressError.Set("")
 					ctx, stop := context.WithCancel(lifetime)
 					cancelCheck = stop
-					next := draft()
 					checking.Set(true)
 					go func() {
 						err := p.service.Check(ctx, next)
@@ -376,7 +406,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 				})
 			})
 			basenova.Button("恢复默认设置", basenova.SizeMD, basenova.VariantGhost).Disabled(p.busy).OnClick(func() {
-				clearCheck()
+				clearInputFeedback()
 				p.write(p.service.Reset, "已恢复默认设置", apply)
 			})
 			ui.Show(isDirty, func() {
@@ -385,7 +415,7 @@ func (p *proxySettings) form(contentWidth func() float32) {
 		})
 		ui.Show(func() bool { return checkResult.Get() != "" }, func() {
 			ui.Show(checkFailed, func() {
-				basenova.Alert(basenova.AlertDestructive, checkResult.Get, "", nil)
+				basenova.AlertWithTitle(basenova.AlertDestructive, func() string { return "连接检查失败" }, checkResult.Get, "", nil)
 			}, func() {
 				basenova.Alert(basenova.AlertSuccess, checkResult.Get, "", nil)
 			})

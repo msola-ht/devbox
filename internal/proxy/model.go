@@ -120,3 +120,9 @@ func normalizeManual(manual ManualConfig) (ManualConfig, error) {
 	manual.Address = net.JoinHostPort(parsed.Hostname(), strconv.Itoa(port))
 	return manual, nil
 }
+
+// ValidateManualAddress validates a manual proxy address using the same normalization rules as persistence.
+func ValidateManualAddress(raw string) error {
+	_, err := normalizeManual(ManualConfig{Address: raw})
+	return err
+}

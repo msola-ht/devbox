@@ -177,24 +177,31 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 				closeScope()
 			}
 		}
-		menu.Item("全局环境").Radio(current == "").OnClick(func() {
+		basenova.MenuSectionLabel(menu, "作用范围")
+		menu.Item("全局环境").Subtitle("本机系统环境").Icon(basenova.MenuIcon(globeIcon)).Radio(current == "").OnClick(func() {
 			s.prefs.Project = ""
 			s.project.Set("")
 			s.prefs.save()
 			closeScope()
 		})
-		for _, path := range s.prefs.RecentProjects {
-			itemLabel := filepath.Base(path)
-			if path == s.prefs.DefaultProject {
-				itemLabel = "默认工作区"
+		if len(s.prefs.RecentProjects) > 0 {
+			menu.Separator()
+			basenova.MenuSectionLabel(menu, "最近目录")
+			for _, path := range s.prefs.RecentProjects {
+				itemLabel := filepath.Base(path)
+				itemIcon := folderIcon
+				if path == s.prefs.DefaultProject {
+					itemLabel = "默认工作区"
+					itemIcon = homeIcon
+				}
+				menu.Item(itemLabel).Subtitle(path).Icon(basenova.MenuIcon(itemIcon)).Radio(current == path).OnClick(func() {
+					s.selectRecent(path, selected)
+				})
 			}
-			menu.Item(itemLabel).Subtitle(path).Radio(current == path).OnClick(func() {
-				s.selectRecent(path, selected)
-			})
 		}
 		menu.Separator()
 		if !slices.Contains(s.prefs.RecentProjects, s.prefs.DefaultProject) {
-			menu.Item("使用默认工作区").OnClick(func() {
+			menu.Item("使用默认工作区").Icon(basenova.MenuIcon(homeIcon)).OnClick(func() {
 				s.selectProject(func() (string, error) {
 					return s.directory.EnsureDefaultDirectory(s.lifetime)
 				}, func(path string, err error) {
@@ -206,14 +213,14 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 				})
 			})
 		}
-		menu.Item("选择工作区目录…").OnClick(func() { s.selectProject(s.choose, selected) })
+		menu.Item("选择工作区目录…").Icon(basenova.MenuIcon(folderIcon)).OnClick(func() { s.selectProject(s.choose, selected) })
 		if current != "" {
 			menu.Separator()
-			menu.Item("复制工作区路径").OnClick(func() {
+			menu.Item("复制工作区路径").Icon(basenova.MenuIcon(basenova.IconCopy)).OnClick(func() {
 				basenova.CopyText(s.window, current)
 				closeScope()
 			})
-			menu.Item("在文件管理器中打开").OnClick(func() {
+			menu.Item("在文件管理器中打开").Icon(basenova.MenuIcon(folderOpenIcon)).OnClick(func() {
 				closeScope()
 				s.openDirectory(current)
 			})
