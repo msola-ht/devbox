@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 
 	"devbox/internal/devtools"
 	"devbox/internal/ui/basenova"
@@ -13,21 +15,112 @@ import (
 )
 
 func toolResultsDialog(open *ui.Signal[bool], tool toolDefinition, scoped bool, detection *ui.Signal[*[]devtools.ToolDetection]) {
-	basenova.Dialog(open, tool.name+" · 检测结果", tool.description, func() {
+	basenova.Dialog(open, tool.name+" 安装详情", tool.description, func() {
 		ui.DynamicOn(detection.Get, func(found *[]devtools.ToolDetection) {
 			if found == nil || len(*found) == 0 {
 				ui.Text("暂无检测结果").Style(basenova.CardDescStyle)
 				return
 			}
-			for _, result := range *found {
-				showToolResultItem(result, scoped)
+			results := *found
+			ui.Text(fmt.Sprintf("共 %d 条检测结果", len(results))).Style(basenova.CaptionStyle, basenova.TabularStyle)
+			preferredIdx := -1
+			for i, result := range results {
+				if result.Status == "available" {
+					preferredIdx = i
+					break
+				}
+			}
+			for i, result := range results {
+				showToolResultItem(result, scoped, i == preferredIdx)
 			}
 		})
-	}, func() {
-		ui.Row().Style(style.Justify(style.End), style.Gap(8)).Children(func() {
-			basenova.Button("关闭", basenova.SizeSM, basenova.VariantOutline).OnClick(func() { open.Set(false) })
-		})
-	})
+	}, nil)
+}
+
+func detectionViewKey(found *[]devtools.ToolDetection) string {
+	if found == nil || len(*found) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range *found {
+		b.WriteString(string(r.Status))
+		b.WriteByte('|')
+		b.WriteString(string(r.Source))
+		b.WriteByte('|')
+		b.WriteString(r.Version)
+		b.WriteByte('|')
+		b.WriteString(r.Path)
+		b.WriteByte('|')
+		b.WriteString(r.Message)
+		b.WriteByte('|')
+		b.WriteString(strconv.Itoa(r.ProjectRevision))
+		if r.WorkspaceNode != nil {
+			b.WriteByte('|')
+			for _, major := range r.WorkspaceNode.Majors {
+				b.WriteString(strconv.Itoa(major))
+				b.WriteByte(',')
+			}
+			b.WriteByte('|')
+			b.WriteString(r.WorkspaceNode.PreviousVersion)
+			if r.WorkspaceNode.PreviousIssue != nil {
+				b.WriteByte('|')
+				b.WriteString(r.WorkspaceNode.PreviousIssue.Message)
+				b.WriteByte('|')
+				b.WriteString(r.WorkspaceNode.PreviousIssue.Path)
+			}
+		}
+		if r.WorkspacePython != nil {
+			b.WriteByte('|')
+			b.WriteString(r.WorkspacePython.Message)
+			b.WriteByte('|')
+			b.WriteString(r.WorkspacePython.BackupMessage)
+			b.WriteByte('|')
+			for _, candidate := range r.WorkspacePython.Candidates {
+				b.WriteString(candidate.ID)
+				b.WriteByte(':')
+				b.WriteString(candidate.Version)
+				b.WriteByte(',')
+			}
+			b.WriteByte('|')
+			for _, backup := range r.WorkspacePython.Backups {
+				b.WriteString(backup.ID)
+				b.WriteByte(':')
+				b.WriteString(backup.Version)
+				b.WriteByte(':')
+				b.WriteString(strconv.FormatInt(backup.SavedAt, 10))
+				b.WriteByte(':')
+				if backup.Available {
+					b.WriteByte('1')
+				} else {
+					b.WriteByte('0')
+				}
+				if backup.Deleting {
+					b.WriteByte('1')
+				} else {
+					b.WriteByte('0')
+				}
+				b.WriteByte(',')
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func cancelTaskLabel(task *devtools.ToolInstallTask) string {
+	if task == nil {
+		return "取消任务"
+	}
+	switch task.Action {
+	case "install":
+		return "取消安装"
+	case "update":
+		return "取消更新"
+	case "uninstall":
+		return "取消卸载"
+	default:
+		return "取消任务"
+	}
 }
 
 func toolManageDialog(
@@ -44,6 +137,7 @@ func toolManageDialog(
 	task *ui.Signal[*devtools.ToolInstallTask],
 	submitting *ui.Signal[bool],
 	disabled func() bool,
+	refresh func(),
 	start toolStarter,
 	confirm confirmFunc,
 ) {
@@ -53,22 +147,88 @@ func toolManageDialog(
 	} else if !globalView {
 		subtitle += " · 本机全局环境"
 	}
+	confirmedRevision := ui.NewSignal(0)
+	syncNextRevision := false
+	snapshotRevision := func() int {
+		if found := detection.Peek(); found != nil && len(*found) > 0 {
+			return primaryDetection(*found).ProjectRevision
+		}
+		return 0
+	}
+	ui.Watch(open.Get, func(isOpen, _ bool) {
+		if isOpen {
+			syncNextRevision = false
+			confirmedRevision.Set(snapshotRevision())
+		}
+	})
+	ui.Watch(task.Get, func(current, previous *devtools.ToolInstallTask) {
+		if taskActive(previous) && !taskActive(current) {
+			syncNextRevision = true
+		}
+	})
+	ui.Watch(detection.Get, func(found, _ *[]devtools.ToolDetection) {
+		if syncNextRevision && found != nil && len(*found) > 0 {
+			syncNextRevision = false
+			confirmedRevision.Set(primaryDetection(*found).ProjectRevision)
+		}
+	})
+	isStaleRevision := func() bool {
+		if project == "" || !open.Get() {
+			return false
+		}
+		rev := confirmedRevision.Get()
+		if rev == 0 {
+			return false
+		}
+		found := detection.Get()
+		if found == nil || len(*found) == 0 {
+			return false
+		}
+		latest := primaryDetection(*found).ProjectRevision
+		return latest != 0 && latest != rev && !taskActive(task.Get())
+	}
+	actionDisabled := func() bool {
+		return disabled() || isStaleRevision()
+	}
+
 	basenova.Dialog(open, tool.name, subtitle, func() {
-		ui.DynamicOn(detection.Get, func(found *[]devtools.ToolDetection) {
+		if project != "" {
+			ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
+				ui.Text("目标目录").Style(basenova.FieldLabelStyle, style.NoShrink(true))
+				ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					basenova.TruncatedPath(project, true)
+				})
+			})
+		}
+		ui.Show(isStaleRevision, func() {
+			basenova.Alert(basenova.AlertDestructive, func() string {
+				return "工作区目录状态已变化，请确认最新检测结果后再操作。"
+			}, "重新确认", func() {
+				confirmedRevision.Set(snapshotRevision())
+				if refresh != nil {
+					refresh()
+				}
+			})
+		})
+		ui.DynamicOn(func() string { return detectionViewKey(detection.Get()) }, func(key string) {
+			if key == "" {
+				return
+			}
+			found := detection.Peek()
 			if found == nil || len(*found) == 0 {
 				return
 			}
 			results := *found
 			primary := primaryDetection(results)
-			showToolResultItem(primary, project != "")
+			showToolResultItem(primary, project != "", false)
 			if project == "" {
-				globalToolActions(tool.id, channels, results, availability, !globalView, disabled, func(channel devtools.InstallChannel, action devtools.ToolInstallAction) {
+				globalToolActions(tool.id, channels, results, availability, !globalView, actionDisabled, func(channel devtools.InstallChannel, action devtools.ToolInstallAction) {
 					start(func(ctx context.Context) (devtools.ToolInstallTask, error) {
 						return service.StartScopedToolAction(ctx, tool.id, channel, "", action, 0)
 					})
 				})
 			} else {
-				workspaceToolActions(service, tool, project, channels, primary, nodeMajor, pythonVersion, disabled, start, confirm)
+				workspaceToolActions(service, tool, project, channels, primary, nodeMajor, pythonVersion, actionDisabled, refresh, start, confirm)
 			}
 		})
 		ui.Show(submitting, func() {
@@ -84,13 +244,25 @@ func toolManageDialog(
 	}, func() {
 		ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Show(func() bool { return task.Get() != nil && task.Get().Cancelable }, func() {
-				basenova.Button("取消任务", basenova.SizeSM, basenova.VariantOutline).OnClick(func() {
+				cancelText := func() string { return cancelTaskLabel(task.Get()) }
+				ui.ButtonBase().Label(cancelText).BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).OnClick(func() {
 					if current := task.Peek(); current != nil && current.Cancelable {
 						task.Set(service.CancelScopedToolInstall(tool.id, project, current.ID))
 					}
+				}).Children(func() {
+					ui.Text(cancelText).Style(style.SingleLine(true))
 				})
 			})
-			basenova.Button("关闭", basenova.SizeSM, basenova.VariantOutline).OnClick(func() { open.Set(false) })
+			closeLabel := func() string {
+				if taskActive(task.Get()) {
+					return "后台继续"
+				}
+				return "关闭"
+			}
+			ui.ButtonBase().Label(closeLabel).BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
+				OnClick(func() { open.Set(false) }).Children(func() {
+				ui.Text(closeLabel).Style(style.SingleLine(true))
+			})
 		})
 	})
 }
@@ -158,8 +330,10 @@ func workspaceTaskOutput(task *ui.Signal[*devtools.ToolInstallTask]) {
 		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text("任务输出").Style(basenova.FieldLabelStyle)
 			ui.Spacer()
-			basenova.IconTextButton("回到底部", arrowDownToLineIcon, basenova.SizeXS, basenova.VariantGhost).
-				Disabled(nearEnd).OnClick(toEnd)
+			ui.Show(func() bool { return !nearEnd() }, func() {
+				basenova.IconTextButton("回到底部", arrowDownToLineIcon, basenova.SizeXS, basenova.VariantGhost).
+					OnClick(toEnd)
+			})
 			basenova.IconTextButton("复制", basenova.IconCopy, basenova.SizeXS, basenova.VariantGhost).
 				Label("复制任务输出").Disabled(func() bool { return output() == "" }).
 				OnClick(func() { basenova.CopyText(window, output()) })

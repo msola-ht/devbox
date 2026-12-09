@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func systemProxyMenuStatus(service *proxy.Service) {
+func systemProxyMenuStatus(service *proxy.Service, highlighted func() bool) {
 	result, failure, busy, reload := pageRead(func(ctx context.Context, _ bool) (proxy.SystemProxyInfo, error) {
 		return service.GetSystemInfo(ctx, false)
 	})
@@ -30,7 +30,7 @@ func systemProxyMenuStatus(service *proxy.Service) {
 			for _, kind := range []proxy.SystemProxyKind{"https", "http", "socks"} {
 				for _, item := range info.Settings {
 					if item.Kind == kind && item.Address != "" {
-						return message + "\n系统设置 · " + strings.ToUpper(string(kind)) + " " + item.Address
+						return message + " · " + strings.ToUpper(string(kind)) + " " + item.Address
 					}
 				}
 			}
@@ -40,7 +40,12 @@ func systemProxyMenuStatus(service *proxy.Service) {
 			return "正在读取系统代理…"
 		}
 		return failure.Get()
-	}).Style(basenova.CaptionStyle, style.BreakAll(true))
+	}).Style(basenova.CaptionStyle, style.SingleLine(true), style.MinWidth(0), style.Dynamic(func() style.Attr {
+		if highlighted != nil && highlighted() {
+			return style.TextColor(style.Palette.AccentText)
+		}
+		return style.TextColor(style.Palette.TextMuted)
+	})).TooltipTruncated()
 }
 
 func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {

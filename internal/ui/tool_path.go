@@ -52,11 +52,12 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 		}
 		seen = change
 	})
-	saving := ui.NewSignal(false)
+	savingAction := ui.NewSignal("")
+	saving := func() bool { return savingAction.Get() != "" }
 	result := ui.NewSignal("")
 	resultFailed := ui.NewSignal(false)
 	backup := ui.NewSignal("")
-	disabled := func() bool { return busy() || saving.Get() || failure.Get() != "" }
+	disabled := func() bool { return busy() || saving() || failure.Get() != "" }
 	needsFooter := func() bool {
 		if failure.Get() != "" || result.Get() != "" || backup.Get() != "" {
 			return true
@@ -84,67 +85,129 @@ func toolPathPanel(service *shellenv.Service, dir string, changes *ui.Signal[pat
 					})
 				}
 			})
-			ui.DynamicOn(value.Get, func(status *shellenv.PathStatus) {
-				if status == nil || !status.Supported || !status.Managed && (status.InProcessPath || status.InProfile) {
-					return
+			hasAction := func() bool {
+				status := value.Get()
+				return status != nil && status.Supported && (status.Managed || (!status.InProcessPath && !status.InProfile))
+			}
+			ui.Show(hasAction, func() {
+				isManaged := func() bool {
+					status := value.Get()
+					return status != nil && status.Managed
 				}
-				label, variant, icon := "写入配置", basenova.VariantSecondary, terminalIcon
-				if status.Managed {
-					label, variant, icon = "移除配置", basenova.VariantOutline, trashIcon
+				actionLabel := func() string {
+					switch savingAction.Get() {
+					case "remove":
+						return "正在移除…"
+					case "add":
+						return "正在写入…"
+					}
+					if isManaged() {
+						return "移除配置"
+					}
+					return "写入配置"
+				}
+				actionTooltip := func() string {
+					status := value.Get()
+					if status == nil || status.ExportCommand == "" {
+						return actionLabel()
+					}
+					return status.ExportCommand
 				}
 				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
 					ui.Text("Shell 配置").Style(basenova.CaptionStyle, style.NoShrink(true))
 					ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						basenova.TruncatedPath(status.ProfilePath, false)
+						ui.DynamicOn(func() string {
+							if status := value.Get(); status != nil {
+								return status.ProfilePath
+							}
+							return ""
+						}, func(profilePath string) {
+							if profilePath != "" {
+								basenova.TruncatedPath(profilePath, false)
+							}
+						})
 					})
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-					ui.ButtonBase().Label(label).Disabled(disabled).BaseStyle(basenova.ButtonStyle(basenova.SizeSM, variant)).OnClick(func() {
-						if disabled() {
-							return
-						}
-						saving.Set(true)
-						go func() {
-							write := service.AddPath
-							if status.Managed {
-								write = service.RemovePath
+					ui.ButtonBase().Label(actionLabel).Tooltip(actionTooltip).Disabled(disabled).
+						BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantSecondary)).
+						Style(style.Dynamic(func() style.Attr {
+							if isManaged() {
+								return basenova.BtnVariant(basenova.VariantOutline)
 							}
-							next, err := write(lifetime, dir)
-							window.Post(func() {
-								if lifetime.Err() != nil {
-									if err == nil {
-										window.AddToast(ui.Toast{Title: "已更新 Shell 配置。", Type: "success"})
-										if next.BackupPath != "" {
-											window.Toast("恢复副本：" + next.BackupPath)
-										}
-									} else if !errors.Is(err, context.Canceled) {
-										toastError(window, err.Error())
+							return basenova.BtnVariant(basenova.VariantSecondary)
+						})).
+						OnClick(func() {
+							if disabled() {
+								return
+							}
+							status := value.Peek()
+							removing := status != nil && status.Managed
+							if removing {
+								savingAction.Set("remove")
+							} else {
+								savingAction.Set("add")
+							}
+							go func() {
+								write := service.AddPath
+								if removing {
+									write = service.RemovePath
+								}
+								next, err := write(lifetime, dir)
+								window.Post(func() {
+									successMsg := "已写入 Shell 配置，新开终端生效。"
+									toastMsg := "已写入 Shell 配置。"
+									if removing {
+										successMsg = "已从 Shell 配置中移除，新开终端生效。"
+										toastMsg = "已从 Shell 配置中移除。"
 									}
-									return
-								}
-								saving.Set(false)
-								if err != nil {
-									resultFailed.Set(true)
-									result.Set(err.Error())
-								} else {
-									resultFailed.Set(false)
-									result.Set("已更新 Shell 配置，新开终端生效。")
-									backup.Set(next.BackupPath)
-								}
-								changes.Set(pathChange{dir, changes.Peek().revision + 1})
-							})
-						}()
-					}).Children(func() {
+									if lifetime.Err() != nil {
+										if err == nil {
+											window.AddToast(ui.Toast{Title: toastMsg, Type: "success"})
+											if next.BackupPath != "" {
+												window.Toast("恢复副本：" + next.BackupPath)
+											}
+										} else if !errors.Is(err, context.Canceled) {
+											toastError(window, err.Error())
+										}
+										return
+									}
+									savingAction.Set("")
+									if err != nil {
+										resultFailed.Set(true)
+										result.Set(err.Error())
+									} else {
+										resultFailed.Set(false)
+										result.Set(successMsg)
+										backup.Set(next.BackupPath)
+									}
+									changes.Set(pathChange{dir, changes.Peek().revision + 1})
+								})
+							}()
+						}).Children(func() {
 						ui.Show(saving, func() {
 							ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13))
 						}, func() {
-							ui.Icon(icon).AccessHidden(true).Style(style.Width(13), style.Height(13))
+							ui.Icon(func() *ui.SVG {
+								if isManaged() {
+									return trashIcon
+								}
+								return terminalIcon
+							}).AccessHidden(true).Style(style.Width(13), style.Height(13))
 						})
-						ui.Text(label).Style(style.SingleLine(true))
+						ui.Text(actionLabel).Style(style.SingleLine(true))
 					})
-					ui.Show(func() bool { return failure.Get() == "" && status.ExportCommand != "" }, func() {
+					ui.Show(func() bool {
+						status := value.Get()
+						return failure.Get() == "" && status != nil && status.ExportCommand != ""
+					}, func() {
 						basenova.IconTextButton("复制命令", basenova.IconCopy, basenova.SizeSM, basenova.VariantGhost).
-							Label("复制 PATH 命令").OnClick(func() { basenova.CopyText(window, status.ExportCommand) })
+							Label("复制 PATH 命令").Tooltip(actionTooltip).
+							OnClick(func() {
+								if status := value.Peek(); status != nil && status.ExportCommand != "" {
+									basenova.CopyText(window, status.ExportCommand)
+								}
+							})
 					})
 				})
 			})

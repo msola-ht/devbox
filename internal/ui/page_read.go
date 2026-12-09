@@ -67,13 +67,17 @@ func readFeedback(title string, failure *ui.Signal[string], busy, hasValue func(
 			basenova.Skeleton(0, 14, 5)
 		})
 	})
-	ui.Show(func() bool { return !busy() && failure.Get() != "" }, func() {
+	ui.Show(func() bool { return failure.Get() != "" }, func() {
 		basenova.Alert(basenova.AlertDestructive, func() string {
 			if hasValue() {
 				return failure.Get() + " 当前显示上次读取结果。"
 			}
 			return failure.Get()
-		}, "重试", retry)
+		}, "重试", func() {
+			if !busy() && retry != nil {
+				retry()
+			}
+		})
 	})
 }
 

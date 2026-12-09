@@ -130,12 +130,12 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 				).OnClick(toggleSidebar)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-			header(title, navOpen, func() bool { return !compact.Get() && !sidebar.Get() }, shortcut, toggle, prefs, func() {
+			header(title, navOpen, compact.Get, shortcut, toggle, prefs, func() {
 				ui.Show(func() bool { return compact.Get() && !drawer.Get() }, func() {
 					scope.switcher(func() bool { return true }, true, nil)
 				})
 				if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-					workspaceTerminalButton(terminal, scope, terminalSaving, func() bool { return size.Get().Width >= 560 })
+					workspaceTerminalButton(terminal, scope, terminalSaving, func() bool { return size.Get().Width >= 640 })
 				}
 			})
 			ui.Divider()
@@ -222,29 +222,35 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Background(style.Transparent),
 			)
 			ui.Divider()
-			settings.switcher(expanded, choose, openSettings)
+			settings.switcher(expanded, func() bool { return page.Get() == settingsPage }, choose, openSettings)
 		})
 }
 
-func header(title func() string, navOpen, collapsed func() bool, shortcut ui.Modifiers, toggle func(), prefs *Preferences, actions func()) {
-	height := func() float32 {
-		if collapsed() {
-			return 48
-		}
-		return 64
-	}
+func header(title func() string, navOpen, compact func() bool, shortcut ui.Modifiers, toggle func(), prefs *Preferences, actions func()) {
 	label := func() string {
-		if navOpen() {
-			return "收起侧栏"
+		if compact() {
+			if navOpen() {
+				return "关闭侧边栏"
+			}
+			return "打开侧边栏"
 		}
-		return "展开侧栏"
+		if navOpen() {
+			return "折叠侧边栏"
+		}
+		return "展开侧边栏"
 	}
-	ui.Row().Style(style.Height(height), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(8)).
+	tooltip := func() string {
+		if compact() {
+			return label()
+		}
+		return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")"
+	}
+	ui.Row().Style(style.Height(48), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(8)).
 		Children(func() {
-			basenova.IconButton(label, func() string { return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")" }, sidebarIcon, 28, basenova.VariantGhost).
+			basenova.IconButton(label, tooltip, sidebarIcon, 28, basenova.VariantGhost).
 				OnClick(toggle)
 			basenova.VDivider(16)
-			ui.Text(title).Style(basenova.SubTitleStyle, style.SingleLine(true))
+			ui.Text(title).Style(basenova.SubTitleStyle, style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 			ui.Spacer()
 			actions()
 			themeButton(prefs)

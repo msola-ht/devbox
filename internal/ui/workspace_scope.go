@@ -19,6 +19,7 @@ type workspaceScope struct {
 	lifetime       context.Context
 	directory      projectdir.Service
 	project        *ui.Signal[string]
+	lastProject    *ui.Signal[string]
 	defaultProject *ui.Signal[string]
 	busy           *ui.Signal[bool]
 	restoring      *ui.Signal[bool]
@@ -31,11 +32,17 @@ func newWorkspaceScope(window *ui.Context, prefs *Preferences) *workspaceScope {
 	ui.OnCleanup(cancel)
 	scope := &workspaceScope{
 		window: window, lifetime: lifetime, project: ui.NewSignal(""),
+		lastProject:    ui.NewSignal(prefs.Project),
 		defaultProject: ui.NewSignal(prefs.DefaultProject),
 		busy:           ui.NewSignal(false), restoring: ui.NewSignal(prefs.Project != ""),
 		prefs: prefs, cancelOpen: func() {},
 	}
-	ui.Watch(scope.project.Get, func(string, string) { scope.cancelOpen() })
+	ui.Watch(scope.project.Get, func(next, _ string) {
+		scope.cancelOpen()
+		if next != "" {
+			scope.lastProject.Set(next)
+		}
+	})
 	if prefs.Project != "" {
 		scope.selectRecent(prefs.Project, func(string, error) { scope.restoring.Set(false) })
 	}
@@ -138,9 +145,6 @@ func (s *workspaceScope) scopeIcon() *ui.SVG {
 
 func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, closeDrawer func()) {
 	title := func() string {
-		if s.busy.Get() {
-			return "正在处理工作区…"
-		}
 		if s.project.Get() != "" {
 			return "工作区"
 		}
@@ -148,7 +152,7 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 	}
 	subtitle := func() string {
 		if s.busy.Get() {
-			return "请稍候"
+			return "正在处理…"
 		}
 		if path := s.project.Get(); path != "" {
 			return s.label(path)
@@ -156,9 +160,6 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 		return "本机系统环境"
 	}
 	compactLabel := func() string {
-		if s.busy.Get() {
-			return "处理中…"
-		}
 		if path := s.project.Get(); path != "" {
 			return s.label(path)
 		}
@@ -170,38 +171,66 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 		}
 	}
 	buildMenu := func(menu *ui.Menu) {
-		menu.MaxWidth(288)
+		menu.MaxWidth(240).Style(style.MinWidth(240))
 		current := s.project.Peek()
+		pinned := current
+		if pinned == "" {
+			pinned = s.lastProject.Peek()
+		}
 		selected := func(path string, err error) {
 			if err == nil && path != "" {
 				closeScope()
 			}
 		}
-		basenova.MenuSectionLabel(menu, "作用范围")
-		menu.Item("全局环境").Subtitle("本机系统环境").Icon(basenova.MenuIcon(globeIcon)).Radio(current == "").OnClick(func() {
+		sectionTitle := "作用范围"
+		if s.busy.Peek() {
+			sectionTitle = "作用范围 · 处理中…"
+		}
+		basenova.MenuSectionLabel(menu, sectionTitle)
+		basenova.MenuChoice(menu, "全局环境", "本机系统环境", globeIcon, current == "", func() {
+			if current != "" {
+				s.lastProject.Set(current)
+			}
 			s.prefs.Project = ""
 			s.project.Set("")
 			s.prefs.save()
 			closeScope()
 		})
-		if len(s.prefs.RecentProjects) > 0 {
+		if pinned != "" {
+			itemLabel := filepath.Base(pinned)
+			itemIcon := folderIcon
+			if pinned == s.prefs.DefaultProject {
+				itemLabel = "默认工作区"
+				itemIcon = homeIcon
+			}
+			basenova.MenuChoice(menu, itemLabel, pinned, itemIcon, current == pinned, func() {
+				s.selectRecent(pinned, selected)
+			})
+		}
+		recentOthers := make([]string, 0, len(s.prefs.RecentProjects))
+		for _, path := range s.prefs.RecentProjects {
+			if path != pinned {
+				recentOthers = append(recentOthers, path)
+			}
+		}
+		if len(recentOthers) > 0 {
 			menu.Separator()
 			basenova.MenuSectionLabel(menu, "最近目录")
-			for _, path := range s.prefs.RecentProjects {
+			for _, path := range recentOthers {
 				itemLabel := filepath.Base(path)
 				itemIcon := folderIcon
 				if path == s.prefs.DefaultProject {
 					itemLabel = "默认工作区"
 					itemIcon = homeIcon
 				}
-				menu.Item(itemLabel).Subtitle(path).Icon(basenova.MenuIcon(itemIcon)).Radio(current == path).OnClick(func() {
+				basenova.MenuChoice(menu, itemLabel, path, itemIcon, current == path, func() {
 					s.selectRecent(path, selected)
 				})
 			}
 		}
 		menu.Separator()
 		if !slices.Contains(s.prefs.RecentProjects, s.prefs.DefaultProject) {
-			menu.Item("使用默认工作区").Icon(basenova.MenuIcon(homeIcon)).OnClick(func() {
+			basenova.MenuAction(menu, "使用默认工作区", homeIcon, false, func() {
 				s.selectProject(func() (string, error) {
 					return s.directory.EnsureDefaultDirectory(s.lifetime)
 				}, func(path string, err error) {
@@ -213,14 +242,14 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 				})
 			})
 		}
-		menu.Item("选择工作区目录…").Icon(basenova.MenuIcon(folderIcon)).OnClick(func() { s.selectProject(s.choose, selected) })
+		basenova.MenuAction(menu, "选择工作区目录…", folderIcon, false, func() { s.selectProject(s.choose, selected) })
 		if current != "" {
 			menu.Separator()
-			menu.Item("复制工作区路径").Icon(basenova.MenuIcon(basenova.IconCopy)).OnClick(func() {
+			basenova.MenuAction(menu, "复制工作区路径", basenova.IconCopy, false, func() {
 				basenova.CopyText(s.window, current)
 				closeScope()
 			})
-			menu.Item("在文件管理器中打开").Icon(basenova.MenuIcon(folderOpenIcon)).OnClick(func() {
+			basenova.MenuAction(menu, "在文件管理器中打开", folderOpenIcon, false, func() {
 				closeScope()
 				s.openDirectory(current)
 			})
@@ -229,6 +258,9 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 	tooltip := func() string {
 		if path := s.project.Get(); path != "" {
 			return path
+		}
+		if expanded() && !compactHeader {
+			return ""
 		}
 		return title()
 	}

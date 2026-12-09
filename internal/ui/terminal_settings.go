@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"strings"
 
 	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
@@ -35,20 +36,55 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 			}
 		})
 
+		selected := ui.NewSignal("")
+		ui.Watch(settings.Get, func(current, _ *workspaceterminal.TerminalSettings) {
+			if current != nil && (!saving.Peek() || selected.Peek() == "") {
+				selected.Set(current.Selected)
+			}
+		})
+		ui.Watch(saving.Get, func(isSaving, wasSaving bool) {
+			if wasSaving && !isSaving && selected.Peek() == "" {
+				if current := settings.Peek(); current != nil {
+					selected.Set(current.Selected)
+				}
+			}
+		})
+		optionsKey := func() string {
+			current := settings.Get()
+			if current == nil {
+				return ""
+			}
+			var b strings.Builder
+			for _, opt := range current.Options {
+				b.WriteString(opt.ID)
+				b.WriteByte('|')
+				b.WriteString(opt.Label)
+				b.WriteByte('|')
+				if opt.Available {
+					b.WriteByte('1')
+				} else {
+					b.WriteByte('0')
+				}
+				b.WriteByte('\n')
+			}
+			return b.String()
+		}
+
 		basenova.Card(func() {
 			basenova.CardBody(func() {
 				basenova.CardHeader("工作区终端", "选择后自动保存，下次点击右上角的「终端」时生效。", nil)
 				readFeedback("终端设置", failure, busy, func() bool { return settings.Get() != nil }, refresh)
-				ui.DynamicOn(settings.Get, func(current *workspaceterminal.TerminalSettings) {
+				ui.DynamicOn(optionsKey, func(key string) {
+					if key == "" {
+						return
+					}
+					current := settings.Peek()
 					if current == nil {
 						return
 					}
-					selectedAvailable, anyAvailable := false, false
 					choices := make([]basenova.RadioChoice, len(current.Options))
 					labelsByID := make(map[string]string, len(current.Options))
 					for i, option := range current.Options {
-						anyAvailable = anyAvailable || option.Available
-						selectedAvailable = selectedAvailable || (current.Selected == option.ID && option.Available)
 						label := option.Label
 						if !option.Available {
 							label += "（不可用）"
@@ -60,13 +96,12 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 						}
 						labelsByID[option.ID] = option.Label
 					}
-					selected := ui.NewSignal(current.Selected)
 					basenova.RadioChoiceGroup(
 						selected.Get,
 						"工作区终端",
 						choices,
 						basenova.SizeMD,
-						func() bool { return busy() || saving.Get() },
+						saving.Get,
 						func(choiceID string) {
 							if choiceID == selected.Peek() || saving.Peek() {
 								return
@@ -90,17 +125,41 @@ func terminalSettingsPanel(service *workspaceterminal.Service, saving *ui.Signal
 							}()
 						},
 					)
-					ui.Show(saving, func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-							ui.Text("正在保存…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
-						})
+				})
+				ui.Show(saving, func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+						ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
+						ui.Text("正在保存…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
 					})
-					if !anyAvailable {
-						basenova.Alert(basenova.AlertDefault, func() string { return "没有可用的终端，请检查是否已安装。" }, "", nil)
-					} else if !selectedAvailable {
-						basenova.Alert(basenova.AlertDefault, func() string { return "当前所选终端不可用，请选择一个可用的终端。" }, "", nil)
+				})
+				statusWarning := func() string {
+					if saving.Get() {
+						return ""
 					}
+					current := settings.Get()
+					if current == nil {
+						return ""
+					}
+					anyAvailable := false
+					selectedID := selected.Get()
+					for _, option := range current.Options {
+						if option.Available {
+							anyAvailable = true
+						}
+						if option.ID == selectedID {
+							if option.Available {
+								return ""
+							}
+							return "已选的 " + option.Label + " 当前不可用，请选择其他终端。"
+						}
+					}
+					if !anyAvailable {
+						return "没有可用的终端，请检查是否已安装。"
+					}
+					return "已保存的终端设置无效，请选择一个可用的终端。"
+				}
+				ui.Show(func() bool { return statusWarning() != "" }, func() {
+					basenova.Alert(basenova.AlertDefault, statusWarning, "", nil)
 				})
 			})
 		})

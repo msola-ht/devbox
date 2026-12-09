@@ -46,7 +46,7 @@ func nodeMajorVersion(version string) string {
 	return major
 }
 
-func workspaceNodeActions(service *devtools.Service, project string, result devtools.ToolDetection, selected *ui.Signal[string], disabled func() bool, start toolStarter, confirm confirmFunc) {
+func workspaceNodeActions(service *devtools.Service, project string, result devtools.ToolDetection, selected *ui.Signal[string], disabled func() bool, refresh func(), start toolStarter, confirm confirmFunc) {
 	window := ui.Current()
 	options := result.WorkspaceNode
 	run := func(action devtools.ToolInstallAction, major int) {
@@ -62,21 +62,38 @@ func workspaceNodeActions(service *devtools.Service, project string, result devt
 				majors = append(majors, strconv.Itoa(major))
 			}
 			if len(majors) != 0 {
-				action, label := devtools.ToolInstallAction("install"), "安装 Node.js 和 npm"
+				action := devtools.ToolInstallAction("install")
 				if result.Status == "available" {
-					action, label = "switch_node", "切换 LTS 版本"
+					action = "switch_node"
+				}
+				actionLabel := func() string {
+					m := selected.Get()
+					if result.Status == "available" {
+						if m != "" {
+							return "切换到 " + m + " LTS"
+						}
+						return "切换 LTS 版本"
+					}
+					if m != "" {
+						return "安装 Node.js " + m + " LTS"
+					}
+					return "安装 Node.js 和 npm"
 				}
 				ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
 					ui.Text("Node.js LTS 主版本").Style(basenova.FieldLabelStyle)
 					ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 						basenova.RadioChoices(selected, "Node.js LTS 主版本", majors, disabled)
 						blocked := func() bool { return disabled() || selected.Get() == currentMajor }
-						basenova.Button(label, basenova.SizeSM, basenova.VariantPrimary).Disabled(blocked).OnClick(func() {
-							if blocked() {
-								return
-							}
-							major, _ := strconv.Atoi(selected.Peek())
-							run(action, major)
+						ui.ButtonBase().Label(actionLabel).Disabled(blocked).
+							BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantPrimary)).
+							OnClick(func() {
+								if blocked() {
+									return
+								}
+								major, _ := strconv.Atoi(selected.Peek())
+								run(action, major)
+							}).Children(func() {
+							ui.Text(actionLabel).Style(style.SingleLine(true))
 						})
 					})
 				})
@@ -86,24 +103,18 @@ func workspaceNodeActions(service *devtools.Service, project string, result devt
 		}
 		if options.PreviousIssue != nil {
 			issue := options.PreviousIssue
-			var copyFn func()
-			copyLabel := ""
+			basenova.Alert(basenova.AlertDefault, func() string { return issue.Message }, "重新检测", refresh)
 			if issue.Path != "" {
-				copyLabel = "复制备份路径"
-				copyFn = func() { basenova.CopyText(window, issue.Path) }
+				basenova.IconTextButton("复制备份路径", basenova.IconCopy, basenova.SizeXS, basenova.VariantGhost).
+					Style(style.AlignSelf(style.Start)).
+					OnClick(func() { basenova.CopyText(window, issue.Path) })
 			}
-			basenova.Alert(basenova.AlertDefault, func() string { return issue.Message }, copyLabel, copyFn)
 		}
 		if result.Status == "available" && options.PreviousVersion != "" {
 			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Text("上一套已核验运行时：" + options.PreviousVersion).Style(basenova.CardDescStyle)
 				basenova.Button("离线切回 "+options.PreviousVersion, basenova.SizeSM, basenova.VariantOutline).Disabled(disabled).OnClick(func() {
-					confirm(
-						"切回 "+options.PreviousVersion,
-						"将用上一次已核验的运行时替换当前 Node.js 和 npm。",
-						"切回 "+options.PreviousVersion,
-						func() { run("restore_node", 0) },
-					)
+					run("restore_node", 0)
 				})
 			})
 		}
@@ -137,7 +148,7 @@ func workspacePythonSelection(detection *ui.Signal[*[]devtools.ToolDetection]) *
 	return selected
 }
 
-func workspacePythonActions(service *devtools.Service, project string, result devtools.ToolDetection, selection *ui.Signal[string], disabled func() bool, start toolStarter, confirm confirmFunc) {
+func workspacePythonActions(service *devtools.Service, project string, result devtools.ToolDetection, selection *ui.Signal[string], disabled func() bool, refresh func(), start toolStarter, confirm confirmFunc) {
 	options := result.WorkspacePython
 	run := func(action devtools.ToolInstallAction, target string) {
 		start(func(ctx context.Context) (devtools.ToolInstallTask, error) {
@@ -158,23 +169,28 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 			}
 			action, label := devtools.ToolInstallAction("install"), "创建环境"
 			if managed {
-				action, label = "update", "切换版本"
+				action, label = "update", "新建版本并切换"
 			}
 			ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
 				ui.Text("工作区 Python 版本").Style(basenova.FieldLabelStyle)
 				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 					basenova.RadioChoices(selection, "工作区 Python 版本", labels, disabled)
-					if managed {
-						basenova.Button(label, basenova.SizeSM, basenova.VariantPrimary).Disabled(disabled).OnClick(func() {
-							target := targets[selection.Peek()]
-							confirm(label, "当前环境将作为备份保留，新环境使用所选 Python 版本。", label, func() { run(action, target) })
-						})
-					} else {
-						basenova.Button(label, basenova.SizeSM, basenova.VariantPrimary).Disabled(disabled).OnClick(func() {
-							run(action, targets[selection.Peek()])
-						})
-					}
+					basenova.Button(label, basenova.SizeSM, basenova.VariantPrimary).Disabled(disabled).OnClick(func() {
+						run(action, targets[selection.Peek()])
+					})
 				})
+				if managed {
+					ui.Text(func() string {
+						next := selection.Get()
+						if next == "" {
+							return ""
+						}
+						if result.Version != "" {
+							return fmt.Sprintf("Python %s → %s。新环境不继承第三方包，原环境会保留为备份。", result.Version, next)
+						}
+						return fmt.Sprintf("将新建 Python %s 环境，不继承第三方包，原环境会保留为备份。", next)
+					}).Style(basenova.CaptionStyle, style.BreakAll(true))
+				}
 			})
 		}
 		if managed {
@@ -185,7 +201,7 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 			})
 		}
 		if options.BackupMessage != "" {
-			basenova.Alert(basenova.AlertDefault, func() string { return options.BackupMessage }, "", nil)
+			basenova.Alert(basenova.AlertDefault, func() string { return options.BackupMessage }, "重新检测", refresh)
 		}
 		if len(options.Backups) > 0 {
 			ui.Divider()
@@ -194,7 +210,7 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 				for _, backup := range options.Backups {
 					ui.Row().Style(basenova.ItemSurfaceStyle, style.Wrap(true), style.Align(style.Center), style.Gap(8), style.Padding(8, 10)).Children(func() {
 						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							ui.Text(fmt.Sprintf("Python %s · %s", backup.Version, time.UnixMilli(backup.SavedAt).Format("2006-01-02 15:04"))).
+							ui.Text(fmt.Sprintf("Python %s · %s", backup.Version, time.UnixMilli(backup.SavedAt).Format("2006-01-02 15:04:05"))).
 								Style(basenova.SmallBodyStyle, style.FontWeight(style.Medium), basenova.TabularStyle)
 							if backup.Deleting {
 								ui.Text("删除未完成").Style(basenova.CaptionStyle, style.TextColor(style.Palette.Danger))
@@ -210,12 +226,14 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 									})
 								})
 							}
-							deleteLabel := "永久删除备份"
+							deleteLabel := "删除…"
+							confirmTitle := "永久删除备份"
 							if backup.Deleting {
-								deleteLabel = "继续删除备份"
+								deleteLabel = "继续删除…"
+								confirmTitle = "继续删除备份"
 							}
-							basenova.Button(deleteLabel, basenova.SizeSM, basenova.VariantDestructive).Disabled(disabled).OnClick(func() {
-								confirm(deleteLabel, "将永久删除所选 Python 环境备份。", deleteLabel, func() {
+							basenova.Button(deleteLabel, basenova.SizeSM, basenova.VariantGhost).Disabled(disabled).OnClick(func() {
+								confirm(confirmTitle, "将永久删除所选 Python 环境备份。", confirmTitle, func() {
 									run("delete_venv_backup", backup.ID)
 								})
 							})

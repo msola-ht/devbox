@@ -112,6 +112,68 @@ func MenuSectionLabel(m *ui.Menu, label string) {
 	})
 }
 
+// MenuAction appends a popover menu action item with an inline leading icon and highlight-aware colors.
+func MenuAction(m *ui.Menu, label string, icon *ui.SVG, disabled bool, onClick func()) {
+	MenuChoiceDynamic(m, label, nil, icon, false, disabled, onClick)
+}
+
+// MenuChoice appends a selectable popover menu item with an inline leading icon, optional subtitle,
+// and a trailing checkmark when selected (avoiding MyGo's left radio/icon gutter indents).
+func MenuChoice(m *ui.Menu, label, subtitle string, icon *ui.SVG, selected bool, onClick func()) {
+	var renderSub func(highlighted func() bool)
+	if subtitle != "" {
+		renderSub = func(highlighted func() bool) {
+			ui.Text(subtitle).Style(CaptionStyle, style.SingleLine(true), style.MinWidth(0), style.Dynamic(func() style.Attr {
+				if highlighted() {
+					return style.TextColor(style.Palette.AccentText)
+				}
+				return style.TextColor(style.Palette.TextMuted)
+			})).TooltipTruncated()
+		}
+	}
+	MenuChoiceDynamic(m, label, renderSub, icon, selected, false, onClick)
+}
+
+// MenuChoiceDynamic appends a selectable popover menu item with a custom highlight-aware subtitle renderer.
+func MenuChoiceDynamic(m *ui.Menu, label string, subtitle func(highlighted func() bool), icon *ui.SVG, selected, disabled bool, onClick func()) {
+	if m == nil {
+		return
+	}
+	item := m.Item(label)
+	if disabled {
+		item.Disabled(true)
+	}
+	if onClick != nil {
+		item.OnClick(onClick)
+	}
+	item.Content(func(mc ui.MenuItemContent) {
+		hi := func() bool { return !mc.Disabled && mc.Highlighted.Get() }
+		fg := style.Dynamic(func() style.Attr {
+			if mc.Disabled {
+				return style.TextColor(style.Palette.TextMuted)
+			}
+			if hi() {
+				return style.TextColor(style.Palette.AccentText)
+			}
+			return style.TextColor(style.Palette.Text)
+		})
+		ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
+			if icon != nil {
+				ui.Icon(icon).AccessHidden(true).Style(style.Width(15), style.Height(15), style.NoShrink(true), fg)
+			}
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(label).Style(style.SingleLine(true), style.MinWidth(0), fg)
+				if subtitle != nil {
+					subtitle(hi)
+				}
+			})
+			if selected {
+				ui.Icon(IconCheck).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), fg)
+			}
+		})
+	})
+}
+
 // IconHint renders a 28x28 focusable icon indicator with an accessible label and tooltip.
 func IconHint(label, tooltip string, icon *ui.SVG) ui.Element {
 	return ui.Box().Focusable().Label(label).Tooltip(tooltip).
@@ -384,12 +446,19 @@ type SidebarSwitcherConfig struct {
 	Icon         func() *ui.SVG
 	IconBoxStyle style.Attr
 	SpinnerColor style.Color
+	Placement    ui.Placement
 	BuildMenu    func(*ui.Menu)
 }
 
 // SidebarSwitcher renders a collapsible sidebar trigger with a 32x32 icon box,
 // two-line label/subtitle when expanded, and a Base Nova popover menu.
 func SidebarSwitcher(cfg SidebarSwitcherConfig) {
+	menuOpts := popoverMenuOpts
+	if cfg.Placement.Side != 0 || cfg.Placement.Align != 0 || cfg.Placement.Offset != 0 || cfg.Placement.EdgeMargin != 0 || cfg.Placement.MatchWidth {
+		menuOpts.Placement = cfg.Placement
+	} else {
+		menuOpts.Placement = ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 4, EdgeMargin: 8}
+	}
 	ui.ButtonBase().Label(cfg.Label).Tooltip(cfg.Tooltip).Disabled(cfg.Disabled).
 		BaseStyle(
 			buttonBaseLayout, style.Radius(8), style.Background(style.Transparent),
@@ -403,7 +472,7 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 			}
 			return style.Of(style.Width(32), style.Height(32), style.Padding(0), style.Justify(style.Center), style.AlignSelf(style.Center))
 		})).
-		PopoverMenuButton(cfg.BuildMenu, popoverMenuOpts).Children(func() {
+		PopoverMenuButton(cfg.BuildMenu, menuOpts).Children(func() {
 		ui.Box().AccessHidden(true).Style(
 			style.Width(32), style.Height(32), style.Radius(8), style.NoShrink(true),
 			style.Align(style.Center), style.Justify(style.Center),

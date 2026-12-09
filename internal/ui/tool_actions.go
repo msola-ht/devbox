@@ -44,13 +44,12 @@ func toolStatusColor(status devtools.ToolStatus, scoped bool) style.Color {
 }
 
 func shortVersion(version string) string {
-	fields := strings.Fields(strings.TrimSpace(version))
-	if len(fields) == 0 {
+	v := strings.TrimSpace(version)
+	if v == "" {
 		return ""
 	}
-	v := fields[0]
-	if len([]rune(v)) > 16 {
-		return string([]rune(v)[:15]) + "…"
+	if idx := strings.LastIndex(v, " ("); idx > 0 && strings.HasSuffix(v, ")") && !strings.ContainsAny(v[idx+2:len(v)-1], "()") {
+		v = strings.TrimSpace(v[:idx])
 	}
 	return v
 }
@@ -67,6 +66,8 @@ func toolSourceLabel(source devtools.ToolSource) string {
 		return "Homebrew"
 	case "corepack":
 		return "Corepack"
+	case "nvm_windows":
+		return "nvm-windows"
 	default:
 		return string(source)
 	}
@@ -148,8 +149,8 @@ func showCompactToolResult(result devtools.ToolDetection) {
 	}
 }
 
-func showToolResultItem(result devtools.ToolDetection, scoped bool) {
-	ui.Column().Style(basenova.ItemSurfaceStyle, style.Padding(10, 12), style.Gap(4), style.Align(style.Stretch)).Children(func() {
+func showToolResultItem(result devtools.ToolDetection, scoped, preferred bool) {
+	ui.Column().Style(basenova.ItemSurfaceStyle, style.Padding(10, 12), style.Gap(6), style.Align(style.Stretch)).Children(func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
 			basenova.StatusDot(toolStatusColor(result.Status, scoped))
 			value := toolStatusLabels[result.Status]
@@ -160,16 +161,19 @@ func showToolResultItem(result devtools.ToolDetection, scoped bool) {
 			if source := toolSourceLabel(result.Source); source != "" {
 				ui.Text(source).Style(basenova.FieldLabelStyle)
 			}
+			if preferred {
+				basenova.Badge("当前优先")
+			}
 		})
 		if result.Path != "" {
 			basenova.TruncatedPath(result.Path, true)
 		}
 		if result.Message != "" {
-			color := style.Palette.TextMuted
 			if result.Status == "failed" || result.Status == "project_unavailable" {
-				color = style.Palette.Danger
+				basenova.Alert(basenova.AlertDestructive, func() string { return result.Message }, "", nil)
+			} else {
+				ui.Text(result.Message).Style(basenova.CaptionStyle, style.BreakAll(true))
 			}
-			ui.Text(result.Message).Style(basenova.CaptionStyle, style.TextColor(color), style.BreakAll(true))
 		}
 	})
 }
@@ -192,55 +196,112 @@ func globalToolActions(tool devtools.InstallTool, channels []devtools.InstallCha
 	if inWorkspace {
 		ui.Text("操作目标为本机全局环境").Style(basenova.CardDescStyle)
 	}
-	ui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
-		for _, channel := range channels {
-			info := toolChannels[channel]
-			prerequisite := func() string {
-				if tool == "npm" && !availability.Get()["node"] {
-					return "随 Node.js 一并安装"
-				}
-				return ""
+	type execChannel struct {
+		channel devtools.InstallChannel
+		label   string
+		action  devtools.ToolInstallAction
+		help    string
+	}
+	var executables []execChannel
+	var docOnly []string
+	for _, channel := range channels {
+		info := toolChannels[channel]
+		if channel == "homebrew_setup" || (tool == "chocolatey" && failed) {
+			if info.help != "" {
+				docOnly = append(docOnly, info.help)
 			}
-			ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
-				if channel != "homebrew_setup" && !(tool == "chocolatey" && failed) {
-					label, action := info.label, devtools.ToolInstallAction("install")
-					if tool == "winget" && available {
-						label, action = "更新 WinGet", "update"
-					} else if tool == "winget" && failed {
-						label = "修复 WinGet"
+			continue
+		}
+		label, action := info.label, devtools.ToolInstallAction("install")
+		if tool == "winget" && available {
+			label, action = "更新 WinGet", "update"
+		} else if tool == "winget" && failed {
+			label = "修复 WinGet"
+		}
+		if tool == "powershell" {
+			label += " PowerShell 7"
+		}
+		executables = append(executables, execChannel{channel: channel, label: label, action: action, help: info.help})
+	}
+	prerequisite := func() string {
+		if tool == "npm" && !availability.Get()["node"] {
+			return "随 Node.js 一并安装"
+		}
+		return ""
+	}
+	ui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
+		if len(executables) > 0 {
+			primary := executables[0]
+			basenova.Button(primary.label, basenova.SizeSM, basenova.VariantPrimary).
+				Disabled(func() bool { return disabled() || prerequisite() != "" }).
+				OnClick(func() {
+					if prerequisite() == "" {
+						start(primary.channel, primary.action)
 					}
-					if tool == "powershell" {
-						label += " PowerShell 7"
-					}
-					basenova.Button(label, basenova.SizeSM, basenova.VariantPrimary).Disabled(func() bool { return disabled() || prerequisite() != "" }).
-						OnClick(func() {
-							if prerequisite() == "" {
-								start(channel, action)
+				})
+			hasExtra := len(executables) > 1 || primary.help != "" || len(docOnly) > 0
+			if hasExtra {
+				ui.ButtonBase().Label("更多安装方式").Disabled(disabled).
+					BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
+					PopoverMenuButton(func(m *ui.Menu) {
+						if len(executables) > 1 {
+							basenova.MenuSectionLabel(m, "其他安装方式")
+							for _, alt := range executables[1:] {
+								basenova.MenuAction(m, alt.label, downloadIcon, prerequisite() != "", func() {
+									if prerequisite() == "" {
+										start(alt.channel, alt.action)
+									}
+								})
 							}
-						})
-					ui.Show(func() bool { return prerequisite() != "" }, func() {
-						ui.Text(prerequisite).Style(basenova.CardDescStyle)
-					})
-				}
-				if info.help != "" {
-					basenova.IconTextButton("查看安装说明", externalLinkIcon, basenova.SizeSM, basenova.VariantGhost).OnClick(func() {
-						openHelpURL(window, info.help)
-					})
-				}
+						}
+						var helpLinks []struct{ label, url string }
+						if primary.help != "" {
+							helpLinks = append(helpLinks, struct{ label, url string }{"查看安装说明", primary.help})
+						}
+						for _, alt := range executables[1:] {
+							if alt.help != "" {
+								helpLinks = append(helpLinks, struct{ label, url string }{alt.label + " 说明", alt.help})
+							}
+						}
+						for _, docURL := range docOnly {
+							helpLinks = append(helpLinks, struct{ label, url string }{"查看安装说明", docURL})
+						}
+						if len(helpLinks) > 0 {
+							if len(executables) > 1 {
+								m.Separator()
+							}
+							for _, link := range helpLinks {
+								basenova.MenuAction(m, link.label, externalLinkIcon, false, func() {
+									openHelpURL(window, link.url)
+								})
+							}
+						}
+					}, basenova.PopoverMenuOptions()).Children(func() {
+					ui.Text("更多方式").Style(style.SingleLine(true))
+					ui.Icon(basenova.IconChevronsUpDown).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+				})
+			}
+			ui.Show(func() bool { return prerequisite() != "" }, func() {
+				ui.Text(prerequisite).Style(basenova.CardDescStyle)
 			})
+		} else {
+			for _, docURL := range docOnly {
+				basenova.IconTextButton("查看安装说明", externalLinkIcon, basenova.SizeSM, basenova.VariantOutline).OnClick(func() {
+					openHelpURL(window, docURL)
+				})
+			}
 		}
 	})
 }
 
-func workspaceToolActions(service *devtools.Service, tool toolDefinition, project string, channels []devtools.InstallChannel, result devtools.ToolDetection, nodeMajor, pythonVersion *ui.Signal[string], disabled func() bool, start toolStarter, confirm confirmFunc) {
+func workspaceToolActions(service *devtools.Service, tool toolDefinition, project string, channels []devtools.InstallChannel, result devtools.ToolDetection, nodeMajor, pythonVersion *ui.Signal[string], disabled func() bool, refresh func(), start toolStarter, confirm confirmFunc) {
 	if result.WorkspacePython != nil {
-		workspacePythonActions(service, project, result, pythonVersion, disabled, start, confirm)
+		workspacePythonActions(service, project, result, pythonVersion, disabled, refresh, start, confirm)
 		return
 	}
-	window := ui.Current()
 	ui.Column().Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 		if result.WorkspaceNode != nil {
-			workspaceNodeActions(service, project, result, nodeMajor, disabled, start, confirm)
+			workspaceNodeActions(service, project, result, nodeMajor, disabled, refresh, start, confirm)
 		}
 		for _, channel := range channels {
 			run := func(action devtools.ToolInstallAction) {
@@ -281,17 +342,23 @@ func workspaceToolActions(service *devtools.Service, tool toolDefinition, projec
 						pathDir = filepath.Dir(result.Path)
 					}
 				}
+				if pathDir != "" {
+					ui.Column().Style(basenova.ItemSurfaceStyle, style.Padding(8, 10), style.Gap(4), style.Align(style.Stretch)).Children(func() {
+						ui.Text("终端 PATH 目录（置于当前终端 PATH 最前面以优先使用此工作区工具）").Style(basenova.CaptionStyle, style.BreakAll(true))
+						basenova.TruncatedPath(pathDir, true)
+					})
+				}
 				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 					if result.Status == "available" && canUpdateWorkspaceTool(result) {
 						variant := basenova.VariantPrimary
+						updateLabel := "更新"
 						if result.WorkspaceNode != nil {
 							variant = basenova.VariantOutline
+							if major := nodeMajorVersion(result.Version); major != "" {
+								updateLabel = "更新 Node.js " + major + " LTS"
+							}
 						}
-						basenova.Button("更新", basenova.SizeSM, variant).Disabled(disabled).OnClick(func() { run("update") })
-					}
-					if pathDir != "" {
-						basenova.IconTextButton("复制终端 PATH 目录", basenova.IconCopy, basenova.SizeSM, basenova.VariantOutline).
-							OnClick(func() { basenova.CopyText(window, pathDir) })
+						basenova.Button(updateLabel, basenova.SizeSM, variant).Disabled(disabled).OnClick(func() { run("update") })
 					}
 					basenova.Button("卸载", basenova.SizeSM, basenova.VariantDestructive).Disabled(disabled).OnClick(func() {
 						confirm("卸载 "+tool.name, description, "卸载", func() { run("uninstall") })
