@@ -164,14 +164,24 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 					})
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-					ui.ButtonBase().Label(actionLabel).Tooltip(actionTooltip).Disabled(disabled).
-						BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantSecondary)).
-						Style(style.Dynamic(func() style.Attr {
+					basenova.ActionButton(basenova.ActionButtonConfig{
+						Text:    actionLabel,
+						Size:    basenova.SizeSM,
+						Variant: basenova.VariantSecondary,
+						DynamicVariant: func() basenova.ButtonVariant {
 							if isManaged() {
-								return basenova.BtnVariant(basenova.VariantOutline)
+								return basenova.VariantOutline
 							}
-							return basenova.BtnVariant(basenova.VariantSecondary)
-						})).
+							return basenova.VariantSecondary
+						},
+						DynamicIcon: func() *ui.SVG {
+							if isManaged() {
+								return trashIcon
+							}
+							return terminalIcon
+						},
+						Loading: saving,
+					}).Tooltip(actionTooltip).Disabled(disabled).
 						OnClick(func() {
 							if disabled() {
 								return
@@ -229,19 +239,7 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 									changes.Set(nextChange)
 								})
 							}()
-						}).Children(func() {
-						ui.Show(saving, func() {
-							ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13))
-						}, func() {
-							ui.Icon(func() *ui.SVG {
-								if isManaged() {
-									return trashIcon
-								}
-								return terminalIcon
-							}).AccessHidden(true).ContentTransition(ui.ContentTransition{}).Style(style.Width(13), style.Height(13))
 						})
-						ui.Text(actionLabel).Style(style.SingleLine(true))
-					})
 					ui.Show(func() bool {
 						status := value.Get()
 						return failure.Get() == "" && status != nil && status.ExportCommand != ""

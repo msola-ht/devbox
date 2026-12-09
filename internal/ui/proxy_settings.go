@@ -462,19 +462,21 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 		}
 		basenova.CardFooter(func() {
 			ui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				ui.ButtonBase().Label(saveLabel).Disabled(func() bool {
+				basenova.ActionButton(basenova.ActionButtonConfig{
+					Text:    saveLabel,
+					Size:    basenova.SizeMD,
+					Variant: basenova.VariantPrimary,
+					Loading: p.busy.Get,
+				}).Disabled(func() bool {
 					return p.busy.Get() || !isDirty()
-				}).BaseStyle(basenova.ButtonStyle(basenova.SizeMD, basenova.VariantPrimary)).OnClick(submitSave).Children(func() {
-					ui.Show(p.busy, func() {
-						ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-					})
-					ui.Text(saveLabel).Style(style.SingleLine(true))
-				})
+				}).OnClick(submitSave)
 				ui.Show(checking, func() {
-					ui.ButtonBase().Label("取消检查").BaseStyle(basenova.ButtonStyle(basenova.SizeMD, basenova.VariantOutline)).OnClick(clearCheck).Children(func() {
-						ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-						ui.Text("取消检查").Style(style.SingleLine(true))
-					})
+					basenova.ActionButton(basenova.ActionButtonConfig{
+						Text:    func() string { return "取消检查" },
+						Size:    basenova.SizeMD,
+						Variant: basenova.VariantOutline,
+						Loading: func() bool { return true },
+					}).OnClick(clearCheck)
 				}, func() {
 					checkLabel := func() string {
 						if isDirty() {

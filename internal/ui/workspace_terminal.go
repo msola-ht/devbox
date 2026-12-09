@@ -9,7 +9,6 @@ import (
 	"devbox/internal/ui/basenova"
 	"devbox/internal/workspaceterminal"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,19 +44,16 @@ func workspaceTerminalButton(lifetime context.Context, service *workspacetermina
 	unavailable := func() bool {
 		return project.Get() == "" || scope.busy.Get() || saving.Get() || status.Get() != ""
 	}
-	ui.ButtonBase().Label(label).Tooltip(hint).
-		AccessDisabled(unavailable).
-		BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
-		Style(style.Dynamic(func() style.Attr {
-			var attrs []style.Attr
-			if !showLabel() {
-				attrs = append(attrs, style.Width(28), style.Height(28), style.Padding(0))
-			}
-			if unavailable() {
-				attrs = append(attrs, basenova.SoftDisabledStyle)
-			}
-			return style.Of(attrs...)
-		})).
+	basenova.ActionButton(basenova.ActionButtonConfig{
+		Text:         func() string { return "终端" },
+		Label:        label,
+		Size:         basenova.SizeSM,
+		Variant:      basenova.VariantOutline,
+		Icon:         terminalIcon,
+		Loading:      func() bool { return status.Get() != "" || saving.Get() },
+		ShowLabel:    showLabel,
+		SoftDisabled: unavailable,
+	}).Tooltip(hint).
 		OnClick(func() {
 			if scope.busy.Peek() || saving.Peek() || status.Peek() != "" {
 				return
@@ -122,14 +118,5 @@ func workspaceTerminalButton(lifetime context.Context, service *workspacetermina
 					}
 				})
 			}()
-		}).Children(func() {
-		ui.Show(func() bool { return status.Get() != "" || saving.Get() }, func() {
-			ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13))
-		}, func() {
-			ui.Icon(terminalIcon).AccessHidden(true).Style(style.Width(13), style.Height(13))
 		})
-		ui.Show(showLabel, func() {
-			ui.Text("终端").Style(style.SingleLine(true))
-		})
-	})
 }

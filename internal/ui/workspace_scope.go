@@ -269,19 +269,16 @@ func (s *workspaceScope) switcher(expanded func() bool, progress *ui.Animated, c
 	}
 
 	if compactHeader {
-		ui.ButtonBase().Label(func() string { return "作用范围 · " + compactLabel() }).
-			Tooltip(tooltip).Disabled(s.busy).
-			BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
-			Style(style.MaxWidth(176), style.MinWidth(0)).
-			PopoverMenuButton(buildMenu, basenova.PopoverMenuOptions()).Children(func() {
-			ui.Show(s.busy, func() {
-				ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true))
-			}, func() {
-				ui.Icon(s.scopeIcon).AccessHidden(true).ContentTransition(ui.ContentTransition{}).Style(style.Width(13), style.Height(13), style.NoShrink(true))
-			})
-			ui.Text(compactLabel).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
-			ui.Icon(basenova.IconChevronsUpDown).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
-		})
+		basenova.MenuButton(basenova.MenuButtonConfig{
+			Text:        compactLabel,
+			Label:       func() string { return "作用范围 · " + compactLabel() },
+			Size:        basenova.SizeSM,
+			Variant:     basenova.VariantOutline,
+			DynamicIcon: s.scopeIcon,
+			Busy:        s.busy.Get,
+			BuildMenu:   buildMenu,
+		}).Tooltip(tooltip).Disabled(s.busy).
+			Style(style.MaxWidth(176), style.MinWidth(0))
 		return
 	}
 

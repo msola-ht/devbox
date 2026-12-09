@@ -11,11 +11,48 @@ var (
 		style.Align(style.Center), style.Justify(style.Center),
 		style.Padding(16), style.Background(style.RGBA(0, 0, 0, 0.35)),
 	)
-	confirmBackdropStyle = style.Of(
+	modalBackdropStyle = style.Of(
 		dialogBackdropStyle,
 		ui.Animate(backdropFadeTransition),
 		style.Enter(style.Opacity(0)),
 		style.Exit(style.Opacity(0)),
+	)
+	confirmScrimStyle = style.Of(
+		style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0),
+		style.Background(style.RGBA(0, 0, 0, 0.35)),
+		ui.Animate(backdropFadeTransition),
+		style.Enter(style.Opacity(0)),
+		style.Exit(style.Opacity(0)),
+	)
+	confirmPanelPositionStyle = style.Attach(style.AnchorCenter, style.AnchorCenter)
+	sheetBackdropBaseStyle = style.Of(
+		style.Width(style.Fill), style.Height(style.Fill),
+		style.Padding(0), style.Background(style.RGBA(0, 0, 0, 0.35)),
+		ui.Animate(sheetBackdropTransition),
+		style.Enter(style.Opacity(0)),
+		style.Exit(style.Opacity(0)),
+	)
+	popoverCardStyle = style.Of(
+		style.Radius(10), style.Padding(12),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
+		ui.Animate(popoverTransition),
+		style.Enter(style.Opacity(0), style.Scale(0.97), style.Y(-4)),
+		style.Exit(style.Opacity(0), style.Scale(0.97), style.Y(-4)),
+	)
+	previewCardPanelStyle = style.Of(
+		style.Radius(10), style.Padding(12), style.MaxWidth(320),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
+		ui.Animate(previewCardTransition),
+		style.Enter(style.Opacity(0), style.Scale(0.96), style.Y(-4)),
+		style.Exit(style.Opacity(0), style.Scale(0.96), style.Y(-4)),
+	)
+	sheetPanelBaseStyle = style.Of(
+		style.Align(style.Stretch), style.Padding(0), style.Overflow(style.Clip),
+		style.Background(panelBackground), style.BorderColor(style.Palette.Border),
+		style.Shadow(style.BoxShadow{Y: 12, Blur: 36, Color: style.RGBA(0, 0, 0, 0.25)}),
+		ui.Animate(sheetTransition),
 	)
 	dialogPanelBaseStyle = style.Of(
 		style.Align(style.Stretch), style.Padding(0), style.Overflow(style.Clip),
@@ -51,7 +88,8 @@ func dialogSizeAttr(window *ui.Context, maxW, minW, minH float32) style.Attr {
 func Dialog(open *ui.Signal[bool], title, subtitle string, body, footer func(), bodyScroll ...*ui.ScrollState) {
 	window := ui.Current()
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(dialogBackdropStyle)
+		// Explicit Style overrides DialogBase's auto fadeWith so backdrop exit matches panel's 120ms EaseIn.
+		backdrop.Style(modalBackdropStyle)
 		panel.Label(title).TabStop(false).FocusRing(false).Style(
 			dialogPanelBaseStyle,
 			dialogSizeAttr(window, 520, 280, 240),
@@ -97,44 +135,46 @@ func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, me
 	isDestructive := boolOrFalse(destructive)
 	ui.Show(open.Get, func() {
 		ui.Overlay(func() {
-			// Neither backdrop nor panel attaches click/hover handlers so Modal() swallows outside clicks cleanly.
-			ui.Column().Style(confirmBackdropStyle).Modal().Children(func() {
-				ui.Column().Role(ui.RoleAlertDialog).Label(title).Description(message).
-					OverlayShortcut(0, ui.KeyEscape, closeDialog).
-					Style(
-						dialogPanelBaseStyle,
-						dialogSizeAttr(window, 420, 260, 200),
-					).Children(func() {
-					ui.Column().Style(style.Padding(16, 16, 8, 16), style.NoShrink(true)).Children(func() {
-						ui.Text(title).Style(cardTitleStyle, style.BreakAll(true))
+			// Mount scrim and modal panel as direct Overlay children so MyGo triggers
+			// Enter and Exit transitions on both simultaneously; Modal() on the panel
+			// makes the entire overlay modal (swallowing outside clicks without dismissing).
+			ui.Box().AccessHidden(true).Style(confirmScrimStyle)
+			ui.Column().Modal().Role(ui.RoleAlertDialog).Label(title).Description(message).
+				OverlayShortcut(0, ui.KeyEscape, closeDialog).
+				Style(
+					dialogPanelBaseStyle,
+					confirmPanelPositionStyle,
+					dialogSizeAttr(window, 420, 260, 200),
+				).Children(func() {
+				ui.Column().Style(style.Padding(16, 16, 8, 16), style.NoShrink(true)).Children(func() {
+					ui.Text(title).Style(cardTitleStyle, style.BreakAll(true))
+				})
+				ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+					ui.Column().Style(style.Padding(0, 16, 16, 16), style.Align(style.Stretch)).Children(func() {
+						ui.Text(message).Style(CardDescStyle, style.BreakAll(true))
 					})
-					ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-						ui.Column().Style(style.Padding(0, 16, 16, 16), style.Align(style.Stretch)).Children(func() {
-							ui.Text(message).Style(CardDescStyle, style.BreakAll(true))
-						})
-					})
-					CardFooter(func() {
-						ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-							Button(cancelLabel, SizeSM, VariantOutline).OnClick(closeDialog)
-							confirmBtn := Button(confirmLabel, SizeSM, VariantPrimary).Style(style.Dynamic(func() style.Attr {
-								if isDestructive() {
-									return BtnVariant(VariantDestructive)
-								}
-								return BtnVariant(VariantPrimary)
-							})).OnClick(func() {
-								closeDialog()
-								if onConfirm != nil {
-									onConfirm()
-								}
-							})
-							// For destructive confirmations, Modal() naturally focuses Cancel (first focusable)
-							// while preserving focusVisible; only non-destructive confirmations focus Confirm.
-							if !ui.Untrack(isDestructive) {
-								confirmBtn.AutoFocus()
+				})
+				CardFooter(func() {
+					ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+						Button(cancelLabel, SizeSM, VariantOutline).OnClick(closeDialog)
+						confirmBtn := Button(confirmLabel, SizeSM, VariantPrimary).Style(style.Dynamic(func() style.Attr {
+							if isDestructive() {
+								return BtnVariant(VariantDestructive)
+							}
+							return BtnVariant(VariantPrimary)
+						})).OnClick(func() {
+							closeDialog()
+							if onConfirm != nil {
+								onConfirm()
 							}
 						})
-					}).Style(style.NoShrink(true))
-				})
+						// For destructive confirmations, Modal() naturally focuses Cancel (first focusable)
+						// while preserving focusVisible; only non-destructive confirmations focus Confirm.
+						if !ui.Untrack(isDestructive) {
+							confirmBtn.AutoFocus()
+						}
+					})
+				}).Style(style.NoShrink(true))
 			})
 		})
 	})
@@ -180,6 +220,159 @@ func toastViewport() {
 			t.CloseButton().Label("关闭提示").Tooltip("关闭提示").BaseStyle(IconButtonStyle(SizeXS, VariantGhost)).Children(func() {
 				ui.Icon(iconX).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
 			})
+		}
+	})
+}
+
+// Popover attaches a Base Nova styled popover panel to anchor with flip-aware enter/exit transitions.
+func Popover(anchor ui.Element, open *ui.Signal[bool], content func(), place ...ui.Placement) {
+	if len(place) == 0 {
+		place = []ui.Placement{{Side: ui.SideBottom, Align: style.Start, Offset: 4, EdgeMargin: 8}}
+	}
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		panel.Style(popoverCardStyle)
+		if content != nil {
+			content()
+		}
+	}, place...)
+}
+
+// PreviewCard attaches a hover/focus-triggered Base Nova preview card to trigger with
+// safe-area pointer bridging and anchor-origin scale/fade transitions.
+func PreviewCard(trigger ui.Element, content func(), options ...ui.PreviewCardOptions) {
+	if len(options) == 0 {
+		options = []ui.PreviewCardOptions{{Placement: ui.Placement{Side: ui.SideBottom, Align: style.Center, Offset: 8, EdgeMargin: 8}}}
+	}
+	ui.PreviewCardBase(trigger, func(panel ui.Element) {
+		panel.Style(previewCardPanelStyle)
+		if content != nil {
+			content()
+		}
+	}, options...)
+}
+
+// ContextMenu attaches a Base Nova styled in-window context menu (right-click / Shift+F10)
+// to target, sharing Base Nova popover menu transitions and item styles.
+func ContextMenu(target ui.Element, build func(*ui.Menu)) ui.Element {
+	return target.PopoverMenu(func(m *ui.Menu) {
+		m.Style(popoverMenuOpts.Panel).ItemStyle(popoverMenuOpts.Item)
+		if build != nil {
+			build(m)
+		}
+	})
+}
+
+// SheetSide selects which window edge a Sheet slides in from.
+type SheetSide uint8
+
+const (
+	SheetRight SheetSide = iota
+	SheetLeft
+	SheetBottom
+	SheetTop
+)
+
+// SheetConfig configures a Base Nova edge-docked drawer/sheet overlay.
+type SheetConfig struct {
+	Side     SheetSide
+	Title    string
+	Subtitle string
+	// MaxSize caps the sheet width (left/right) or height (top/bottom). Defaults to 400 / 360.
+	MaxSize    float32
+	Body       func()
+	Footer     func()
+	BodyScroll *ui.ScrollState
+}
+
+// Sheet renders a Base Nova slide-over drawer/sheet backed by ui.DialogBase,
+// supporting all four edges with synchronized backdrop fade, slide enter/exit transitions,
+// adaptive sizing down to 480x360 windows, Escape/backdrop dismissal, and focus restoration.
+func Sheet(open *ui.Signal[bool], cfg SheetConfig) {
+	window := ui.Current()
+	maxSize := cfg.MaxSize
+	if maxSize <= 0 {
+		if cfg.Side == SheetTop || cfg.Side == SheetBottom {
+			maxSize = 360
+		} else {
+			maxSize = 400
+		}
+	}
+	rtl := window.Direction() == ui.RightToLeft
+	var backdropAlign, panelChrome, slideEnter, slideExit style.Attr
+	switch cfg.Side {
+	case SheetLeft:
+		justify := style.Start
+		if rtl {
+			justify = style.End
+		}
+		backdropAlign = style.Of(style.Direction(style.Horizontal), style.Align(style.Stretch), style.Justify(justify))
+		panelChrome = style.Of(style.Height(style.Fill), style.BorderWidth(0, 1, 0, 0))
+		slideEnter = style.Enter(style.TranslatePercent(-100, 0), style.Opacity(0))
+		slideExit = style.Exit(style.TranslatePercent(-100, 0), style.Opacity(0))
+	case SheetBottom:
+		backdropAlign = style.Of(style.Direction(style.Vertical), style.Align(style.Stretch), style.Justify(style.End))
+		panelChrome = style.Of(style.Width(style.Fill), style.BorderWidth(1, 0, 0, 0))
+		slideEnter = style.Enter(style.TranslatePercent(0, 100), style.Opacity(0))
+		slideExit = style.Exit(style.TranslatePercent(0, 100), style.Opacity(0))
+	case SheetTop:
+		backdropAlign = style.Of(style.Direction(style.Vertical), style.Align(style.Stretch), style.Justify(style.Start))
+		panelChrome = style.Of(style.Width(style.Fill), style.BorderWidth(0, 0, 1, 0))
+		slideEnter = style.Enter(style.TranslatePercent(0, -100), style.Opacity(0))
+		slideExit = style.Exit(style.TranslatePercent(0, -100), style.Opacity(0))
+	default: // SheetRight
+		justify := style.End
+		if rtl {
+			justify = style.Start
+		}
+		backdropAlign = style.Of(style.Direction(style.Horizontal), style.Align(style.Stretch), style.Justify(justify))
+		panelChrome = style.Of(style.Height(style.Fill), style.BorderWidth(0, 0, 0, 1))
+		slideEnter = style.Enter(style.TranslatePercent(100, 0), style.Opacity(0))
+		slideExit = style.Exit(style.TranslatePercent(100, 0), style.Opacity(0))
+	}
+
+	sizeAttr := style.Dynamic(func() style.Attr {
+		size := window.Size().Get()
+		if cfg.Side == SheetTop || cfg.Side == SheetBottom {
+			h := min(maxSize, max(float32(200), size.Height-48))
+			return style.MaxHeight(h)
+		}
+		w := min(maxSize, max(float32(260), size.Width-32))
+		return style.Width(w)
+	})
+
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(sheetBackdropBaseStyle, backdropAlign)
+		panel.Label(cfg.Title).TabStop(false).FocusRing(false).Style(
+			sheetPanelBaseStyle, panelChrome, slideEnter, slideExit, sizeAttr,
+		)
+		if cfg.Subtitle != "" {
+			panel.Description(cfg.Subtitle)
+		}
+		panel.Focus()
+		ui.Row().Style(style.Padding(16, 12, 12, 16), style.Gap(8), style.Align(style.Start), style.NoShrink(true)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				if cfg.Title != "" {
+					ui.Text(cfg.Title).Style(cardTitleStyle, style.BreakAll(true))
+				}
+				if cfg.Subtitle != "" {
+					ui.Text(cfg.Subtitle).Style(CardDescStyle, style.BreakAll(true))
+				}
+			})
+			IconButton("关闭", "关闭", iconX, SizeSM, VariantGhost).
+				Style(style.TextColor(style.Palette.TextMuted)).
+				OnClick(func() { open.Set(false) })
+		})
+		sv := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0))
+		if cfg.BodyScroll != nil {
+			sv.TrackScroll(cfg.BodyScroll)
+		}
+		sv.Children(func() {
+			if cfg.Body != nil {
+				ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(12), style.Align(style.Stretch)).Children(cfg.Body)
+			}
+		})
+		if cfg.Footer != nil {
+			CardFooter(cfg.Footer).Style(style.NoShrink(true))
 		}
 	})
 }

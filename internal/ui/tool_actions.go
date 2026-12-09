@@ -188,15 +188,16 @@ func openHelpURL(window *ui.Context, url string) {
 }
 
 func moreMethodsButton(disabled func() bool, buildMenu func(*ui.Menu)) {
-	btn := ui.ButtonBase().Label("更多安装方式").
-		BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline))
+	btn := basenova.MenuButton(basenova.MenuButtonConfig{
+		Text:      func() string { return "更多方式" },
+		Label:     func() string { return "更多安装方式" },
+		Size:      basenova.SizeSM,
+		Variant:   basenova.VariantOutline,
+		BuildMenu: buildMenu,
+	})
 	if disabled != nil {
 		btn.Disabled(disabled)
 	}
-	btn.PopoverMenuButton(buildMenu, basenova.PopoverMenuOptions()).Children(func() {
-		ui.Text("更多方式").Style(style.SingleLine(true))
-		ui.Icon(basenova.IconChevronsUpDown).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
-	})
 }
 
 func globalToolActions(card *toolCardState, results []devtools.ToolDetection) {

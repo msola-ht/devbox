@@ -77,7 +77,6 @@ var (
 	SidebarMotion             = ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}
 	SidebarCollapseTransition = &ui.Transition{
 		Animation: SidebarMotion,
-		Opacity:   true,
 	}
 	popoverTransition = &ui.Transition{
 		Animation:    ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut},
@@ -108,6 +107,49 @@ var (
 		Pose:         true,
 		Position:     true,
 	}
+	switchThumbTransition = &ui.Transition{
+		Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		Pose:      true,
+	}
+	checkMarkTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 90 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+		Pose:         true,
+	}
+	collapseTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 160 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+	}
+	chevronRotateTransition = &ui.Transition{
+		Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
+		Pose:      true,
+	}
+	previewCardTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 110 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+		Pose:         true,
+		Flip:         true,
+	}
+	sheetTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 180 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+		Pose:         true,
+	}
+	sheetBackdropTransition = &ui.Transition{
+		Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut},
+		ExitDuration: 180 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+		Opacity:      true,
+	}
+	indicatorMotion = ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}
 
 	// Surface & container tokens.
 	cardShellStyle = style.Of(
@@ -208,6 +250,167 @@ var (
 		style.Invalid(style.BorderColor(style.Palette.Danger)),
 		ui.Animate(ColorTransition),
 	)
+	textAreaStyle = style.Of(
+		style.MinWidth(80), style.Radius(8), style.Padding(8, 10),
+		style.Cursor(style.CursorText),
+		style.Background(inputBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
+		style.Focused(style.BorderColor(style.Palette.Accent)),
+		style.Invalid(style.BorderColor(style.Palette.Danger)),
+		ui.Animate(ColorTransition),
+	)
+	searchShellStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(6),
+		style.MinHeight(32), style.MinWidth(120), style.Radius(8), style.Padding(0, 8, 0, 10),
+		style.Background(inputBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
+		style.FocusWithin(style.BorderColor(style.Palette.Accent)),
+		ui.Animate(ColorTransition),
+	)
+	plainInputStyle = style.Of(
+		style.Grow(1), style.MinWidth(0), style.Padding(5, 0),
+		style.Background(style.Transparent), style.BorderWidth(0), style.Cursor(style.CursorText),
+	)
+	checkableRowStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8),
+		style.NoShrink(true), style.Radius(6), style.Cursor(style.CursorPointer),
+	)
+	checkboxBoxStyle = style.Of(
+		style.Width(16), style.Height(16), style.Radius(4), style.NoShrink(true),
+		style.Align(style.Center), style.Justify(style.Center),
+		style.Background(inputBackground), style.BorderWidth(1), style.BorderColor(style.Palette.BorderStrong),
+		style.GroupHover(style.BorderColor(style.Palette.Accent)),
+		ui.Animate(ColorTransition),
+	)
+	checkboxCheckedBoxStyle = style.Of(
+		style.Background(style.Palette.Accent), style.BorderColor(style.Palette.Accent),
+		style.TextColor(style.Palette.AccentText),
+	)
+	switchTrackStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center),
+		style.Width(36), style.Height(20), style.Padding(2), style.Radius(999), style.NoShrink(true),
+		style.Background(style.Palette.SurfacePressed),
+		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.GroupHover(style.BorderColor(style.Palette.BorderStrong)),
+		ui.Animate(ColorTransition),
+	)
+	switchTrackOnStyle = style.Of(
+		style.Background(style.Palette.Accent), style.BorderColor(style.Palette.Accent),
+		style.GroupHover(style.BorderColor(style.Palette.Accent)),
+	)
+	switchThumbStyle = style.Of(
+		style.Width(14), style.Height(14), style.Radius(999), style.NoShrink(true),
+		style.Background(panelBackground),
+		style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.22)}),
+		ui.Animate(switchThumbTransition),
+	)
+	toggleGhostStyle = style.Of(
+		style.Background(style.Transparent), style.TextColor(style.Palette.Text), style.BorderWidth(0),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+		style.Checked(
+			style.Background(style.Palette.SurfaceHover), style.FontWeight(style.Medium),
+		),
+	)
+	toggleGroupShellStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(2),
+		style.Padding(3), style.Radius(9), style.NoShrink(true),
+		style.Background(mutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+	)
+	popupPanelStyle = style.Of(
+		style.Radius(10), style.Padding(4),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
+		ui.Animate(popoverTransition),
+		style.Enter(style.Opacity(0), style.Scale(0.97), style.Y(-4)),
+		style.Exit(style.Opacity(0), style.Scale(0.97), style.Y(-4)),
+	)
+	popupOptionStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8),
+		style.Width(style.Fill), style.MinHeight(30), style.Padding(5, 8), style.Radius(6),
+		style.Background(style.Transparent), style.TextColor(style.Palette.Text),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Focused(style.Background(style.Palette.SurfaceHover)),
+		ui.Animate(ColorTransition),
+	)
+	comboboxOptionStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8),
+		style.Width(style.Fill), style.MinHeight(30), style.Padding(5, 8), style.Radius(6),
+		style.Background(style.Transparent), style.TextColor(style.Palette.Text),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Checked(style.Background(style.Palette.SurfaceHover)),
+		ui.Animate(ColorTransition),
+	)
+	tabsListPillStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(2),
+		style.Padding(3), style.Radius(9), style.NoShrink(true),
+		style.Background(mutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+	)
+	tabsListUnderlineStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4),
+		style.NoShrink(true),
+		style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border),
+	)
+	tabPillStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
+		style.Gap(6), style.MinHeight(28), style.Padding(4, 10), style.Radius(6), style.NoShrink(true),
+		style.Position(style.Relative), style.ZIndex(1), style.Cursor(style.CursorPointer),
+		style.FontSize(12.5), style.FontWeight(style.Medium),
+		style.Background(style.Transparent), style.TextColor(style.Palette.TextMuted),
+		style.Hover(style.TextColor(style.Palette.Text)),
+		style.Checked(style.TextColor(style.Palette.Text), style.ZIndex(0)),
+		ui.Animate(ColorTransition),
+	)
+	tabUnderlineStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
+		style.Gap(6), style.MinHeight(34), style.Padding(6, 10), style.Radius(6), style.NoShrink(true),
+		style.Position(style.Relative), style.Cursor(style.CursorPointer),
+		style.FontSize(12.5), style.FontWeight(style.Medium),
+		style.Background(style.Transparent), style.TextColor(style.Palette.TextMuted),
+		style.Hover(style.TextColor(style.Palette.Text)),
+		style.Checked(style.TextColor(style.Palette.Text)),
+		ui.Animate(ColorTransition),
+	)
+	segmentedPillBgStyle = style.Of(
+		style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0),
+		style.Radius(6),
+		style.Background(panelBackground),
+		style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.08)}),
+	)
+	collapsibleTriggerStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.SpaceBetween),
+		style.Gap(8), style.Width(style.Fill), style.MinHeight(36), style.Padding(8, 10),
+		style.Radius(8), style.NoShrink(true), style.Cursor(style.CursorPointer),
+		style.Background(style.Transparent), style.TextColor(style.Palette.Text),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+		ui.Animate(ColorTransition),
+	)
+	accordionTriggerStyle = style.Of(
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.SpaceBetween),
+		style.Gap(8), style.Width(style.Fill), style.MinHeight(40), style.Padding(10, 6),
+		style.Radius(6), style.NoShrink(true), style.Cursor(style.CursorPointer),
+		style.Background(style.Transparent), style.TextColor(style.Palette.Text),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+		ui.Animate(ColorTransition),
+	)
+	linkBaseStyle = style.Of(
+		style.TextColor(style.Palette.Text), style.Underline(true),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.TextColor(style.Palette.TextMuted)),
+		ui.Animate(ColorTransition),
+	)
+	meterBaseStyle = style.Of(
+		style.MinWidth(60), style.Height(6), style.Radius(999),
+		style.Background(style.Palette.SurfaceHover),
+	)
+	tableFrameStyle = style.Of(
+		style.Radius(10), style.Overflow(style.Clip),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+	)
 
 	badgeBaseStyle = style.Of(
 		style.Radius(999), style.NoShrink(true), style.NoWrap(true),
@@ -279,16 +482,20 @@ func choiceStyle(size ButtonSize) style.Attr {
 	return style.Of(buttonBaseLayout, btnSize(size), toggleOptionStyle)
 }
 
-// IconButtonStyle returns a complete constant BaseStyle bundle for square icon buttons.
-func IconButtonStyle(size ButtonSize, variant ButtonVariant) style.Attr {
-	box := iconBox28
+func iconBoxForSize(size ButtonSize) style.Attr {
 	switch size {
 	case SizeMD:
-		box = iconBox32
+		return iconBox32
 	case SizeXS:
-		box = iconBox24
+		return iconBox24
+	default:
+		return iconBox28
 	}
-	return style.Of(buttonBaseLayout, box, style.Cursor(style.CursorPointer), BtnVariant(variant))
+}
+
+// IconButtonStyle returns a complete constant BaseStyle bundle for square icon buttons.
+func IconButtonStyle(size ButtonSize, variant ButtonVariant) style.Attr {
+	return style.Of(buttonBaseLayout, iconBoxForSize(size), style.Cursor(style.CursorPointer), BtnVariant(variant))
 }
 
 func iconSizeForButton(size ButtonSize) float32 {

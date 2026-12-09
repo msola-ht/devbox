@@ -54,6 +54,134 @@ func IconButton[L, T ui.StringValue, V ui.SVGValue](label L, tooltip T, icon V, 
 	})
 }
 
+// ActionButtonConfig configures a Base Nova button with optional leading icon,
+// loading spinner, dynamic variant, responsive icon-only collapse, and soft-disabled state.
+type ActionButtonConfig struct {
+	Text           func() string
+	Label          func() string // Optional accessible label override; defaults to Text.
+	Size           ButtonSize
+	Variant        ButtonVariant
+	DynamicVariant func() ButtonVariant
+	Icon           *ui.SVG
+	DynamicIcon    func() *ui.SVG
+	Loading        func() bool
+	ShowLabel      func() bool
+	SoftDisabled   func() bool
+}
+
+// ActionButton renders a Base Nova button supporting loading spinners without coupling
+// loading to hard disable, plus optional dynamic icon/variant and narrow-window label collapse.
+func ActionButton(cfg ActionButtonConfig) ui.Element {
+	iconSz := iconSizeForButton(cfg.Size)
+	btn := ui.ButtonBase().BaseStyle(ButtonStyle(cfg.Size, cfg.Variant))
+	if cfg.Label != nil {
+		btn.Label(cfg.Label)
+	} else if cfg.Text != nil {
+		btn.Label(cfg.Text)
+	}
+	if cfg.SoftDisabled != nil {
+		btn.AccessDisabled(cfg.SoftDisabled)
+	}
+	if cfg.DynamicVariant != nil || cfg.ShowLabel != nil || cfg.SoftDisabled != nil {
+		btn.Style(style.Dynamic(func() style.Attr {
+			var attrs []style.Attr
+			if cfg.DynamicVariant != nil {
+				attrs = append(attrs, BtnVariant(cfg.DynamicVariant()))
+			}
+			if cfg.ShowLabel != nil && !cfg.ShowLabel() {
+				attrs = append(attrs, iconBoxForSize(cfg.Size))
+			}
+			if cfg.SoftDisabled != nil && cfg.SoftDisabled() {
+				attrs = append(attrs, SoftDisabledStyle)
+			}
+			return style.Of(attrs...)
+		}))
+	}
+	return btn.Children(func() {
+		renderSpinner := func() {
+			ui.Spinner().AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true))
+		}
+		switch {
+		case cfg.DynamicIcon != nil || cfg.Icon != nil:
+			renderIcon := func() {
+				if cfg.DynamicIcon != nil {
+					ui.Icon(cfg.DynamicIcon).AccessHidden(true).ContentTransition(ui.ContentTransition{}).
+						Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true))
+					return
+				}
+				ui.Icon(cfg.Icon).AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true))
+			}
+			if cfg.Loading != nil {
+				ui.Show(cfg.Loading, renderSpinner, renderIcon)
+			} else {
+				renderIcon()
+			}
+		case cfg.Loading != nil:
+			ui.Show(cfg.Loading, renderSpinner)
+		}
+		if cfg.Text != nil {
+			if cfg.ShowLabel != nil {
+				ui.Show(cfg.ShowLabel, func() {
+					ui.Text(cfg.Text).Style(style.SingleLine(true))
+				})
+			} else {
+				ui.Text(cfg.Text).Style(style.SingleLine(true))
+			}
+		}
+	})
+}
+
+// LoadingIconButtonConfig configures a square icon button that swaps its glyph for a spinner
+// while Loading returns true without coupling loading to disabled state.
+type LoadingIconButtonConfig struct {
+	Label       func() string
+	Tooltip     func() string
+	Size        ButtonSize
+	Variant     ButtonVariant
+	Icon        *ui.SVG
+	DynamicIcon func() *ui.SVG
+	IconColor   func() style.Color
+	Loading     func() bool
+}
+
+// LoadingIconButton renders a square icon button with optional loading spinner and dynamic icon/color.
+func LoadingIconButton(cfg LoadingIconButtonConfig) ui.Element {
+	iconSz := iconSizeForSquare(cfg.Size)
+	btn := ui.ButtonBase().BaseStyle(IconButtonStyle(cfg.Size, cfg.Variant))
+	if cfg.Label != nil {
+		btn.Label(cfg.Label)
+	}
+	if cfg.Tooltip != nil {
+		btn.Tooltip(cfg.Tooltip)
+	}
+	return btn.Children(func() {
+		renderIcon := func() {
+			var el ui.Element
+			if cfg.DynamicIcon != nil {
+				el = ui.Icon(cfg.DynamicIcon).AccessHidden(true).ContentTransition(ui.ContentTransition{})
+			} else if cfg.Icon != nil {
+				el = ui.Icon(cfg.Icon).AccessHidden(true)
+			} else {
+				return
+			}
+			if cfg.IconColor != nil {
+				el.Style(style.Width(iconSz), style.Height(iconSz), style.Dynamic(func() style.Attr {
+					return style.TextColor(cfg.IconColor())
+				}))
+			} else {
+				el.Style(style.Width(iconSz), style.Height(iconSz))
+			}
+		}
+		if cfg.Loading != nil {
+			ui.Show(cfg.Loading, func() {
+				ui.Spinner().AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz))
+			}, renderIcon)
+		} else {
+			renderIcon()
+		}
+	})
+}
+
 // RefreshButton renders a SizeSM icon button that swaps to a spinner while spinning,
 // and can be disabled independently without showing a false spinner.
 func RefreshButton(label string, spinning, disabled func() bool, refresh func(), variant ButtonVariant) ui.Element {
@@ -67,40 +195,89 @@ func RefreshButton(label string, spinning, disabled func() bool, refresh func(),
 		}
 		return label
 	}
-	return ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(SizeSM, variant)).
-		Disabled(isDisabled).OnClick(refresh).Children(func() {
-		ui.Show(isSpinning, func() {
-			ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-		}, func() {
-			ui.Icon(IconRefresh).AccessHidden(true).Style(style.Width(14), style.Height(14))
-		})
+	return LoadingIconButton(LoadingIconButtonConfig{
+		Label:   func() string { return label },
+		Tooltip: tooltip,
+		Size:    SizeSM,
+		Variant: variant,
+		Icon:    IconRefresh,
+		Loading: isSpinning,
+	}).Disabled(isDisabled).OnClick(refresh)
+}
+
+// MenuButtonConfig configures a Base Nova button trigger attached to a styled popover menu.
+type MenuButtonConfig struct {
+	Text        func() string
+	Label       func() string // Optional accessible label override; defaults to Text.
+	Size        ButtonSize
+	Variant     ButtonVariant
+	Icon        *ui.SVG
+	DynamicIcon func() *ui.SVG
+	Busy        func() bool
+	Placement   ui.Placement
+	BuildMenu   func(*ui.Menu)
+}
+
+// MenuButton renders a Base Nova button with a trailing chevron that opens a Base Nova popover menu.
+func MenuButton(cfg MenuButtonConfig) ui.Element {
+	iconSz := iconSizeForButton(cfg.Size)
+	menuOpts := popoverMenuOpts
+	if cfg.Placement.Side != 0 || cfg.Placement.Align != 0 || cfg.Placement.Offset != 0 || cfg.Placement.EdgeMargin != 0 || cfg.Placement.MatchWidth {
+		menuOpts.Placement = cfg.Placement
+	}
+	btn := ui.ButtonBase().BaseStyle(ButtonStyle(cfg.Size, cfg.Variant))
+	if cfg.Label != nil {
+		btn.Label(cfg.Label)
+	} else if cfg.Text != nil {
+		btn.Label(cfg.Text)
+	}
+	return btn.PopoverMenuButton(cfg.BuildMenu, menuOpts).Children(func() {
+		renderSpinner := func() {
+			ui.Spinner().AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true))
+		}
+		switch {
+		case cfg.DynamicIcon != nil || cfg.Icon != nil:
+			renderIcon := func() {
+				if cfg.DynamicIcon != nil {
+					ui.Icon(cfg.DynamicIcon).AccessHidden(true).ContentTransition(ui.ContentTransition{}).
+						Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true))
+					return
+				}
+				ui.Icon(cfg.Icon).AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz), style.NoShrink(true))
+			}
+			if cfg.Busy != nil {
+				ui.Show(cfg.Busy, renderSpinner, renderIcon)
+			} else {
+				renderIcon()
+			}
+		case cfg.Busy != nil:
+			ui.Show(cfg.Busy, renderSpinner)
+		}
+		if cfg.Text != nil {
+			ui.Text(cfg.Text).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+		}
+		ui.Icon(IconChevronsUpDown).AccessHidden(true).Style(
+			style.Width(iconSz), style.Height(iconSz), style.NoShrink(true), style.TextColor(style.Palette.TextMuted),
+		)
 	})
 }
 
-// TextInput renders a Base Nova text input preserving clip, cursor and focus/invalid borders.
-func TextInput(value *ui.Signal[string]) *ui.TextInputElement {
-	in := ui.TextInputBase(value)
-	in.BaseStyle(textInputStyle)
-	return in
-}
-
-// Field renders a labeled form field with optional description and reactive inline error text.
-func Field(label, description string, errorText func() string, content func()) ui.Element {
-	return ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
-		if label != "" {
-			ui.Text(label).Style(FieldLabelStyle)
-		}
-		if content != nil {
-			content()
-		}
-		if errorText != nil {
-			ui.Show(func() bool { return errorText() != "" }, func() {
-				ui.Text(errorText).Role(ui.RoleAlert).Style(CaptionStyle, style.TextColor(style.Palette.Danger), style.BreakAll(true))
-			})
-		}
-		if description != "" {
-			ui.Text(description).Style(CaptionStyle, style.BreakAll(true))
-		}
+// InlineLoading renders a muted inline spinner and status text (role="status").
+// Mount inside ui.Show(busy, ...) so the spinner unmounts when idle.
+func InlineLoading[L ui.StringValue](label L, size ButtonSize) ui.Element {
+	spinnerSz := float32(14)
+	textStyle := CardDescStyle
+	switch size {
+	case SizeSM:
+		spinnerSz = 13
+		textStyle = CaptionStyle
+	case SizeXS:
+		spinnerSz = 12
+		textStyle = CaptionStyle
+	}
+	return ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+		ui.Spinner().AccessHidden(true).Style(style.Width(spinnerSz), style.Height(spinnerSz), style.NoShrink(true))
+		ui.Text(label).Role(ui.RoleStatus).Style(textStyle)
 	})
 }
 
@@ -200,78 +377,6 @@ func IconHint(label, tooltip string, icon *ui.SVG) ui.Element {
 	return ui.Box().Focusable().Label(label).Tooltip(tooltip).
 		Style(iconBox28, style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		ui.Icon(icon).AccessHidden(true).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
-	})
-}
-
-// RadioOption describes a single option in RadioGroup or ChoiceGroup.
-type RadioOption[T comparable] struct {
-	Value    T
-	Label    string
-	Disabled bool
-	Mono     bool
-}
-
-// RadioGroup renders a synchronous WAI-ARIA radio group backed by MyGo's ui.RadioGroup and ui.RadioBase.
-// Arrow keys move focus and immediately update selected; Tab lands on the checked option.
-func RadioGroup[T comparable](selected *ui.Signal[T], label string, options []RadioOption[T], size ButtonSize, disabled func() bool, onChange func(T)) {
-	gap := float32(6)
-	if size == SizeMD {
-		gap = 8
-	}
-	ui.RadioGroup(func() {
-		for _, option := range options {
-			isDisabled := func() bool {
-				return option.Disabled || (disabled != nil && disabled())
-			}
-			btn := ui.RadioBase(selected, option.Value).Label(option.Label).
-				Disabled(isDisabled).
-				BaseStyle(choiceStyle(size))
-			if option.Mono {
-				btn.Style(MonoStyle)
-			}
-			if onChange != nil {
-				btn.OnChange(func() { onChange(option.Value) })
-			}
-			btn.Children(func() {
-				ui.Text(option.Label).Style(style.SingleLine(true))
-			})
-		}
-	}).Label(label).Style(style.Direction(style.Horizontal), style.Wrap(true), style.Gap(gap))
-}
-
-// ChoiceGroup renders a controlled outline choice group for async-commit actions:
-// arrow keys move focus without prematurely committing, Enter/Space or click submits via onSelect.
-func ChoiceGroup(selected func() string, label string, options []RadioOption[string], size ButtonSize, disabled func() bool, onSelect func(string)) {
-	gap := float32(6)
-	if size == SizeMD {
-		gap = 8
-	}
-	ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal | ui.Vertical).
-		Style(style.Wrap(true), style.Gap(gap)).Children(func() {
-		for _, option := range options {
-			text := option.Label
-			if text == "" {
-				text = option.Value
-			}
-			isDisabled := func() bool {
-				return option.Disabled || (disabled != nil && disabled())
-			}
-			btn := ui.ButtonBase().Label(text).
-				Checked(func() bool { return selected() == option.Value }).
-				Disabled(isDisabled).
-				BaseStyle(choiceStyle(size)).
-				OnClick(func() {
-					if onSelect != nil {
-						onSelect(option.Value)
-					}
-				})
-			if option.Mono {
-				btn.Style(MonoStyle)
-			}
-			btn.Children(func() {
-				ui.Text(text).Style(style.SingleLine(true))
-			})
-		}
 	})
 }
 

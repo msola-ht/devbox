@@ -112,10 +112,7 @@ func (t *terminalSettings) panel() {
 			basenova.CardHeader("工作区终端", "选择后自动保存，下次点击右上角的「终端」时生效。", func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					ui.Show(t.saving, func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13))
-							ui.Text("正在保存…").Role(ui.RoleStatus).Style(basenova.CaptionStyle)
-						})
+						basenova.InlineLoading("正在保存…", basenova.SizeSM)
 					})
 					basenova.RefreshButton("刷新终端列表", busy, t.saving.Get, refresh, basenova.VariantGhost)
 				})

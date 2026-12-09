@@ -105,10 +105,7 @@ func toolManageDialog(card *toolCardState) {
 			}
 		})
 		ui.Show(card.submitting, func() {
-			ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-				ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-				ui.Text("正在提交…").Role(ui.RoleStatus).Style(basenova.CardDescStyle)
-			})
+			basenova.InlineLoading("正在提交…", basenova.SizeMD)
 		})
 		ui.Show(func() bool { return card.task.Get() != nil }, func() {
 			ui.Divider()

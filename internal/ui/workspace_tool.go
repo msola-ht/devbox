@@ -166,16 +166,14 @@ func toolCards(windowLifetime context.Context, service *devtools.Service, shell 
 					}
 					return "全部刷新"
 				}
-				ui.ButtonBase().Label(refreshLabel).Disabled(anyChecking).BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
-					OnClick(func() {
-						refreshAll.Update(func(n int) int { return n + 1 })
-					}).Children(func() {
-					ui.Show(anyChecking, func() {
-						ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13))
-					}, func() {
-						ui.Icon(basenova.IconRefresh).AccessHidden(true).Style(style.Width(13), style.Height(13))
-					})
-					ui.Text(refreshLabel).Style(style.SingleLine(true))
+				basenova.ActionButton(basenova.ActionButtonConfig{
+					Text:    refreshLabel,
+					Size:    basenova.SizeSM,
+					Variant: basenova.VariantOutline,
+					Icon:    basenova.IconRefresh,
+					Loading: anyChecking,
+				}).Disabled(anyChecking).OnClick(func() {
+					refreshAll.Update(func(n int) int { return n + 1 })
 				})
 			})
 		})
@@ -697,18 +695,15 @@ func renderManageButton(card *toolCardState) {
 			})
 			tip := func() string { return visual.Get().tip }
 			running := func() bool { return card.submitting.Get() || card.active() }
-			ui.ButtonBase().Label(tip).Tooltip(tip).BaseStyle(basenova.IconButtonStyle(basenova.SizeSM, basenova.VariantOutline)).
-				OnClick(func() { card.openManage.Set(true) }).Children(func() {
-				ui.Show(running, func() {
-					ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-				}, func() {
-					ui.Icon(func() *ui.SVG { return visual.Get().icon }).
-						AccessHidden(true).ContentTransition(ui.ContentTransition{}).
-						Style(style.Width(14), style.Height(14), style.Dynamic(func() style.Attr {
-							return style.TextColor(visual.Get().color)
-						}))
-				})
-			})
+			basenova.LoadingIconButton(basenova.LoadingIconButtonConfig{
+				Label:       tip,
+				Tooltip:     tip,
+				Size:        basenova.SizeSM,
+				Variant:     basenova.VariantOutline,
+				DynamicIcon: func() *ui.SVG { return visual.Get().icon },
+				IconColor:   func() style.Color { return visual.Get().color },
+				Loading:     running,
+			}).OnClick(func() { card.openManage.Set(true) })
 		}
 	})
 }
