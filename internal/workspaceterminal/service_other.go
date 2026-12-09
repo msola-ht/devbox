@@ -9,6 +9,9 @@ import (
 
 var errUnsupported = errors.New("工作区终端目前仅支持 macOS 和 Windows")
 
+// Supported reports whether the current platform supports workspace terminal launch.
+func Supported() bool { return false }
+
 func (*Service) GetSettings(context.Context) (TerminalSettings, error) {
 	return TerminalSettings{}, errUnsupported
 }

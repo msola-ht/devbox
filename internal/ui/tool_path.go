@@ -38,25 +38,39 @@ func toolPathDir(results []devtools.ToolDetection) string {
 	return ""
 }
 
-func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, dir string, changes *ui.Signal[pathChange]) {
+func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, dir string, refreshAll *ui.Signal[int], changes *ui.Signal[pathChange]) {
 	window := ui.Current()
 	lifetime, cancel := context.WithCancel(windowLifetime)
 	ui.OnCleanup(cancel)
 	value, failure, busy, reload := pageRead(func(ctx context.Context, refresh bool) (shellenv.PathStatus, error) {
 		return service.GetPathStatus(ctx, dir, refresh)
 	})
-	seen := changes.Peek()
-	ui.Watch(changes.Get, func(change, _ pathChange) {
-		if change.dir == dir && seen != change {
-			reload(false)
-		}
-		seen = change
-	})
 	savingAction := ui.NewSignal("")
 	saving := func() bool { return savingAction.Get() != "" }
 	result := ui.NewSignal("")
 	resultFailed := ui.NewSignal(false)
 	backup := ui.NewSignal("")
+	seenChange := changes.Peek()
+	ui.Watch(changes.Get, func(change, _ pathChange) {
+		if change.dir == dir && seenChange != change {
+			seenChange = change
+			reload(false)
+			return
+		}
+		seenChange = change
+	})
+	seenRefresh := refreshAll.Peek()
+	ui.Watch(refreshAll.Get, func(rev, _ int) {
+		if rev != seenRefresh {
+			seenRefresh = rev
+			if savingAction.Peek() != "" {
+				return
+			}
+			result.Set("")
+			backup.Set("")
+			reload(true)
+		}
+	})
 	disabled := func() bool { return busy() || saving() || failure.Get() != "" }
 	needsFooter := func() bool {
 		if failure.Get() != "" || result.Get() != "" || backup.Get() != "" {
@@ -68,7 +82,11 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 
 	ui.Show(needsFooter, func() {
 		basenova.CardFooter(func() {
-			readFeedback("Shell PATH", failure, busy, func() bool { return value.Get() != nil }, func() { reload(true) })
+			readFeedback("Shell PATH", failure, busy, func() bool { return value.Get() != nil }, func() {
+				result.Set("")
+				backup.Set("")
+				reload(true)
+			})
 			ui.Show(func() bool { return result.Get() != "" }, func() {
 				ui.Text(result).Role(ui.RoleStatus).Style(basenova.CaptionStyle, style.BreakAll(true), style.Dynamic(func() style.Attr {
 					if resultFailed.Get() {
@@ -106,26 +124,40 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 					}
 					return "写入配置"
 				}
-				actionTooltip := func() string {
+				exportTooltip := func() string {
 					status := value.Get()
 					if status == nil || status.ExportCommand == "" {
-						return actionLabel()
+						return "复制 PATH 命令"
 					}
 					return status.ExportCommand
 				}
+				actionTooltip := func() string {
+					status := value.Get()
+					if status == nil {
+						return actionLabel()
+					}
+					if status.Managed {
+						if status.ProfilePath != "" {
+							return "从 " + status.ProfilePath + " 移除 Devbox PATH 配置"
+						}
+						return "移除 Devbox PATH 配置"
+					}
+					if status.ExportCommand != "" {
+						return status.ExportCommand
+					}
+					return actionLabel()
+				}
 				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
 					ui.Text("Shell 配置").Style(basenova.CaptionStyle, style.NoShrink(true))
-					ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						ui.DynamicOn(func() string {
-							if status := value.Get(); status != nil {
-								return status.ProfilePath
-							}
-							return ""
-						}, func(profilePath string) {
-							if profilePath != "" {
-								basenova.TruncatedPath(profilePath, false)
-							}
-						})
+					ui.DynamicOn(func() string {
+						if status := value.Get(); status != nil {
+							return status.ProfilePath
+						}
+						return ""
+					}, func(profilePath string) {
+						if profilePath != "" {
+							basenova.TruncatedPath(profilePath, false).Style(style.Grow(1))
+						}
 					})
 				})
 				ui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -143,6 +175,7 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 							}
 							status := value.Peek()
 							removing := status != nil && status.Managed
+							backup.Set("")
 							if removing {
 								savingAction.Set("remove")
 							} else {
@@ -179,12 +212,18 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 									if err != nil {
 										resultFailed.Set(true)
 										result.Set(err.Error())
+										backup.Set("")
 									} else {
 										resultFailed.Set(false)
 										result.Set(successMsg)
 										backup.Set(next.BackupPath)
+										nextCopy := next
+										value.Set(&nextCopy)
+										failure.Set("")
 									}
-									changes.Set(pathChange{dir, changes.Peek().revision + 1})
+									nextChange := pathChange{dir, changes.Peek().revision + 1}
+									seenChange = nextChange
+									changes.Set(nextChange)
 								})
 							}()
 						}).Children(func() {
@@ -196,7 +235,7 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 									return trashIcon
 								}
 								return terminalIcon
-							}).AccessHidden(true).Style(style.Width(13), style.Height(13))
+							}).AccessHidden(true).ContentTransition(ui.ContentTransition{}).Style(style.Width(13), style.Height(13))
 						})
 						ui.Text(actionLabel).Style(style.SingleLine(true))
 					})
@@ -205,7 +244,7 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 						return failure.Get() == "" && status != nil && status.ExportCommand != ""
 					}, func() {
 						basenova.IconTextButton("复制命令", basenova.IconCopy, basenova.SizeSM, basenova.VariantGhost).
-							Label("复制 PATH 命令").Tooltip(actionTooltip).
+							Label("复制 PATH 命令").Tooltip(exportTooltip).
 							OnClick(func() {
 								if status := value.Peek(); status != nil && status.ExportCommand != "" {
 									basenova.CopyText(window, status.ExportCommand)

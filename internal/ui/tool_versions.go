@@ -15,30 +15,42 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func workspaceNodeSelection(detection *ui.Signal[*[]devtools.ToolDetection]) *ui.Signal[string] {
-	selected := ui.NewSignal("")
-	version := ""
-	ui.Watch(detection.Get, func(results, _ *[]devtools.ToolDetection) {
-		if results == nil || len(*results) == 0 {
-			return
+type toolDialogDrafts struct {
+	nodeMajor *ui.Signal[string]
+	pythonID  *ui.Signal[string]
+}
+
+func newToolDialogDrafts(found *[]devtools.ToolDetection) *toolDialogDrafts {
+	var initNode, initPython string
+	if found != nil && len(*found) > 0 {
+		primary := primaryDetection(*found)
+		initNode = defaultNodeMajorChoice(primary)
+		if primary.WorkspacePython != nil && len(primary.WorkspacePython.Candidates) > 0 {
+			initPython = primary.WorkspacePython.Candidates[0].ID
 		}
-		result := (*results)[0]
-		options := result.WorkspaceNode
-		if options == nil || len(options.Majors) == 0 {
-			return
+	}
+	return &toolDialogDrafts{
+		nodeMajor: ui.NewSignal(initNode),
+		pythonID:  ui.NewSignal(initPython),
+	}
+}
+
+func syncToolDialogDrafts(drafts *toolDialogDrafts, result devtools.ToolDetection) {
+	if options := result.WorkspaceNode; options != nil && len(options.Majors) > 0 {
+		cur := drafts.nodeMajor.Peek()
+		major, err := strconv.Atoi(cur)
+		currentMajor := nodeMajorVersion(result.Version)
+		valid := err == nil && slices.Contains(options.Majors, major)
+		if !valid || (result.Status == "available" && cur == currentMajor && len(options.Majors) > 1) {
+			drafts.nodeMajor.Set(defaultNodeMajorChoice(result))
 		}
-		major, _ := strconv.Atoi(selected.Peek())
-		if version == result.Version && slices.Contains(options.Majors, major) {
-			return
+	}
+	if options := result.WorkspacePython; options != nil && len(options.Candidates) > 0 {
+		cur := drafts.pythonID.Peek()
+		if !slices.ContainsFunc(options.Candidates, func(c devtools.WorkspacePythonCandidate) bool { return c.ID == cur }) {
+			drafts.pythonID.Set(options.Candidates[0].ID)
 		}
-		version = result.Version
-		major, _ = strconv.Atoi(nodeMajorVersion(version))
-		if !slices.Contains(options.Majors, major) {
-			major = options.DefaultMajor
-		}
-		selected.Set(strconv.Itoa(major))
-	})
-	return selected
+	}
 }
 
 func nodeMajorVersion(version string) string {
@@ -46,22 +58,49 @@ func nodeMajorVersion(version string) string {
 	return major
 }
 
-func workspaceNodeActions(service *devtools.Service, project string, result devtools.ToolDetection, selected *ui.Signal[string], disabled func() bool, refresh func(), start toolStarter, confirm confirmFunc) {
+func defaultNodeMajorChoice(result devtools.ToolDetection) string {
+	options := result.WorkspaceNode
+	if options == nil || len(options.Majors) == 0 {
+		return ""
+	}
+	currentMajor := nodeMajorVersion(result.Version)
+	if result.Status == "available" && currentMajor != "" {
+		// Prefer the first alternative LTS major so the primary switch button is actionable on open.
+		for _, major := range options.Majors {
+			m := strconv.Itoa(major)
+			if m != currentMajor {
+				return m
+			}
+		}
+		return currentMajor
+	}
+	if slices.Contains(options.Majors, options.DefaultMajor) {
+		return strconv.Itoa(options.DefaultMajor)
+	}
+	return strconv.Itoa(options.Majors[0])
+}
+
+func workspaceNodeActions(card *toolCardState, result devtools.ToolDetection, selected *ui.Signal[string]) {
 	window := ui.Current()
 	options := result.WorkspaceNode
 	run := func(action devtools.ToolInstallAction, major int) {
-		start(func(ctx context.Context) (devtools.ToolInstallTask, error) {
-			return service.StartWorkspaceNodeAction(ctx, project, action, major, result.ProjectRevision)
+		card.start(func(ctx context.Context) (devtools.ToolInstallTask, error) {
+			return card.service.StartWorkspaceNodeAction(ctx, card.project, action, major, result.ProjectRevision)
 		})
 	}
 	ui.Column().Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 		if result.Status == "not_found" || result.Status == "available" {
 			currentMajor := nodeMajorVersion(result.Version)
-			majors := make([]string, 0, len(options.Majors))
-			for _, major := range options.Majors {
-				majors = append(majors, strconv.Itoa(major))
-			}
-			if len(majors) != 0 {
+			if len(options.Majors) != 0 {
+				radioOptions := make([]basenova.RadioOption[string], 0, len(options.Majors))
+				for _, major := range options.Majors {
+					val := strconv.Itoa(major)
+					label := val
+					if result.Status == "available" && val == currentMajor {
+						label = val + "（当前）"
+					}
+					radioOptions = append(radioOptions, basenova.RadioOption[string]{Value: val, Label: label})
+				}
 				action := devtools.ToolInstallAction("install")
 				if result.Status == "available" {
 					action = "switch_node"
@@ -69,6 +108,9 @@ func workspaceNodeActions(service *devtools.Service, project string, result devt
 				actionLabel := func() string {
 					m := selected.Get()
 					if result.Status == "available" {
+						if m != "" && m == currentMajor {
+							return "当前已是 " + m + " LTS"
+						}
 						if m != "" {
 							return "切换到 " + m + " LTS"
 						}
@@ -79,22 +121,19 @@ func workspaceNodeActions(service *devtools.Service, project string, result devt
 					}
 					return "安装 Node.js 和 npm"
 				}
-				ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
-					ui.Text("Node.js LTS 主版本").Style(basenova.FieldLabelStyle)
+				basenova.Field("Node.js LTS 主版本", "", nil, func() {
 					ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-						basenova.RadioChoices(selected, "Node.js LTS 主版本", majors, disabled)
-						blocked := func() bool { return disabled() || selected.Get() == currentMajor }
-						ui.ButtonBase().Label(actionLabel).Disabled(blocked).
-							BaseStyle(basenova.ButtonStyle(basenova.SizeSM, basenova.VariantPrimary)).
+						basenova.RadioGroup(selected, "Node.js LTS 主版本", radioOptions, basenova.SizeSM, card.actionDisabled, nil)
+						blocked := func() bool {
+							m := selected.Get()
+							return card.actionDisabled() || m == "" || (result.Status == "available" && m == currentMajor)
+						}
+						basenova.Button(actionLabel, basenova.SizeSM, basenova.VariantPrimary).
+							Disabled(blocked).
 							OnClick(func() {
-								if blocked() {
-									return
-								}
 								major, _ := strconv.Atoi(selected.Peek())
 								run(action, major)
-							}).Children(func() {
-							ui.Text(actionLabel).Style(style.SingleLine(true))
-						})
+							})
 					})
 				})
 			} else {
@@ -103,7 +142,13 @@ func workspaceNodeActions(service *devtools.Service, project string, result devt
 		}
 		if options.PreviousIssue != nil {
 			issue := options.PreviousIssue
-			basenova.AlertAction(basenova.AlertDefault, func() string { return issue.Message }, "重新检测", disabled, refresh)
+			basenova.Alert(basenova.AlertConfig{
+				Kind:           basenova.AlertWarning,
+				Message:        func() string { return issue.Message },
+				ActionLabel:    "重新检测",
+				ActionDisabled: card.retryDisabled,
+				OnAction:       card.refresh,
+			})
 			if issue.Path != "" {
 				basenova.IconTextButton("复制备份路径", basenova.IconCopy, basenova.SizeXS, basenova.VariantGhost).
 					Style(style.AlignSelf(style.Start)).
@@ -113,9 +158,9 @@ func workspaceNodeActions(service *devtools.Service, project string, result devt
 		if result.Status == "available" && options.PreviousVersion != "" {
 			ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Text("上一套已核验运行时：" + options.PreviousVersion).Style(basenova.CardDescStyle)
-				basenova.Button("离线切回 "+options.PreviousVersion, basenova.SizeSM, basenova.VariantOutline).Disabled(disabled).OnClick(func() {
-					run("restore_node", 0)
-				})
+				basenova.Button("离线切回 "+options.PreviousVersion, basenova.SizeSM, basenova.VariantOutline).
+					Disabled(card.actionDisabled).
+					OnClick(func() { run("restore_node", 0) })
 			})
 		}
 	})
@@ -129,30 +174,17 @@ func canUpdateWorkspaceTool(result devtools.ToolDetection) bool {
 	return err == nil && slices.Contains(result.WorkspaceNode.Majors, major)
 }
 
-func workspacePythonSelection(detection *ui.Signal[*[]devtools.ToolDetection]) *ui.Signal[string] {
-	selected := ui.NewSignal("")
-	ui.Watch(detection.Get, func(results, _ *[]devtools.ToolDetection) {
-		if results == nil || len(*results) == 0 {
-			return
-		}
-		options := (*results)[0].WorkspacePython
-		if options == nil || len(options.Candidates) == 0 {
-			return
-		}
-		current := selected.Peek()
-		if slices.ContainsFunc(options.Candidates, func(c devtools.WorkspacePythonCandidate) bool { return c.Version == current }) {
-			return
-		}
-		selected.Set(options.Candidates[0].Version)
-	})
-	return selected
-}
-
-func workspacePythonActions(service *devtools.Service, project string, result devtools.ToolDetection, selection *ui.Signal[string], disabled func() bool, refresh func(), start toolStarter, confirm confirmFunc) {
+func workspacePythonActions(card *toolCardState, result devtools.ToolDetection, selectedID *ui.Signal[string]) {
 	options := result.WorkspacePython
+	candidatesByID := make(map[string]devtools.WorkspacePythonCandidate, len(options.Candidates))
+	versionCount := make(map[string]int, len(options.Candidates))
+	for _, candidate := range options.Candidates {
+		candidatesByID[candidate.ID] = candidate
+		versionCount[candidate.Version]++
+	}
 	run := func(action devtools.ToolInstallAction, target string) {
-		start(func(ctx context.Context) (devtools.ToolInstallTask, error) {
-			return service.StartWorkspacePythonAction(ctx, project, action, target, result.ProjectRevision)
+		card.start(func(ctx context.Context) (devtools.ToolInstallTask, error) {
+			return card.service.StartWorkspacePythonAction(ctx, card.project, action, target, result.ProjectRevision)
 		})
 	}
 	managed := result.Status == "available" || result.Status == "execution_blocked"
@@ -161,47 +193,66 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 			ui.Text(options.Message).Style(basenova.CardDescStyle, style.BreakAll(true))
 		}
 		if len(options.Candidates) != 0 {
-			labels := make([]string, 0, len(options.Candidates))
-			targets := make(map[string]string, len(options.Candidates))
+			radioOptions := make([]basenova.RadioOption[string], 0, len(options.Candidates))
 			for _, candidate := range options.Candidates {
-				labels = append(labels, candidate.Version)
-				targets[candidate.Version] = candidate.ID
+				label := candidate.Version
+				if versionCount[candidate.Version] > 1 && candidate.Series != "" {
+					label = fmt.Sprintf("%s (%s)", candidate.Version, candidate.Series)
+				}
+				radioOptions = append(radioOptions, basenova.RadioOption[string]{
+					Value: candidate.ID,
+					Label: label,
+				})
 			}
 			action, label := devtools.ToolInstallAction("install"), "创建环境"
 			if managed {
 				action, label = "update", "新建版本并切换"
 			}
-			ui.Column().Style(style.Gap(6), style.Align(style.Stretch)).Children(func() {
-				ui.Text("工作区 Python 版本").Style(basenova.FieldLabelStyle)
+			basenova.Field("工作区 Python 版本", "", nil, func() {
 				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					basenova.RadioChoices(selection, "工作区 Python 版本", labels, disabled)
-					basenova.Button(label, basenova.SizeSM, basenova.VariantPrimary).Disabled(disabled).OnClick(func() {
-						run(action, targets[selection.Peek()])
-					})
+					basenova.RadioGroup(selectedID, "工作区 Python 版本", radioOptions, basenova.SizeSM, card.actionDisabled, nil)
+					basenova.Button(label, basenova.SizeSM, basenova.VariantPrimary).
+						Disabled(func() bool {
+							_, ok := candidatesByID[selectedID.Get()]
+							return card.actionDisabled() || !ok
+						}).
+						OnClick(func() {
+							if _, ok := candidatesByID[selectedID.Peek()]; ok {
+								run(action, selectedID.Peek())
+							}
+						})
 				})
 				if managed {
 					ui.Text(func() string {
-						next := selection.Get()
-						if next == "" {
+						candidate, ok := candidatesByID[selectedID.Get()]
+						if !ok {
 							return ""
 						}
 						if result.Version != "" {
-							return fmt.Sprintf("Python %s → %s。新环境不继承第三方包，原环境会保留为备份。", result.Version, next)
+							return fmt.Sprintf("Python %s → %s。新环境不继承第三方包，原环境会保留为备份。", result.Version, candidate.Version)
 						}
-						return fmt.Sprintf("将新建 Python %s 环境，不继承第三方包，原环境会保留为备份。", next)
+						return fmt.Sprintf("将新建 Python %s 环境，不继承第三方包，原环境会保留为备份。", candidate.Version)
 					}).Style(basenova.CaptionStyle, style.BreakAll(true))
 				}
 			})
 		}
 		if managed {
 			ui.Row().Style(style.Gap(8)).Children(func() {
-				basenova.Button("移除环境", basenova.SizeSM, basenova.VariantDestructive).Disabled(disabled).OnClick(func() {
-					confirm("移除环境", "当前 .venv 将移出并作为备份保留。", "移除环境", func() { run("uninstall", "") })
+				basenova.Button("移除环境", basenova.SizeSM, basenova.VariantDestructive).Disabled(card.actionDisabled).OnClick(func() {
+					card.askConfirm("移除环境", "当前 .venv 将移出并作为备份保留。", "移除环境", true, func() {
+						run("uninstall", "")
+					})
 				})
 			})
 		}
 		if options.BackupMessage != "" {
-			basenova.AlertAction(basenova.AlertDefault, func() string { return options.BackupMessage }, "重新检测", disabled, refresh)
+			basenova.Alert(basenova.AlertConfig{
+				Kind:           basenova.AlertWarning,
+				Message:        func() string { return options.BackupMessage },
+				ActionLabel:    "重新检测",
+				ActionDisabled: card.retryDisabled,
+				OnAction:       card.refresh,
+			})
 		}
 		if len(options.Backups) > 0 {
 			ui.Divider()
@@ -220,8 +271,8 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 						})
 						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							if backup.Available && !backup.Deleting && (managed || result.Status == "not_found") {
-								basenova.Button("恢复环境", basenova.SizeSM, basenova.VariantOutline).Disabled(disabled).OnClick(func() {
-									confirm("恢复环境", "将备份恢复为当前 .venv。已有受管环境会保留为备份。", "恢复环境", func() {
+								basenova.Button("恢复环境", basenova.SizeSM, basenova.VariantOutline).Disabled(card.actionDisabled).OnClick(func() {
+									card.askConfirm("恢复环境", "将备份恢复为当前 .venv。已有受管环境会保留为备份。", "恢复环境", false, func() {
 										run("restore_venv", backup.ID)
 									})
 								})
@@ -232,8 +283,8 @@ func workspacePythonActions(service *devtools.Service, project string, result de
 								deleteLabel = "继续删除…"
 								confirmTitle = "继续删除备份"
 							}
-							basenova.Button(deleteLabel, basenova.SizeSM, basenova.VariantGhost).Disabled(disabled).OnClick(func() {
-								confirm(confirmTitle, "将永久删除所选 Python 环境备份。", confirmTitle, func() {
+							basenova.Button(deleteLabel, basenova.SizeSM, basenova.VariantGhost).Disabled(card.actionDisabled).OnClick(func() {
+								card.askConfirm(confirmTitle, "将永久删除所选 Python 环境备份。", confirmTitle, true, func() {
 									run("delete_venv_backup", backup.ID)
 								})
 							})

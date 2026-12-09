@@ -38,27 +38,26 @@ type AlertKind uint8
 
 const (
 	AlertDefault AlertKind = iota
+	AlertWarning
 	AlertDestructive
 	AlertSuccess
 )
 
-// Base Nova Neutral surface, semantic & status color tokens (package-level LightDark pairs only).
+// Base Nova Neutral surface, semantic & status color tokens.
 var (
-	PanelBackground         = style.LightDark(neutral(1), neutral(.205))
+	panelBackground         = style.LightDark(neutral(1), neutral(.205))
 	SidebarBackground       = style.LightDark(neutral(.985), neutral(.205))
 	SidebarPrimary          = style.LightDark(neutral(.205), style.Oklch(.488, .243, 264.376))
 	SidebarPrimaryText      = neutral(.985)
-	NavHighlight            = style.LightDark(neutral(.97), neutral(.269))
-	NavHighlightPressed     = style.LightDark(neutral(.93), neutral(.32))
-	MutedSurface            = style.LightDark(neutral(.97).Alpha(.6), neutral(.269).Alpha(.55))
-	InputBackground         = style.LightDark(style.Transparent, neutral(1).Alpha(.05))
+	mutedSurface            = style.LightDark(neutral(.97).Alpha(.6), neutral(.269).Alpha(.55))
+	inputBackground         = style.LightDark(style.Transparent, neutral(1).Alpha(.05))
 	StatusScoped            = style.LightDark(style.Oklch(.623, .214, 259.815), style.Oklch(.707, .165, 254.624))
 	StatusMuted             = style.LightDark(neutral(.556).Alpha(.4), neutral(.708).Alpha(.4))
-	DestructiveSurface      = style.LightDark(style.Oklch(.577, .245, 27.325).Alpha(.10), style.Oklch(.704, .191, 22.216).Alpha(.20))
-	DestructiveSurfaceHover = style.LightDark(style.Oklch(.577, .245, 27.325).Alpha(.20), style.Oklch(.704, .191, 22.216).Alpha(.30))
+	DestructiveSurface      = style.Palette.Danger.Alpha(.10)
+	destructiveSurfaceHover = style.Palette.Danger.Alpha(.18)
 
 	// Typography & utility tokens.
-	CardTitleStyle    = style.Of(style.FontSize(15), style.FontWeight(style.Medium))
+	cardTitleStyle    = style.Of(style.FontSize(15), style.FontWeight(style.Medium))
 	SubTitleStyle     = style.Of(style.FontSize(14), style.FontWeight(style.Medium))
 	CardDescStyle     = style.Of(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 	SectionTitleStyle = style.Of(style.FontSize(13.5), style.FontWeight(style.Medium))
@@ -66,6 +65,7 @@ var (
 	SmallBodyStyle    = style.Of(style.FontSize(12.5))
 	CaptionStyle      = style.Of(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	MonoStyle         = style.Font("monospace")
+	monoBodyStyle     = style.Of(MonoStyle, style.FontSize(12.5))
 	SmallMonoStyle    = style.Of(MonoStyle, style.FontSize(12))
 	TabularStyle      = style.FontFeatures("tnum")
 
@@ -105,25 +105,32 @@ var (
 	}
 
 	// Surface & container tokens.
-	CardShellStyle = style.Of(
+	cardShellStyle = style.Of(
 		style.Align(style.Stretch), style.Radius(12), style.Overflow(style.Clip),
-		style.Background(PanelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 	)
-	CardBodyStyle = style.Of(
+	cardBodyStyle = style.Of(
 		style.Padding(16), style.Gap(12), style.Align(style.Stretch),
 	)
-	CardFooterStyle = style.Of(
+	cardFooterStyle = style.Of(
 		style.Padding(12, 16), style.Gap(10), style.Align(style.Stretch),
 		style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border),
-		style.Background(MutedSurface),
+		style.Background(mutedSurface),
 	)
 	ItemSurfaceStyle = style.Of(
-		style.Radius(8), style.Background(InputBackground),
+		style.Radius(8), style.Background(inputBackground),
 		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 	)
 	LogSurfaceStyle = style.Of(
 		style.Padding(8, 10), style.Radius(8),
-		style.Background(MutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Background(mutedSurface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+	)
+
+	// SoftDisabledStyle dims a focusable outline button that remains reachable for tooltips/guidance.
+	SoftDisabledStyle = style.Of(
+		style.Opacity(0.5), style.Cursor(style.CursorDefault),
+		style.Hover(style.Background(inputBackground)),
+		style.Pressed(style.Background(inputBackground)),
 	)
 
 	// Base layout for ButtonBase so BaseStyle preserves horizontal centering, NoShrink and color transitions.
@@ -145,12 +152,9 @@ var (
 		style.MinHeight(24), style.Padding(2, 8), style.Radius(6), style.Gap(4),
 		style.FontSize(12), style.FontWeight(style.Medium), style.Cursor(style.CursorPointer),
 	)
-	iconBox28 = style.Of(
-		style.Width(28), style.Height(28), style.Padding(0), style.Radius(7),
-	)
-	iconBox24 = style.Of(
-		style.Width(24), style.Height(24), style.Padding(0), style.Radius(6),
-	)
+	iconBox32 = style.Of(style.Width(32), style.Height(32), style.Padding(0), style.Radius(8))
+	iconBox28 = style.Of(style.Width(28), style.Height(28), style.Padding(0), style.Radius(7))
+	iconBox24 = style.Of(style.Width(24), style.Height(24), style.Padding(0), style.Radius(6))
 
 	btnPrimary = style.Of(
 		style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText), style.BorderWidth(0),
@@ -158,44 +162,42 @@ var (
 		style.Pressed(style.Background(style.Palette.AccentPressed)),
 	)
 	btnOutline = style.Of(
-		style.Background(InputBackground), style.TextColor(style.Palette.Text),
+		style.Background(inputBackground), style.TextColor(style.Palette.Text),
 		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-		style.Hover(style.Background(NavHighlight)),
-		style.Pressed(style.Background(NavHighlightPressed)),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
 	)
 	btnSecondary = style.Of(
-		style.Background(NavHighlight), style.TextColor(style.Palette.Text), style.BorderWidth(0),
-		style.Hover(style.Background(NavHighlightPressed)),
-		style.Pressed(style.Background(NavHighlightPressed)),
+		style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text), style.BorderWidth(0),
+		style.Hover(style.Background(style.Palette.SurfacePressed)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
 	)
 	btnGhost = style.Of(
 		style.Background(style.Transparent), style.TextColor(style.Palette.Text), style.BorderWidth(0),
-		style.Hover(style.Background(NavHighlight)),
-		style.Pressed(style.Background(NavHighlightPressed)),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
 	)
 	btnDestructive = style.Of(
 		style.Background(DestructiveSurface), style.TextColor(style.Palette.Danger), style.BorderWidth(0),
-		style.Hover(style.Background(DestructiveSurfaceHover)),
-		style.Pressed(style.Background(DestructiveSurfaceHover)),
+		style.Hover(style.Background(destructiveSurfaceHover)),
+		style.Pressed(style.Background(destructiveSurfaceHover)),
 	)
 
-	// ToggleOptionStyle styles outline toggle/radio buttons activated via Element.Checked(...).
-	ToggleOptionStyle = style.Of(
-		style.Background(InputBackground), style.TextColor(style.Palette.Text),
+	toggleOptionStyle = style.Of(
+		style.Background(inputBackground), style.TextColor(style.Palette.Text),
 		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
-		style.Hover(style.Background(NavHighlight)),
-		style.Pressed(style.Background(NavHighlightPressed)),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
 		style.Checked(
-			style.Background(NavHighlight), style.BorderColor(style.Palette.BorderStrong),
+			style.Background(style.Palette.SurfaceHover), style.BorderColor(style.Palette.BorderStrong),
 			style.FontWeight(style.Medium),
 		),
 	)
 
-	// TextInputStyle provides the complete constant base style for ui.TextInputBase.
-	TextInputStyle = style.Of(
+	textInputStyle = style.Of(
 		style.MinHeight(32), style.MinWidth(80), style.Radius(8), style.Padding(6, 10),
 		style.Overflow(style.Clip), style.Cursor(style.CursorText),
-		style.Background(InputBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Background(inputBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
 		style.Focused(style.BorderColor(style.Palette.Accent)),
 		style.Invalid(style.BorderColor(style.Palette.Danger)),
@@ -210,12 +212,12 @@ var (
 	)
 	progressBarBaseStyle = style.Of(
 		style.MinWidth(40), style.Height(4), style.Radius(999),
-		style.Background(NavHighlight), style.TextColor(style.Palette.Accent),
+		style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Accent),
 	)
 	alertBoxStyle = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8),
 		style.Padding(10, 12), style.Radius(8),
-		style.Background(PanelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 	)
 	statusDotBaseStyle = style.Of(
 		style.Width(8), style.Height(8), style.Radius(999), style.NoShrink(true),
@@ -236,8 +238,7 @@ var (
 // PopoverMenuOptions returns the shared Base Nova popover menu appearance options.
 func PopoverMenuOptions() ui.PopoverMenuButtonOptions { return popoverMenuOpts }
 
-// BtnSize returns the constant size style token for a ButtonSize (without AlignSelf).
-func BtnSize(size ButtonSize) style.Attr {
+func btnSize(size ButtonSize) style.Attr {
 	switch size {
 	case SizeSM:
 		return btnSM
@@ -266,18 +267,20 @@ func BtnVariant(variant ButtonVariant) style.Attr {
 
 // ButtonStyle returns a complete constant BaseStyle bundle for ui.ButtonBase().
 func ButtonStyle(size ButtonSize, variant ButtonVariant) style.Attr {
-	return style.Of(buttonBaseLayout, BtnSize(size), BtnVariant(variant))
+	return style.Of(buttonBaseLayout, btnSize(size), BtnVariant(variant))
 }
 
-// ChoiceStyle returns a complete constant BaseStyle bundle for outline choice/toggle buttons.
-func ChoiceStyle(size ButtonSize) style.Attr {
-	return style.Of(buttonBaseLayout, BtnSize(size), ToggleOptionStyle)
+func choiceStyle(size ButtonSize) style.Attr {
+	return style.Of(buttonBaseLayout, btnSize(size), toggleOptionStyle)
 }
 
 // IconButtonStyle returns a complete constant BaseStyle bundle for square icon buttons.
-func IconButtonStyle(boxSize float32, variant ButtonVariant) style.Attr {
+func IconButtonStyle(size ButtonSize, variant ButtonVariant) style.Attr {
 	box := iconBox28
-	if boxSize <= 24 {
+	switch size {
+	case SizeMD:
+		box = iconBox32
+	case SizeXS:
 		box = iconBox24
 	}
 	return style.Of(buttonBaseLayout, box, style.Cursor(style.CursorPointer), BtnVariant(variant))
@@ -294,15 +297,25 @@ func iconSizeForButton(size ButtonSize) float32 {
 	}
 }
 
+func iconSizeForSquare(size ButtonSize) float32 {
+	switch size {
+	case SizeMD:
+		return 15
+	case SizeXS:
+		return 13
+	default:
+		return 14
+	}
+}
+
 // Setup installs the global Base Nova theme, scrollbar, tooltip, and toast viewport
 // on the current MyGo window. Call once at the root of the window's view.
 func Setup() {
-	ApplyTheme()
-	ToastViewport()
+	applyTheme()
+	toastViewport()
 }
 
-// ApplyTheme applies the Base Nova Neutral light/dark themes, scrollbars and tooltip style.
-func ApplyTheme() {
+func applyTheme() {
 	ctx := ui.Current()
 	light, dark := ui.LightTheme(), ui.DarkTheme()
 	lightText, darkText := neutral(.145), neutral(.985)
@@ -310,7 +323,7 @@ func ApplyTheme() {
 		light,
 		neutral(1), lightText, neutral(.985), neutral(.97), neutral(.922), neutral(.556),
 		neutral(.205), neutral(.985), neutral(.708),
-		style.Oklch(.577, .245, 27.325), style.Oklch(.627, .194, 149.214), style.Oklch(.769, .188, 70.08),
+		style.Oklch(.505, .213, 27.518), style.Oklch(.527, .154, 150.069), style.Oklch(.555, .163, 48.998),
 	)
 	setPalette(
 		dark,
@@ -322,6 +335,9 @@ func ApplyTheme() {
 	ui.Effect(func() {
 		prefs := ctx.Preferences()
 		prefs.Accent = style.Color{}
+		// Base Nova typography tokens use fixed DIP sizes; keep Theme.FontSize unscaled
+		// so unstyled body text never scales past heading and caption tokens.
+		prefs.TextScale = 1
 		l, d := light.WithPreferences(prefs), dark.WithPreferences(prefs)
 		hoverA, activeA := float32(.32), float32(.45)
 		if prefs.HighContrast {

@@ -1,12 +1,18 @@
 package basenova
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func boolOrFalse(fn func() bool) func() bool {
+	if fn != nil {
+		return fn
+	}
+	return func() bool { return false }
+}
 
 // CopyText writes value to the system clipboard and posts a status toast.
 func CopyText(window *ui.Context, value string) {
@@ -19,15 +25,15 @@ func CopyText(window *ui.Context, value string) {
 	})
 }
 
-// Button renders a single-line Base Nova button using BaseStyle so callers can override with Style.
-func Button(label string, size ButtonSize, variant ButtonVariant) ui.Element {
+// Button renders a single-line Base Nova button accepting static or reactive labels.
+func Button[L ui.StringValue](label L, size ButtonSize, variant ButtonVariant) ui.Element {
 	return ui.ButtonBase().Label(label).BaseStyle(ButtonStyle(size, variant)).Children(func() {
 		ui.Text(label).Style(style.SingleLine(true))
 	})
 }
 
 // IconTextButton renders a Base Nova button with a leading icon sized to match ButtonSize.
-func IconTextButton(label string, icon *ui.SVG, size ButtonSize, variant ButtonVariant) ui.Element {
+func IconTextButton[L ui.StringValue](label L, icon *ui.SVG, size ButtonSize, variant ButtonVariant) ui.Element {
 	iconSz := iconSizeForButton(size)
 	return ui.ButtonBase().Label(label).BaseStyle(ButtonStyle(size, variant)).Children(func() {
 		ui.Icon(icon).AccessHidden(true).Style(style.Width(iconSz), style.Height(iconSz))
@@ -37,12 +43,9 @@ func IconTextButton(label string, icon *ui.SVG, size ButtonSize, variant ButtonV
 
 // IconButton renders a square icon-only button with an accessible label, tooltip,
 // and support for static or reactive SVG icons.
-func IconButton[L, T ui.StringValue, V ui.SVGValue](label L, tooltip T, icon V, boxSize float32, variant ButtonVariant) ui.Element {
-	iconSz := float32(14)
-	if boxSize <= 24 {
-		iconSz = 13
-	}
-	return ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(boxSize, variant)).Children(func() {
+func IconButton[L, T ui.StringValue, V ui.SVGValue](label L, tooltip T, icon V, size ButtonSize, variant ButtonVariant) ui.Element {
+	iconSz := iconSizeForSquare(size)
+	return ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(size, variant)).Children(func() {
 		el := ui.Icon(icon).AccessHidden(true)
 		if _, static := any(icon).(*ui.SVG); !static {
 			el.ContentTransition(ui.ContentTransition{})
@@ -51,21 +54,22 @@ func IconButton[L, T ui.StringValue, V ui.SVGValue](label L, tooltip T, icon V, 
 	})
 }
 
-// RefreshButton renders a 28px icon button that swaps to a spinner while busy.
-func RefreshButton(label string, busy func() bool, refresh func(), variant ButtonVariant) {
-	busyTooltip := label
-	if !strings.HasPrefix(busyTooltip, "正在") {
-		busyTooltip = "正在" + label
+// RefreshButton renders a SizeSM icon button that swaps to a spinner while spinning,
+// and can be disabled independently without showing a false spinner.
+func RefreshButton(label string, spinning, disabled func() bool, refresh func(), variant ButtonVariant) ui.Element {
+	isSpinning := boolOrFalse(spinning)
+	isDisabled := func() bool {
+		return isSpinning() || (disabled != nil && disabled())
 	}
 	tooltip := func() string {
-		if busy != nil && busy() {
-			return busyTooltip
+		if isSpinning() {
+			return "正在" + label
 		}
 		return label
 	}
-	ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(28, variant)).
-		Disabled(busy).OnClick(refresh).Children(func() {
-		ui.Show(busy, func() {
+	return ui.ButtonBase().Label(label).Tooltip(tooltip).BaseStyle(IconButtonStyle(SizeSM, variant)).
+		Disabled(isDisabled).OnClick(refresh).Children(func() {
+		ui.Show(isSpinning, func() {
 			ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
 		}, func() {
 			ui.Icon(IconRefresh).AccessHidden(true).Style(style.Width(14), style.Height(14))
@@ -76,7 +80,7 @@ func RefreshButton(label string, busy func() bool, refresh func(), variant Butto
 // TextInput renders a Base Nova text input preserving clip, cursor and focus/invalid borders.
 func TextInput(value *ui.Signal[string]) *ui.TextInputElement {
 	in := ui.TextInputBase(value)
-	in.BaseStyle(TextInputStyle)
+	in.BaseStyle(textInputStyle)
 	return in
 }
 
@@ -101,8 +105,7 @@ func Field(label, description string, errorText func() string, content func()) u
 }
 
 // MenuSectionLabel appends a non-interactive Base Nova section heading to a popover menu.
-// Note: mygo@v1.0.0-beta.4 lacks a native Menu.Section API, so this uses a disabled item;
-// on Windows, keyboard arrow navigation still stops on disabled menu items.
+// Note: mygo@v1.0.0-beta.4 lacks a native Menu.Section API, so this uses a disabled item.
 func MenuSectionLabel(m *ui.Menu, label string) {
 	if m == nil || label == "" {
 		return
@@ -118,20 +121,38 @@ func MenuAction(m *ui.Menu, label string, icon *ui.SVG, disabled bool, onClick f
 }
 
 // MenuChoice appends a selectable popover menu item with an inline leading icon, optional subtitle,
-// and a trailing checkmark when selected (avoiding MyGo's left radio/icon gutter indents).
+// and a trailing checkmark when selected.
 func MenuChoice(m *ui.Menu, label, subtitle string, icon *ui.SVG, selected bool, onClick func()) {
 	var renderSub func(highlighted func() bool)
 	if subtitle != "" {
 		renderSub = func(highlighted func() bool) {
-			ui.Text(subtitle).Style(CaptionStyle, style.SingleLine(true), style.MinWidth(0), style.Dynamic(func() style.Attr {
-				if highlighted() {
-					return style.TextColor(style.Palette.AccentText)
-				}
-				return style.TextColor(style.Palette.TextMuted)
-			})).TooltipTruncated()
+			ui.Text(subtitle).Style(CaptionStyle, style.SingleLine(true), style.MinWidth(0), MenuSubtitleColor(highlighted)).TooltipTruncated()
 		}
 	}
 	MenuChoiceDynamic(m, label, renderSub, icon, selected, false, onClick)
+}
+
+// MenuPathChoice appends a selectable popover menu item whose subtitle is rendered
+// as a middle-truncated monospace path/address with full-value tooltip.
+func MenuPathChoice(m *ui.Menu, label, path string, icon *ui.SVG, selected bool, onClick func()) {
+	var renderSub func(highlighted func() bool)
+	if path != "" {
+		renderSub = func(highlighted func() bool) {
+			ui.Text(path).Style(SmallMonoStyle, style.SingleLine(true), style.MinWidth(0), MenuSubtitleColor(highlighted)).
+				TruncateMiddle().TooltipTruncated()
+		}
+	}
+	MenuChoiceDynamic(m, label, renderSub, icon, selected, false, onClick)
+}
+
+// MenuSubtitleColor returns a highlight-aware dynamic text color for custom popover menu subtitles.
+func MenuSubtitleColor(highlighted func() bool) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		if highlighted != nil && highlighted() {
+			return style.TextColor(style.Palette.AccentText)
+		}
+		return style.TextColor(style.Palette.TextMuted)
+	})
 }
 
 // MenuChoiceDynamic appends a selectable popover menu item with a custom highlight-aware subtitle renderer.
@@ -168,7 +189,7 @@ func MenuChoiceDynamic(m *ui.Menu, label string, subtitle func(highlighted func(
 				}
 			})
 			if selected {
-				ui.Icon(IconCheck).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), fg)
+				ui.Icon(iconCheck).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), fg)
 			}
 		})
 	})
@@ -182,36 +203,50 @@ func IconHint(label, tooltip string, icon *ui.SVG) ui.Element {
 	})
 }
 
-// Segmented renders an outline single-select group backed by ui.SegmentedBase.
-// Disabled is applied only to the outer group to avoid double opacity dimming.
-func Segmented(selected *ui.Signal[int], label string, labels []string, disabled func() bool, onChange func()) {
-	seg := ui.SegmentedBase(selected)
-	seg.Group.Label(label).Disabled(disabled).OnChange(onChange).
-		Style(style.Wrap(true), style.Gap(8)).Children(func() {
-		for _, text := range labels {
-			seg.Segment().Label(text).BaseStyle(ChoiceStyle(SizeMD)).Children(func() {
-				ui.Text(text).Style(style.SingleLine(true))
-			})
-		}
-	})
-}
-
-// RadioChoice describes a single option in RadioChoiceGroup.
-type RadioChoice struct {
-	Value    string
+// RadioOption describes a single option in RadioGroup or ChoiceGroup.
+type RadioOption[T comparable] struct {
+	Value    T
 	Label    string
 	Disabled bool
 	Mono     bool
 }
 
-// RadioChoiceGroup renders a controlled outline radio group supporting custom sizes,
-// per-option disabled state, and selection callbacks without double-dimming disabled items.
-func RadioChoiceGroup(selected func() string, label string, options []RadioChoice, size ButtonSize, disabled func() bool, onSelect func(string)) {
+// RadioGroup renders a synchronous WAI-ARIA radio group backed by MyGo's ui.RadioGroup and ui.RadioBase.
+// Arrow keys move focus and immediately update selected; Tab lands on the checked option.
+func RadioGroup[T comparable](selected *ui.Signal[T], label string, options []RadioOption[T], size ButtonSize, disabled func() bool, onChange func(T)) {
 	gap := float32(6)
 	if size == SizeMD {
 		gap = 8
 	}
-	ui.Row().Role(ui.RoleRadioGroup).Label(label).FocusGroup(ui.Horizontal | ui.Vertical).
+	ui.RadioGroup(func() {
+		for _, option := range options {
+			isDisabled := func() bool {
+				return option.Disabled || (disabled != nil && disabled())
+			}
+			btn := ui.RadioBase(selected, option.Value).Label(option.Label).
+				Disabled(isDisabled).
+				BaseStyle(choiceStyle(size))
+			if option.Mono {
+				btn.Style(MonoStyle)
+			}
+			if onChange != nil {
+				btn.OnChange(func() { onChange(option.Value) })
+			}
+			btn.Children(func() {
+				ui.Text(option.Label).Style(style.SingleLine(true))
+			})
+		}
+	}).Label(label).Style(style.Direction(style.Horizontal), style.Wrap(true), style.Gap(gap))
+}
+
+// ChoiceGroup renders a controlled outline choice group for async-commit actions:
+// arrow keys move focus without prematurely committing, Enter/Space or click submits via onSelect.
+func ChoiceGroup(selected func() string, label string, options []RadioOption[string], size ButtonSize, disabled func() bool, onSelect func(string)) {
+	gap := float32(6)
+	if size == SizeMD {
+		gap = 8
+	}
+	ui.Row().Role(ui.RoleGroup).Label(label).FocusGroup(ui.Horizontal | ui.Vertical).
 		Style(style.Wrap(true), style.Gap(gap)).Children(func() {
 		for _, option := range options {
 			text := option.Label
@@ -221,14 +256,11 @@ func RadioChoiceGroup(selected func() string, label string, options []RadioChoic
 			isDisabled := func() bool {
 				return option.Disabled || (disabled != nil && disabled())
 			}
-			btn := ui.ButtonBase().Role(ui.RoleRadio).Label(text).
+			btn := ui.ButtonBase().Label(text).
 				Checked(func() bool { return selected() == option.Value }).
 				Disabled(isDisabled).
-				BaseStyle(ChoiceStyle(size)).
+				BaseStyle(choiceStyle(size)).
 				OnClick(func() {
-					if isDisabled() {
-						return
-					}
 					if onSelect != nil {
 						onSelect(option.Value)
 					}
@@ -241,15 +273,6 @@ func RadioChoiceGroup(selected func() string, label string, options []RadioChoic
 			})
 		}
 	})
-}
-
-// RadioChoices renders a compact string-driven outline radio group.
-func RadioChoices(selected *ui.Signal[string], label string, options []string, disabled func() bool) {
-	choices := make([]RadioChoice, len(options))
-	for i, option := range options {
-		choices[i] = RadioChoice{Value: option, Label: option}
-	}
-	RadioChoiceGroup(selected.Get, label, choices, SizeSM, disabled, selected.Set)
 }
 
 // Skeleton renders a pulsing Base Nova placeholder bar driven by LiveOpacity (no layout invalidation).
@@ -269,12 +292,12 @@ func Skeleton(width, height, radius float32) ui.Element {
 	}
 	return ui.Box().AccessHidden(true).Style(
 		sizeAttr, style.Height(height), style.Radius(radius),
-		style.Background(NavHighlight), ui.LiveOpacity(pulse),
+		style.Background(style.Palette.SurfaceHover), ui.LiveOpacity(pulse),
 	)
 }
 
 // Badge renders a Base Nova outline pill badge.
-func Badge(text string) ui.Element {
+func Badge[L ui.StringValue](text L) ui.Element {
 	return ui.Badge(text).BaseStyle(badgeBaseStyle)
 }
 
@@ -288,79 +311,72 @@ func ProgressBar[V ui.FloatValue](value V) ui.Element {
 	return ui.ProgressBar(value).BaseStyle(progressBarBaseStyle)
 }
 
-// Alert renders a bordered status banner with semantic icon and optional trailing action button.
-func Alert(kind AlertKind, message func() string, actionLabel string, onAction func()) {
-	renderAlert(kind, nil, message, actionLabel, nil, onAction)
+// AlertConfig configures an orthogonal Base Nova Alert banner.
+type AlertConfig struct {
+	Kind           AlertKind
+	Title          func() string
+	Message        func() string
+	ActionLabel    string
+	ActionDisabled func() bool
+	OnAction       func()
 }
 
-// AlertAction renders a bordered status banner with a trailing action button that supports a reactive disabled state.
-func AlertAction(kind AlertKind, message func() string, actionLabel string, actionDisabled func() bool, onAction func()) {
-	renderAlert(kind, nil, message, actionLabel, actionDisabled, onAction)
-}
-
-// AlertWithTitle renders a bordered status banner with an optional bold title above the message.
-func AlertWithTitle(kind AlertKind, title, message func() string, actionLabel string, onAction func()) {
-	renderAlert(kind, title, message, actionLabel, nil, onAction)
-}
-
-func renderAlert(kind AlertKind, title, message func() string, actionLabel string, actionDisabled func() bool, onAction func()) {
+// Alert renders a bordered status banner with semantic icon, optional title, and optional trailing action.
+func Alert(cfg AlertConfig) ui.Element {
 	icon, color := IconAlertCircle, style.Palette.Text
-	switch kind {
+	switch cfg.Kind {
+	case AlertWarning:
+		icon, color = IconAlertTriangle, style.Palette.Warning
 	case AlertDestructive:
 		color = style.Palette.Danger
 	case AlertSuccess:
-		icon, color = IconCheckCircle, style.Palette.Success
+		icon, color = iconCheckCircle, style.Palette.Success
 	}
 	align := style.Center
-	if title != nil {
+	if cfg.Title != nil {
 		align = style.Start
 	}
 	role := ui.RoleStatus
-	if kind == AlertDestructive {
+	if cfg.Kind == AlertDestructive {
 		role = ui.RoleAlert
 	}
-	ui.Row().BaseStyle(alertBoxStyle).Style(style.Align(align)).Children(func() {
+	return ui.Row().Role(role).BaseStyle(alertBoxStyle).Style(style.Align(align)).Children(func() {
 		iconStyle := style.Of(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(color))
-		if title != nil {
+		if cfg.Title != nil {
 			iconStyle = style.Of(iconStyle, style.Margin(2, 0, 0, 0))
 		}
 		ui.Icon(icon).AccessHidden(true).Style(iconStyle)
-		ui.Column().Role(role).Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			if title != nil {
-				ui.Show(func() bool { return title() != "" }, func() {
-					ui.Text(title).Style(SmallBodyStyle, style.FontWeight(style.Medium), style.TextColor(color), style.BreakAll(true))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			if cfg.Title != nil {
+				ui.Show(func() bool { return cfg.Title() != "" }, func() {
+					ui.Text(cfg.Title).Style(SmallBodyStyle, style.FontWeight(style.Medium), style.TextColor(color), style.BreakAll(true))
 				})
 			}
-			if message != nil {
+			if cfg.Message != nil {
 				msgColor := color
-				if title != nil && kind == AlertDefault {
+				if cfg.Title != nil && cfg.Kind == AlertDefault {
 					msgColor = style.Palette.TextMuted
 				}
-				ui.Text(message).Style(SmallBodyStyle, style.BreakAll(true), style.TextColor(msgColor))
+				ui.Text(cfg.Message).Style(SmallBodyStyle, style.BreakAll(true), style.TextColor(msgColor))
 			}
 		})
-		if actionLabel != "" && onAction != nil {
-			btn := Button(actionLabel, SizeSM, VariantOutline).Style(style.AlignSelf(style.Center)).OnClick(func() {
-				if actionDisabled != nil && actionDisabled() {
-					return
-				}
-				onAction()
-			})
-			if actionDisabled != nil {
-				btn.Disabled(actionDisabled)
+		if cfg.ActionLabel != "" && cfg.OnAction != nil {
+			btn := Button(cfg.ActionLabel, SizeSM, VariantOutline).Style(style.AlignSelf(style.Center)).OnClick(cfg.OnAction)
+			if cfg.ActionDisabled != nil {
+				btn.Disabled(cfg.ActionDisabled)
 			}
 		}
 	})
 }
 
 // TruncatedPath renders a single-line middle-truncated monospace path with automatic full-path tooltip.
-func TruncatedPath(path string, copyable bool) {
+func TruncatedPath(path string, copyable bool) ui.Element {
 	window := ui.Current()
-	ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
-		ui.Text(path).Style(MonoStyle, style.FontSize(12.5), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).
+	return ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
+		ui.Text(path).Style(monoBodyStyle, style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).
 			TruncateMiddle().TooltipTruncated()
 		if copyable {
-			IconButton("复制路径", "复制路径", IconCopy, 24, VariantGhost).
+			IconButton("复制路径", "复制路径", IconCopy, SizeXS, VariantGhost).
 				Style(style.TextColor(style.Palette.TextMuted)).
 				OnClick(func() { CopyText(window, path) })
 		}
@@ -389,6 +405,8 @@ func Grid(columns func() int, gap float32, align style.Alignment, fn func()) ui.
 type InfoField struct {
 	Label, Value string
 	Mono         bool
+	Path         bool
+	Tabular      bool
 }
 
 // InfoFields renders a responsive CSS Grid of labeled values.
@@ -404,9 +422,16 @@ func InfoFields(fields []InfoField, columns func() int) {
 					ui.Text("暂不可用").Style(style.TextColor(style.Palette.TextMuted))
 					return
 				}
+				if field.Path {
+					TruncatedPath(field.Value, true)
+					return
+				}
 				valueStyle := style.Of(style.FontWeight(style.Medium), style.BreakAll(true))
 				if field.Mono {
 					valueStyle = style.Of(MonoStyle, style.FontWeight(style.Regular), style.BreakAll(true))
+				}
+				if field.Tabular {
+					valueStyle = style.Of(valueStyle, TabularStyle)
 				}
 				ui.Text(field.Value).Style(valueStyle)
 			})
@@ -416,19 +441,19 @@ func InfoFields(fields []InfoField, columns func() int) {
 
 // Card renders a bordered Base Nova card container.
 func Card(fn func()) ui.Element {
-	return ui.Column().BaseStyle(CardShellStyle).Children(fn)
+	return ui.Column().BaseStyle(cardShellStyle).Children(fn)
 }
 
 // CardBody renders the padded primary section inside a Card.
 func CardBody(fn func()) ui.Element {
-	return ui.Column().BaseStyle(CardBodyStyle).Children(fn)
+	return ui.Column().BaseStyle(cardBodyStyle).Children(fn)
 }
 
 // CardHeader renders a card title, optional muted description, and optional trailing action.
 func CardHeader(title, description string, action func()) {
 	if action == nil {
 		ui.Column().Style(style.Gap(3)).Children(func() {
-			ui.Text(title).Style(CardTitleStyle)
+			ui.Text(title).Style(cardTitleStyle)
 			if description != "" {
 				ui.Text(description).Style(CardDescStyle)
 			}
@@ -437,7 +462,7 @@ func CardHeader(title, description string, action func()) {
 	}
 	ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-			ui.Text(title).Style(CardTitleStyle)
+			ui.Text(title).Style(cardTitleStyle)
 			if description != "" {
 				ui.Text(description).Style(CardDescStyle)
 			}
@@ -448,7 +473,7 @@ func CardHeader(title, description string, action func()) {
 
 // CardFooter renders a top-bordered muted footer section inside a Card or Dialog.
 func CardFooter(fn func()) ui.Element {
-	return ui.Column().BaseStyle(CardFooterStyle).Children(fn)
+	return ui.Column().BaseStyle(cardFooterStyle).Children(fn)
 }
 
 // SidebarSwitcherConfig configures a 48px/32px Base Nova sidebar popover switcher.
@@ -476,15 +501,25 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 	} else {
 		menuOpts.Placement = ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 4, EdgeMargin: 8}
 	}
-	ui.ButtonBase().Label(cfg.Label).Tooltip(cfg.Tooltip).Disabled(cfg.Disabled).
-		BaseStyle(
-			buttonBaseLayout, style.Radius(8), style.Background(style.Transparent),
-			style.BorderWidth(0), style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(NavHighlight)),
-			style.Pressed(style.Background(NavHighlightPressed)),
-		).
+	expanded := boolOrFalse(cfg.Expanded)
+	btn := ui.ButtonBase()
+	if cfg.Label != nil {
+		btn.Label(cfg.Label)
+	}
+	if cfg.Tooltip != nil {
+		btn.Tooltip(cfg.Tooltip)
+	}
+	if cfg.Disabled != nil {
+		btn.Disabled(cfg.Disabled)
+	}
+	btn.BaseStyle(
+		buttonBaseLayout, style.Radius(8), style.Background(style.Transparent),
+		style.BorderWidth(0), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+	).
 		Style(style.Dynamic(func() style.Attr {
-			if cfg.Expanded() {
+			if expanded() {
 				return style.Of(style.Width(style.Fill), style.MinHeight(48), style.Padding(6, 8), style.Gap(8), style.Justify(style.Start))
 			}
 			return style.Of(style.Width(32), style.Height(32), style.Padding(0), style.Justify(style.Center), style.AlignSelf(style.Center))
@@ -495,20 +530,31 @@ func SidebarSwitcher(cfg SidebarSwitcherConfig) {
 			style.Align(style.Center), style.Justify(style.Center),
 			cfg.IconBoxStyle,
 		).Children(func() {
+			renderIcon := func() {
+				if cfg.Icon != nil {
+					ui.Icon(cfg.Icon).AccessHidden(true).ContentTransition(ui.ContentTransition{}).Style(style.Width(16), style.Height(16))
+				}
+			}
+			if cfg.Busy == nil {
+				renderIcon()
+				return
+			}
 			ui.Show(cfg.Busy, func() {
 				spinnerStyle := style.Of(style.Width(16), style.Height(16))
 				if cfg.SpinnerColor.IsSet() {
 					spinnerStyle = style.Of(spinnerStyle, style.TextColor(cfg.SpinnerColor))
 				}
 				ui.Spinner().AccessHidden(true).Style(spinnerStyle)
-			}, func() {
-				ui.Icon(cfg.Icon).AccessHidden(true).Style(style.Width(16), style.Height(16))
-			})
+			}, renderIcon)
 		})
-		ui.Show(cfg.Expanded, func() {
+		ui.Show(expanded, func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-				ui.Text(cfg.Title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
-				ui.Text(cfg.Subtitle).Style(CaptionStyle, style.SingleLine(true))
+				if cfg.Title != nil {
+					ui.Text(cfg.Title).Style(style.FontWeight(style.Medium), style.SingleLine(true))
+				}
+				if cfg.Subtitle != nil {
+					ui.Text(cfg.Subtitle).Style(CaptionStyle, style.SingleLine(true))
+				}
 			})
 			ui.Icon(IconChevronsUpDown).AccessHidden(true).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
 		})

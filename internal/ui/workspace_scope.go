@@ -27,14 +27,12 @@ type workspaceScope struct {
 	cancelOpen     context.CancelFunc
 }
 
-func newWorkspaceScope(window *ui.Context, prefs *Preferences) *workspaceScope {
-	lifetime, cancel := context.WithCancel(context.Background())
-	ui.OnCleanup(cancel)
+func newWorkspaceScope(window *ui.Context, lifetime context.Context, prefs *Preferences) *workspaceScope {
 	scope := &workspaceScope{
 		window: window, lifetime: lifetime, project: ui.NewSignal(""),
 		lastProject:    ui.NewSignal(prefs.Project),
 		defaultProject: ui.NewSignal(prefs.DefaultProject),
-		busy:           ui.NewSignal(false), restoring: ui.NewSignal(prefs.Project != ""),
+		busy:           ui.NewSignal(prefs.Project != ""), restoring: ui.NewSignal(prefs.Project != ""),
 		prefs: prefs, cancelOpen: func() {},
 	}
 	ui.Watch(scope.project.Get, func(next, _ string) {
@@ -44,16 +42,21 @@ func newWorkspaceScope(window *ui.Context, prefs *Preferences) *workspaceScope {
 		}
 	})
 	if prefs.Project != "" {
-		scope.selectRecent(prefs.Project, func(string, error) { scope.restoring.Set(false) })
+		scope.runRecent(prefs.Project, func(string, error) { scope.restoring.Set(false) })
 	}
 	return scope
 }
 
-func (s *workspaceScope) label(path string) string {
-	if path != "" && path == s.defaultProject.Get() {
-		return "默认工作区"
+func (s *workspaceScope) itemDisplay(path string, defaultPath string) (string, *ui.SVG) {
+	if path != "" && path == defaultPath {
+		return "默认工作区", homeIcon
 	}
-	return filepath.Base(path)
+	return filepath.Base(path), folderIcon
+}
+
+func (s *workspaceScope) label(path string) string {
+	label, _ := s.itemDisplay(path, s.defaultProject.Get())
+	return label
 }
 
 func (s *workspaceScope) choose() (string, error) {
@@ -84,6 +87,10 @@ func (s *workspaceScope) selectProject(resolve func() (string, error), finish fu
 		return
 	}
 	s.busy.Set(true)
+	s.runSelectProject(resolve, finish)
+}
+
+func (s *workspaceScope) runSelectProject(resolve func() (string, error), finish func(string, error)) {
 	go func() {
 		path, err := resolve()
 		s.window.Post(func() {
@@ -115,11 +122,22 @@ func (s *workspaceScope) removeRecent(path string) {
 }
 
 func (s *workspaceScope) selectRecent(path string, finish func(string, error)) {
-	s.selectProject(func() (string, error) {
+	if s.busy.Peek() {
+		return
+	}
+	s.busy.Set(true)
+	s.runRecent(path, finish)
+}
+
+func (s *workspaceScope) runRecent(path string, finish func(string, error)) {
+	s.runSelectProject(func() (string, error) {
 		return path, s.directory.ValidateDirectory(s.lifetime, path)
 	}, func(path string, err error) {
 		if err != nil {
 			s.removeRecent(path)
+			if s.lastProject.Peek() == path {
+				s.lastProject.Set("")
+			}
 			if s.prefs.Project == path {
 				s.prefs.Project = ""
 				s.project.Set("")
@@ -137,10 +155,8 @@ func (s *workspaceScope) scopeIcon() *ui.SVG {
 	if path == "" {
 		return globeIcon
 	}
-	if path == s.defaultProject.Get() {
-		return homeIcon
-	}
-	return folderIcon
+	_, icon := s.itemDisplay(path, s.defaultProject.Get())
+	return icon
 }
 
 func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, closeDrawer func()) {
@@ -173,6 +189,7 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 	buildMenu := func(menu *ui.Menu) {
 		menu.MaxWidth(240).Style(style.MinWidth(240))
 		current := s.project.Peek()
+		defaultPath := s.defaultProject.Peek()
 		pinned := current
 		if pinned == "" {
 			pinned = s.lastProject.Peek()
@@ -182,11 +199,7 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 				closeScope()
 			}
 		}
-		sectionTitle := "作用范围"
-		if s.busy.Peek() {
-			sectionTitle = "作用范围 · 处理中…"
-		}
-		basenova.MenuSectionLabel(menu, sectionTitle)
+		basenova.MenuSectionLabel(menu, "作用范围")
 		basenova.MenuChoice(menu, "全局环境", "本机系统环境", globeIcon, current == "", func() {
 			if current != "" {
 				s.lastProject.Set(current)
@@ -197,13 +210,8 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 			closeScope()
 		})
 		if pinned != "" {
-			itemLabel := filepath.Base(pinned)
-			itemIcon := folderIcon
-			if pinned == s.prefs.DefaultProject {
-				itemLabel = "默认工作区"
-				itemIcon = homeIcon
-			}
-			basenova.MenuChoice(menu, itemLabel, pinned, itemIcon, current == pinned, func() {
+			itemLabel, itemIcon := s.itemDisplay(pinned, defaultPath)
+			basenova.MenuPathChoice(menu, itemLabel, pinned, itemIcon, current == pinned, func() {
 				s.selectRecent(pinned, selected)
 			})
 		}
@@ -217,19 +225,14 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 			menu.Separator()
 			basenova.MenuSectionLabel(menu, "最近目录")
 			for _, path := range recentOthers {
-				itemLabel := filepath.Base(path)
-				itemIcon := folderIcon
-				if path == s.prefs.DefaultProject {
-					itemLabel = "默认工作区"
-					itemIcon = homeIcon
-				}
-				basenova.MenuChoice(menu, itemLabel, path, itemIcon, current == path, func() {
+				itemLabel, itemIcon := s.itemDisplay(path, defaultPath)
+				basenova.MenuPathChoice(menu, itemLabel, path, itemIcon, current == path, func() {
 					s.selectRecent(path, selected)
 				})
 			}
 		}
 		menu.Separator()
-		if !slices.Contains(s.prefs.RecentProjects, s.prefs.DefaultProject) {
+		if defaultPath == "" || !slices.Contains(s.prefs.RecentProjects, defaultPath) {
 			basenova.MenuAction(menu, "使用默认工作区", homeIcon, false, func() {
 				s.selectProject(func() (string, error) {
 					return s.directory.EnsureDefaultDirectory(s.lifetime)
@@ -274,7 +277,7 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 			ui.Show(s.busy, func() {
 				ui.Spinner().AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true))
 			}, func() {
-				ui.Icon(s.scopeIcon).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true))
+				ui.Icon(s.scopeIcon).AccessHidden(true).ContentTransition(ui.ContentTransition{}).Style(style.Width(13), style.Height(13), style.NoShrink(true))
 			})
 			ui.Text(compactLabel).Style(style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 			ui.Icon(basenova.IconChevronsUpDown).AccessHidden(true).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))

@@ -11,8 +11,33 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var proxyModes = []proxy.Mode{proxy.ModeSystem, proxy.ModeManual, proxy.ModeDirect}
-var proxyLabels = []string{"系统代理", "手动代理", "直连"}
+type proxyModeSpec struct {
+	mode         proxy.Mode
+	label        string
+	subtitle     string
+	menuIcon     *ui.SVG
+	switcherIcon *ui.SVG
+}
+
+var proxyModeSpecs = []proxyModeSpec{
+	{mode: proxy.ModeSystem, label: "系统代理", subtitle: "跟随系统代理", menuIcon: globeIcon, switcherIcon: networkIcon},
+	{mode: proxy.ModeManual, label: "手动代理", subtitle: "", menuIcon: networkIcon, switcherIcon: networkIcon},
+	{mode: proxy.ModeDirect, label: "直连", subtitle: "不使用代理", menuIcon: unplugIcon, switcherIcon: unplugIcon},
+}
+
+func proxyModeSpecFor(mode proxy.Mode) (proxyModeSpec, bool) {
+	for _, spec := range proxyModeSpecs {
+		if spec.mode == mode {
+			return spec, true
+		}
+	}
+	return proxyModeSpec{mode: mode, label: "代理模式", menuIcon: networkIcon, switcherIcon: networkIcon}, false
+}
+
+func proxyLabel(mode proxy.Mode) string {
+	spec, _ := proxyModeSpecFor(mode)
+	return spec.label
+}
 
 type proxySettings struct {
 	ctx       *ui.Context
@@ -23,14 +48,12 @@ type proxySettings struct {
 	readError *ui.Signal[string]
 }
 
-func newProxySettings(ctx *ui.Context, service *proxy.Service) *proxySettings {
-	lifetime, cancel := context.WithCancel(context.Background())
-	ui.OnCleanup(cancel)
+func newProxySettings(ctx *ui.Context, lifetime context.Context, service *proxy.Service) *proxySettings {
 	settings := &proxySettings{
 		ctx: ctx, lifetime: lifetime, service: service,
-		saved: ui.NewSignal[*proxy.Settings](nil), busy: ui.NewSignal(false), readError: ui.NewSignal(""),
+		saved: ui.NewSignal[*proxy.Settings](nil), busy: ui.NewSignal(true), readError: ui.NewSignal(""),
 	}
-	settings.load()
+	settings.fetch()
 	return settings
 }
 
@@ -40,6 +63,10 @@ func (p *proxySettings) load() {
 	}
 	p.busy.Set(true)
 	p.readError.Set("")
+	p.fetch()
+}
+
+func (p *proxySettings) fetch() {
 	go func() {
 		saved, err := p.service.Get(p.lifetime)
 		if p.lifetime.Err() != nil {
@@ -88,15 +115,6 @@ func (p *proxySettings) write(action func() (proxy.Settings, error), success str
 	}()
 }
 
-func proxyLabel(mode proxy.Mode) string {
-	for i, value := range proxyModes {
-		if value == mode {
-			return proxyLabels[i]
-		}
-	}
-	return "代理模式"
-}
-
 func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, openSettings func()) {
 	title := func() string {
 		if p.busy.Get() && p.saved.Get() == nil {
@@ -112,14 +130,11 @@ func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, 
 			return "正在同步…"
 		}
 		if saved := p.saved.Get(); saved != nil {
-			switch saved.Mode {
-			case proxy.ModeSystem:
-				return "跟随系统代理"
-			case proxy.ModeManual:
+			if saved.Mode == proxy.ModeManual {
 				return saved.Manual.Address
-			case proxy.ModeDirect:
-				return "不使用代理"
 			}
+			spec, _ := proxyModeSpecFor(saved.Mode)
+			return spec.subtitle
 		}
 		if p.readError.Get() != "" {
 			return "读取失败"
@@ -131,8 +146,9 @@ func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, 
 		if hasIssue() {
 			return basenova.IconAlertCircle
 		}
-		if saved := p.saved.Get(); saved != nil && saved.Mode == proxy.ModeDirect {
-			return unplugIcon
+		if saved := p.saved.Get(); saved != nil {
+			spec, _ := proxyModeSpecFor(saved.Mode)
+			return spec.switcherIcon
 		}
 		return networkIcon
 	}
@@ -141,9 +157,10 @@ func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, 
 			Label: func() string { return "网络代理 · " + title() },
 			Tooltip: func() string {
 				if expanded() {
-					if saved := p.saved.Get(); saved != nil && saved.Mode != proxy.ModeManual {
-						return ""
+					if saved := p.saved.Get(); saved != nil && saved.Mode == proxy.ModeManual && saved.Manual.Address != "" {
+						return title() + " · " + saved.Manual.Address
 					}
+					return ""
 				}
 				return title() + " · " + subtitle()
 			},
@@ -176,31 +193,29 @@ func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, 
 				if saved != nil {
 					hasItems = true
 					basenova.MenuSectionLabel(menu, "代理模式")
-					modeIcons := []*ui.SVG{globeIcon, networkIcon, unplugIcon}
-					for i, mode := range proxyModes {
+					for _, spec := range proxyModeSpecs {
 						onClick := func() {
-							if p.busy.Peek() || saved.Mode == mode {
+							if p.busy.Peek() || saved.Mode == spec.mode {
 								return
 							}
 							if closeDrawer != nil {
 								closeDrawer()
 							}
-							msg := "已切换为" + proxyLabel(mode)
-							if mode == proxy.ModeManual && saved.Manual.Address != "" {
+							msg := "已切换为" + spec.label
+							if spec.mode == proxy.ModeManual && saved.Manual.Address != "" {
 								msg += "（" + saved.Manual.Address + "）"
 							}
-							p.write(func() (proxy.Settings, error) { return proxy.SetMode(p.service, mode) }, msg, nil)
+							p.write(func() (proxy.Settings, error) { return proxy.SetMode(p.service, spec.mode) }, msg, nil)
 						}
-						if mode == proxy.ModeSystem {
-							basenova.MenuChoiceDynamic(menu, proxyLabels[i], func(highlighted func() bool) {
+						switch spec.mode {
+						case proxy.ModeSystem:
+							basenova.MenuChoiceDynamic(menu, spec.label, func(highlighted func() bool) {
 								systemProxyMenuStatus(p.service, highlighted)
-							}, modeIcons[i], saved.Mode == mode, false, onClick)
-						} else {
-							sub := ""
-							if mode == proxy.ModeManual {
-								sub = saved.Manual.Address
-							}
-							basenova.MenuChoice(menu, proxyLabels[i], sub, modeIcons[i], saved.Mode == mode, onClick)
+							}, spec.menuIcon, saved.Mode == spec.mode, false, onClick)
+						case proxy.ModeManual:
+							basenova.MenuPathChoice(menu, spec.label, saved.Manual.Address, spec.menuIcon, saved.Mode == spec.mode, onClick)
+						default:
+							basenova.MenuChoice(menu, spec.label, "", spec.menuIcon, saved.Mode == spec.mode, onClick)
 						}
 					}
 				} else if p.readError.Peek() != "" {
@@ -208,8 +223,12 @@ func (p *proxySettings) switcher(expanded, onSettings func() bool, closeDrawer, 
 					basenova.MenuAction(menu, "重试读取", basenova.IconRefresh, false, p.load)
 				} else {
 					hasItems = true
-					menu.Item("配置无效说明").Disabled(true).Content(func(ui.MenuItemContent) {
-						ui.Text("代理设置文件无效，请前往设置页恢复默认设置。").Style(basenova.CaptionStyle, style.BreakAll(true))
+					basenova.MenuSectionLabel(menu, "代理配置无效")
+					basenova.MenuAction(menu, "恢复默认设置", basenova.IconRefresh, false, func() {
+						if closeDrawer != nil {
+							closeDrawer()
+						}
+						p.write(p.service.Reset, "已恢复默认设置", nil)
 					})
 				}
 				if openSettings != nil && (onSettings == nil || !onSettings()) {
@@ -242,24 +261,29 @@ func (p *proxySettings) panel(contentWidth func() float32) {
 			basenova.CardHeader("网络代理", "适用于应用内下载与受管工具安装，不修改系统或包管理器全局配置", nil)
 			ui.Show(func() bool { return p.saved.Get() == nil }, func() {
 				ui.Show(func() bool { return p.readError.Get() != "" }, func() {
-					basenova.AlertAction(basenova.AlertDestructive, p.readError.Get, "重试", p.busy.Get, p.load)
+					basenova.Alert(basenova.AlertConfig{
+						Kind:           basenova.AlertDestructive,
+						Message:        p.readError.Get,
+						ActionLabel:    "重试",
+						ActionDisabled: p.busy.Get,
+						OnAction:       p.load,
+					})
 				}, func() {
 					ui.Show(p.busy, func() {
 						ui.Column().Role(ui.RoleStatus).Label("正在读取代理设置").Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
 							basenova.Skeleton(88, 16, 6)
-							ui.Row().Style(style.Gap(8)).Children(func() {
+							ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 								basenova.Skeleton(84, 32, 8)
 								basenova.Skeleton(84, 32, 8)
 								basenova.Skeleton(84, 32, 8)
 							})
 						})
 					}, func() {
-						basenova.AlertWithTitle(
-							basenova.AlertDestructive,
-							func() string { return "代理配置无效" },
-							func() string { return "代理配置文件无效或版本不兼容，可恢复默认设置。" },
-							"", nil,
-						)
+						basenova.Alert(basenova.AlertConfig{
+							Kind:    basenova.AlertDestructive,
+							Title:   func() string { return "代理配置无效" },
+							Message: func() string { return "代理配置文件无效或版本不兼容，可恢复默认设置。" },
+						})
 					})
 				})
 			})
@@ -268,8 +292,8 @@ func (p *proxySettings) panel(contentWidth func() float32) {
 		ui.Show(func() bool { return p.saved.Get() == nil && !p.busy.Get() && p.readError.Get() == "" }, func() {
 			basenova.CardFooter(func() {
 				ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					basenova.Button("重试", basenova.SizeMD, basenova.VariantOutline).Disabled(p.busy).OnClick(p.load)
-					basenova.Button("恢复默认设置", basenova.SizeMD, basenova.VariantDestructive).Disabled(p.busy).OnClick(func() {
+					basenova.Button("重试", basenova.SizeMD, basenova.VariantOutline).OnClick(p.load)
+					basenova.Button("恢复默认设置", basenova.SizeMD, basenova.VariantDestructive).OnClick(func() {
 						p.write(p.service.Reset, "已恢复默认设置", nil)
 					})
 				})
@@ -280,8 +304,10 @@ func (p *proxySettings) panel(contentWidth func() float32) {
 }
 
 func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()) {
-	mode := ui.NewSignal(0)
+	const customAddressChoice = "__custom__"
+	mode := ui.NewSignal(proxy.ModeSystem)
 	address := ui.NewSignal("")
+	presetChoice := ui.NewSignal(customAddressChoice)
 	customAddress := ui.NewSignal(false)
 	lifetime, cancel := context.WithCancel(p.lifetime)
 	ui.OnCleanup(cancel)
@@ -303,18 +329,25 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 		addressError.Set("")
 		clearCheck()
 	}
-	setDraft := func(saved proxy.Settings) {
-		for i, value := range proxyModes {
-			if value == saved.Mode {
-				mode.Set(i)
-				break
-			}
+	syncPresetChoice := func(addr string, isCustom bool) {
+		customAddress.Set(isCustom)
+		if isCustom {
+			presetChoice.Set(customAddressChoice)
+			return
 		}
+		presetChoice.Set(strings.TrimSpace(addr))
+	}
+	setDraft := func(saved proxy.Settings, preserveCustom bool) {
+		mode.Set(saved.Mode)
 		address.Set(saved.Manual.Address)
-		customAddress.Set(saved.Manual.Address != "" && !isProxyPreset(saved.Manual.Address))
+		isCustom := saved.Manual.Address != "" && !isProxyPreset(saved.Manual.Address)
+		if preserveCustom && customAddress.Peek() {
+			isCustom = true
+		}
+		syncPresetChoice(saved.Manual.Address, isCustom)
 	}
 	draft := func() proxy.Settings {
-		return proxy.Settings{Mode: proxyModes[mode.Get()], Manual: proxy.ManualConfig{Address: strings.TrimSpace(address.Get())}}
+		return proxy.Settings{Mode: mode.Get(), Manual: proxy.ManualConfig{Address: strings.TrimSpace(address.Get())}}
 	}
 	isDirty := func() bool {
 		saved := p.saved.Get()
@@ -324,114 +357,117 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 		next := draft()
 		return saved.Mode != next.Mode || (next.Mode == proxy.ModeManual && saved.Manual != next.Manual)
 	}
-	if initial := p.saved.Peek(); initial != nil {
-		setDraft(*initial)
-	}
 	ui.Watch(p.saved.Get, func(saved, previous *proxy.Settings) {
 		if saved == nil {
 			return
 		}
 		if previous == nil {
 			clearInputFeedback()
-			setDraft(*saved)
+			setDraft(*saved, false)
 			return
 		}
 		clearInputFeedback()
 		current := draft()
 		merged := *saved
 		editedAddress := current.Manual != previous.Manual
-		if editedAddress || previous.Manual == saved.Manual {
+		keepAddress := editedAddress || previous.Manual == saved.Manual
+		if keepAddress {
 			merged.Manual.Address = address.Peek()
 		}
 		if current.Mode != previous.Mode || (current.Mode == proxy.ModeManual && editedAddress) {
 			merged.Mode = current.Mode
 		}
-		setDraft(merged)
+		setDraft(merged, keepAddress)
 	})
 	apply := func(saved proxy.Settings) {
 		if lifetime.Err() == nil {
 			addressError.Set("")
-			setDraft(saved)
+			setDraft(saved, false)
 		}
 	}
+	submitSave := func() {
+		if p.busy.Peek() || !isDirty() {
+			return
+		}
+		clearCheck()
+		next := draft()
+		if next.Mode == proxy.ModeManual {
+			if err := proxy.ValidateManualAddress(next.Manual.Address); err != nil {
+				syncPresetChoice(next.Manual.Address, true)
+				addressError.Set(err.Error())
+				return
+			}
+		}
+		addressError.Set("")
+		p.write(func() (proxy.Settings, error) { return p.service.Save(next) }, "设置已保存", apply)
+	}
+
+	modeOptions := make([]basenova.RadioOption[proxy.Mode], len(proxyModeSpecs))
+	for i, spec := range proxyModeSpecs {
+		modeOptions[i] = basenova.RadioOption[proxy.Mode]{Value: spec.mode, Label: spec.label}
+	}
+
+	presetOptions := make([]basenova.RadioOption[string], 0, len(proxyPresets)+1)
+	for _, preset := range proxyPresets {
+		presetOptions = append(presetOptions, basenova.RadioOption[string]{Value: preset, Label: preset, Mono: true})
+	}
+	presetOptions = append(presetOptions, basenova.RadioOption[string]{Value: customAddressChoice, Label: "自定义"})
 
 	renderBody := func() {
 		ui.Column().Style(style.Gap(16), style.Align(style.Stretch)).Children(func() {
 			ui.Column().Style(style.Gap(8)).Children(func() {
 				ui.Text("代理模式").Style(basenova.SectionTitleStyle)
-				basenova.Segmented(mode, "代理模式", proxyLabels, p.busy.Get, clearInputFeedback)
+				basenova.RadioGroup(mode, "代理模式", modeOptions, basenova.SizeMD, p.busy.Get, func(proxy.Mode) {
+					clearInputFeedback()
+				})
 			})
-			ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeManual }, func() {
+			ui.Show(func() bool { return mode.Get() == proxy.ModeManual }, func() {
 				ui.Column().Style(style.Gap(10), style.Align(style.Stretch)).Children(func() {
-					ui.Column().Style(style.Gap(6)).Children(func() {
-						ui.Text("代理地址").Style(basenova.FieldLabelStyle)
-						const customAddressChoice = "__custom__"
-						presetChoices := make([]basenova.RadioChoice, 0, len(proxyPresets)+1)
-						for _, preset := range proxyPresets {
-							presetChoices = append(presetChoices, basenova.RadioChoice{Value: preset, Label: preset, Mono: true})
-						}
-						presetChoices = append(presetChoices, basenova.RadioChoice{Value: customAddressChoice, Label: "自定义"})
-						basenova.RadioChoiceGroup(
-							func() string {
-								if customAddress.Get() {
-									return customAddressChoice
-								}
-								return strings.TrimSpace(address.Get())
-							},
-							"代理地址",
-							presetChoices,
-							basenova.SizeSM,
-							p.busy.Get,
-							func(choice string) {
-								if choice == customAddressChoice {
-									customAddress.Set(true)
-								} else {
-									customAddress.Set(false)
-									address.Set(choice)
-								}
-								clearInputFeedback()
-							},
-						)
+					basenova.Field("代理地址", "", nil, func() {
+						basenova.RadioGroup(presetChoice, "代理地址", presetOptions, basenova.SizeSM, p.busy.Get, func(choice string) {
+							if choice == customAddressChoice {
+								customAddress.Set(true)
+							} else {
+								customAddress.Set(false)
+								address.Set(choice)
+							}
+							clearInputFeedback()
+						})
 					})
 					ui.Show(customAddress, func() {
 						basenova.Field("", "HTTP 与 SOCKS5 使用同一代理地址，暂不支持认证信息", addressError.Get, func() {
-							basenova.TextInput(address).Placeholder("127.0.0.1:7890").Label("代理地址").OnChange(clearInputFeedback).
+							in := basenova.TextInput(address).Placeholder("127.0.0.1:7890").
+								OnChange(clearInputFeedback).OnSubmit(submitSave)
+							in.Label("代理地址").
 								Invalid(func() bool { return addressError.Get() != "" }).
-								Disabled(p.busy).Style(basenova.MonoStyle, style.Width(style.Fill), style.MaxWidth(360))
+								Disabled(p.busy).
+								Style(basenova.MonoStyle, style.Width(style.Fill), style.MaxWidth(360))
 						})
 					})
 				})
 			})
-			ui.Show(func() bool { return proxyModes[mode.Get()] == proxy.ModeSystem }, func() {
+			ui.Show(func() bool { return mode.Get() == proxy.ModeSystem }, func() {
 				systemProxyStatus(p.service, contentWidth)
 			})
 		})
 	}
 
 	renderFooter := func() {
+		saveLabel := func() string {
+			if p.busy.Get() {
+				return "保存中…"
+			}
+			return "保存设置"
+		}
 		basenova.CardFooter(func() {
 			ui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				ui.ButtonBase().Label("保存设置").Disabled(func() bool {
+				ui.ButtonBase().Label(saveLabel).Disabled(func() bool {
 					return p.busy.Get() || !isDirty()
-				}).BaseStyle(basenova.ButtonStyle(basenova.SizeMD, basenova.VariantPrimary)).OnClick(func() {
-					clearCheck()
-					next := draft()
-					if next.Mode == proxy.ModeManual {
-						if err := proxy.ValidateManualAddress(next.Manual.Address); err != nil {
-							customAddress.Set(true)
-							addressError.Set(err.Error())
-							return
-						}
-					}
-					addressError.Set("")
-					p.write(func() (proxy.Settings, error) { return p.service.Save(next) }, "设置已保存", apply)
-				}).Children(func() {
+				}).BaseStyle(basenova.ButtonStyle(basenova.SizeMD, basenova.VariantPrimary)).OnClick(submitSave).Children(func() {
 					ui.Show(p.busy, func() {
 						ui.Spinner().AccessHidden(true).Style(style.Width(14), style.Height(14))
-						ui.Text("保存中…").Style(style.SingleLine(true))
-					}, func() {
-						ui.Text("保存设置").Style(style.SingleLine(true))
 					})
+					ui.Text(saveLabel).Style(style.SingleLine(true))
 				})
 				ui.Show(checking, func() {
 					ui.ButtonBase().Label("取消检查").BaseStyle(basenova.ButtonStyle(basenova.SizeMD, basenova.VariantOutline)).OnClick(clearCheck).Children(func() {
@@ -445,14 +481,13 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 						}
 						return "检查连接"
 					}
-					ui.ButtonBase().Label(checkLabel).Disabled(p.busy).
-						BaseStyle(basenova.ButtonStyle(basenova.SizeMD, basenova.VariantOutline)).OnClick(func() {
+					basenova.Button(checkLabel, basenova.SizeMD, basenova.VariantOutline).Disabled(p.busy).OnClick(func() {
 						clearCheck()
 						testingDraft := isDirty()
 						next := draft()
 						if next.Mode == proxy.ModeManual {
 							if err := proxy.ValidateManualAddress(next.Manual.Address); err != nil {
-								customAddress.Set(true)
+								syncPresetChoice(next.Manual.Address, true)
 								addressError.Set(err.Error())
 								return
 							}
@@ -484,19 +519,17 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 								}
 							})
 						}()
-					}).Children(func() {
-						ui.Text(checkLabel).Style(style.SingleLine(true))
 					})
 				})
 				ui.Show(isDirty, func() {
 					basenova.Button("放弃修改", basenova.SizeMD, basenova.VariantGhost).Disabled(p.busy).OnClick(func() {
 						if saved := p.saved.Peek(); saved != nil {
 							clearInputFeedback()
-							setDraft(*saved)
+							setDraft(*saved, false)
 						}
 					})
 					ui.Text(func() string {
-						if saved := p.saved.Get(); saved != nil && saved.Mode != proxyModes[mode.Get()] {
+						if saved := p.saved.Get(); saved != nil && saved.Mode != mode.Get() {
 							return "当前生效：" + proxyLabel(saved.Mode) + "，修改尚未保存"
 						}
 						return "修改尚未保存"
@@ -505,9 +538,16 @@ func (p *proxySettings) prepareForm(contentWidth func() float32) (func(), func()
 			})
 			ui.Show(func() bool { return checkResult.Get() != "" }, func() {
 				ui.Show(checkFailed, func() {
-					basenova.AlertWithTitle(basenova.AlertDestructive, func() string { return "连接检查失败" }, checkResult.Get, "", nil)
+					basenova.Alert(basenova.AlertConfig{
+						Kind:    basenova.AlertDestructive,
+						Title:   func() string { return "连接检查失败" },
+						Message: checkResult.Get,
+					})
 				}, func() {
-					basenova.Alert(basenova.AlertSuccess, checkResult.Get, "", nil)
+					basenova.Alert(basenova.AlertConfig{
+						Kind:    basenova.AlertSuccess,
+						Message: checkResult.Get,
+					})
 				})
 			})
 		})

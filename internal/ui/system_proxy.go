@@ -15,7 +15,11 @@ func systemProxyMenuStatus(service *proxy.Service, highlighted func() bool) {
 	result, failure, busy, reload := pageRead(func(ctx context.Context, _ bool) (proxy.SystemProxyInfo, error) {
 		return service.GetSystemInfo(ctx, false)
 	})
-	refreshOnFocus(func() { reload(false) })
+	refreshOnFocus(func() {
+		if !busy() {
+			reload(false)
+		}
+	})
 	ui.Text(func() string {
 		if info := result.Get(); info != nil {
 			for _, route := range []proxy.SystemRoute{info.HTTPS, info.HTTP} {
@@ -40,12 +44,7 @@ func systemProxyMenuStatus(service *proxy.Service, highlighted func() bool) {
 			return "正在读取系统代理…"
 		}
 		return failure.Get()
-	}).Style(basenova.CaptionStyle, style.SingleLine(true), style.MinWidth(0), style.Dynamic(func() style.Attr {
-		if highlighted != nil && highlighted() {
-			return style.TextColor(style.Palette.AccentText)
-		}
-		return style.TextColor(style.Palette.TextMuted)
-	})).TooltipTruncated()
+	}).Style(basenova.CaptionStyle, style.SingleLine(true), style.MinWidth(0), basenova.MenuSubtitleColor(highlighted)).TooltipTruncated()
 }
 
 func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
@@ -73,7 +72,7 @@ func systemProxyStatus(service *proxy.Service, contentWidth func() float32) {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
 			ui.Text("当前系统代理").Style(basenova.SectionTitleStyle)
 			ui.Spacer()
-			basenova.RefreshButton("刷新系统代理状态", busy, refresh, basenova.VariantGhost)
+			basenova.RefreshButton("刷新系统代理状态", busy, nil, refresh, basenova.VariantGhost)
 		})
 		readFeedback("系统代理状态", failure, busy, func() bool { return result.Get() != nil }, refresh)
 		ui.DynamicOn(result.Get, func(info *proxy.SystemProxyInfo) {

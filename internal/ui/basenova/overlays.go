@@ -19,7 +19,7 @@ var (
 	)
 	dialogPanelBaseStyle = style.Of(
 		style.Align(style.Stretch), style.Padding(0), style.Overflow(style.Clip),
-		style.Radius(12), style.Background(PanelBackground),
+		style.Radius(12), style.Background(panelBackground),
 		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Shadow(style.BoxShadow{Y: 12, Blur: 36, Color: style.RGBA(0, 0, 0, 0.25)}),
 		ui.Animate(overlayEnterTransition),
@@ -29,7 +29,7 @@ var (
 	toastCardStyle = style.Of(
 		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(10),
 		style.Padding(10, 12), style.Radius(12),
-		style.Background(PanelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Background(panelBackground), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 		style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.18)}),
 		ui.Animate(toastTransition),
 		style.Enter(style.Opacity(0), style.Y(12), style.Scale(0.97)),
@@ -37,33 +37,50 @@ var (
 	)
 )
 
+func dialogSizeAttr(window *ui.Context, maxW, minW, minH float32) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		size := window.Size().Get()
+		width := min(maxW, max(minW, size.Width-32))
+		maxH := max(minH, size.Height-32)
+		return style.Of(style.Width(width), style.MaxHeight(maxH))
+	})
+}
+
 // Dialog renders an adaptive Base Nova modal dialog (dismissible via Escape, backdrop click, or close button).
-func Dialog(open *ui.Signal[bool], title, subtitle string, body, footer func()) {
+// Initial focus rests on the panel container so opening never auto-focuses the top-right close button.
+func Dialog(open *ui.Signal[bool], title, subtitle string, body, footer func(), bodyScroll ...*ui.ScrollState) {
 	window := ui.Current()
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(dialogBackdropStyle)
-		panel.Label(title).Style(
+		panel.Label(title).TabStop(false).FocusRing(false).Style(
 			dialogPanelBaseStyle,
-			style.Dynamic(func() style.Attr {
-				size := window.Size().Get()
-				width := min(float32(520), max(float32(280), size.Width-32))
-				maxH := max(float32(240), size.Height-32)
-				return style.Of(style.Width(width), style.MaxHeight(maxH))
-			}),
+			dialogSizeAttr(window, 520, 280, 240),
 		)
+		if subtitle != "" {
+			panel.Description(subtitle)
+		}
+		// Focus the panel container so opening never auto-focuses the top-right close button
+		// (mygo@v1.0.0-beta.4 Focus() sets focusVisible=true; revisit if a quiet focus API is added).
+		panel.Focus()
 		ui.Row().Style(style.Padding(16, 12, 12, 16), style.Gap(8), style.Align(style.Start), style.NoShrink(true)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-				ui.Text(title).Style(CardTitleStyle, style.BreakAll(true))
+				ui.Text(title).Style(cardTitleStyle, style.BreakAll(true))
 				if subtitle != "" {
 					ui.Text(subtitle).Style(CardDescStyle, style.BreakAll(true))
 				}
 			})
-			IconButton("关闭", "关闭", IconX, 28, VariantGhost).
+			IconButton("关闭", "关闭", iconX, SizeSM, VariantGhost).
 				Style(style.TextColor(style.Palette.TextMuted)).
 				OnClick(func() { open.Set(false) })
 		})
-		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-			ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(12), style.Align(style.Stretch)).Children(body)
+		sv := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0))
+		if len(bodyScroll) > 0 && bodyScroll[0] != nil {
+			sv.TrackScroll(bodyScroll[0])
+		}
+		sv.Children(func() {
+			if body != nil {
+				ui.Column().Style(style.Padding(0, 16, 16, 16), style.Gap(12), style.Align(style.Stretch)).Children(body)
+			}
 		})
 		if footer != nil {
 			CardFooter(footer).Style(style.NoShrink(true))
@@ -72,10 +89,12 @@ func Dialog(open *ui.Signal[bool], title, subtitle string, body, footer func()) 
 }
 
 // ConfirmDialog renders a Base Nova modal confirmation dialog matching Dialog's chrome.
-// Outside clicks are swallowed without dismissing or clearing focus; Escape dismisses and returns focus.
-func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, message M, cancelLabel C, confirmLabel K, destructive bool, onConfirm func()) {
+// Outside clicks are swallowed without dismissing; destructive confirmations focus Cancel by default,
+// while non-destructive confirmations focus the primary confirm action.
+func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, message M, cancelLabel C, confirmLabel K, destructive func() bool, onConfirm func()) {
 	window := ui.Current()
 	closeDialog := func() { open.Set(false) }
+	isDestructive := boolOrFalse(destructive)
 	ui.Show(open.Get, func() {
 		ui.Overlay(func() {
 			// Neither backdrop nor panel attaches click/hover handlers so Modal() swallows outside clicks cleanly.
@@ -84,15 +103,10 @@ func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, me
 					OverlayShortcut(0, ui.KeyEscape, closeDialog).
 					Style(
 						dialogPanelBaseStyle,
-						style.Dynamic(func() style.Attr {
-							size := window.Size().Get()
-							width := min(float32(420), max(float32(260), size.Width-32))
-							maxH := max(float32(200), size.Height-32)
-							return style.Of(style.Width(width), style.MaxHeight(maxH))
-						}),
+						dialogSizeAttr(window, 420, 260, 200),
 					).Children(func() {
 					ui.Column().Style(style.Padding(16, 16, 8, 16), style.NoShrink(true)).Children(func() {
-						ui.Text(title).Style(CardTitleStyle, style.BreakAll(true))
+						ui.Text(title).Style(cardTitleStyle, style.BreakAll(true))
 					})
 					ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 						ui.Column().Style(style.Padding(0, 16, 16, 16), style.Align(style.Stretch)).Children(func() {
@@ -101,22 +115,23 @@ func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, me
 					})
 					CardFooter(func() {
 						ui.Row().Style(style.Justify(style.End), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-							// Cancel is placed first so Modal() focuses it by default while preserving focusVisible.
-							ui.ButtonBase().Label(cancelLabel).BaseStyle(ButtonStyle(SizeSM, VariantOutline)).OnClick(closeDialog).Children(func() {
-								ui.Text(cancelLabel).Style(style.SingleLine(true))
-							})
-							variant := VariantPrimary
-							if destructive {
-								variant = VariantDestructive
-							}
-							ui.ButtonBase().Label(confirmLabel).BaseStyle(ButtonStyle(SizeSM, variant)).OnClick(func() {
+							Button(cancelLabel, SizeSM, VariantOutline).OnClick(closeDialog)
+							confirmBtn := Button(confirmLabel, SizeSM, VariantPrimary).Style(style.Dynamic(func() style.Attr {
+								if isDestructive() {
+									return BtnVariant(VariantDestructive)
+								}
+								return BtnVariant(VariantPrimary)
+							})).OnClick(func() {
 								closeDialog()
 								if onConfirm != nil {
 									onConfirm()
 								}
-							}).Children(func() {
-								ui.Text(confirmLabel).Style(style.SingleLine(true))
 							})
+							// For destructive confirmations, Modal() naturally focuses Cancel (first focusable)
+							// while preserving focusVisible; only non-destructive confirmations focus Confirm.
+							if !ui.Untrack(isDestructive) {
+								confirmBtn.AutoFocus()
+							}
 						})
 					}).Style(style.NoShrink(true))
 				})
@@ -125,8 +140,7 @@ func ConfirmDialog[T, M, C, K ui.StringValue](open *ui.Signal[bool], title T, me
 	})
 }
 
-// ToastViewport registers a global Base Nova card toast viewport in the bottom-right corner.
-func ToastViewport() {
+func toastViewport() {
 	window := ui.Current()
 	ui.ToastViewportBase(func(v ui.Element) {
 		// Never set Width(Fill)/Height(Fill) so the viewport stays 0x0 when empty and passes clicks through.
@@ -145,10 +159,10 @@ func ToastViewport() {
 		} else if t.Type == "error" {
 			ui.Icon(IconAlertCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Danger))
 		} else if t.Type == "success" {
-			ui.Icon(IconCheckCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Success))
+			ui.Icon(iconCheckCircle).AccessHidden(true).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(style.Palette.Success))
 		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			titleStyle := style.Of(style.FontSize(13), style.FontWeight(style.Medium), style.BreakAll(true))
+			titleStyle := style.Of(SmallBodyStyle, style.FontWeight(style.Medium), style.BreakAll(true))
 			if t.Type == "error" {
 				titleStyle = style.Of(titleStyle, style.TextColor(style.Palette.Danger))
 			}
@@ -163,8 +177,8 @@ func ToastViewport() {
 			})
 		}
 		if t.Timeout >= 0 {
-			t.CloseButton().Label("关闭提示").Tooltip("关闭提示").BaseStyle(IconButtonStyle(24, VariantGhost)).Children(func() {
-				ui.Icon(IconX).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+			t.CloseButton().Label("关闭提示").Tooltip("关闭提示").BaseStyle(IconButtonStyle(SizeXS, VariantGhost)).Children(func() {
+				ui.Icon(iconX).AccessHidden(true).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
 			})
 		}
 	})

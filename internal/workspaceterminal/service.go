@@ -13,6 +13,9 @@ import (
 	"devbox/internal/projectdir"
 )
 
+// Supported reports whether the current platform supports workspace terminal launch.
+func Supported() bool { return true }
+
 // Open starts an independent terminal session and reports the host before handing it off.
 func (s *Service) Open(ctx context.Context, project string, handoff func(string) error) error {
 	if err := ctx.Err(); err != nil {

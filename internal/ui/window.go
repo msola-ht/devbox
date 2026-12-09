@@ -52,7 +52,11 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 	compact := ui.NewMemo(func() bool { return size.Get().Width < 768 })
 	page := ui.NewSignal(prefs.Page)
 	sidebar := ui.NewSignal(prefs.SidebarOpen)
-	ui.Watch(page.Get, func(value, _ string) {
+	pageScroll := ui.NewScrollState()
+	ui.Watch(page.Get, func(value, prev string) {
+		if value != prev {
+			pageScroll.ScrollTo(0, 0)
+		}
 		if value != prefs.Page {
 			prefs.Page = value
 			prefs.save()
@@ -65,10 +69,9 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		}
 	})
 	drawer := ui.NewSignal(false)
-	scope := newWorkspaceScope(ctx, prefs)
-	proxySettings := newProxySettings(ctx, service)
-	terminalSaving := ui.NewSignal(false)
-	terminalPanel := terminalSettingsPanel(terminal, terminalSaving)
+	scope := newWorkspaceScope(ctx, windowLifetime, prefs)
+	proxySettings := newProxySettings(ctx, windowLifetime, service)
+	terminalPrefs := newTerminalSettings(ctx, windowLifetime, terminal)
 	sidebarWidth := func() float32 {
 		if sidebar.Get() {
 			return sidebarExpanded
@@ -125,7 +128,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 				navigation(page, sidebar.Get, scope, proxySettings, nil, openSettings)
 			})
 			basenova.VDivider(0)
-			ui.ButtonBase().Label("切换侧栏").TabStop(false).AccessHidden(true).
+			ui.ButtonBase().TabStop(false).AccessHidden(true).FocusRing(false).
 				Style(
 					style.Width(sidebarRail), style.Padding(0), style.Radius(0), style.BorderWidth(0),
 					style.NoShrink(true), style.Background(style.Transparent), style.Cursor(style.CursorPointer),
@@ -134,15 +137,15 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			header(title, navOpen, compact.Get, shortcut, toggle, prefs, func() {
-				ui.Show(func() bool { return compact.Get() && !drawer.Get() }, func() {
+				ui.Show(compact, func() {
 					scope.switcher(func() bool { return true }, true, nil)
 				})
-				if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-					workspaceTerminalButton(terminal, scope, terminalSaving, func() bool { return size.Get().Width >= 640 })
+				if workspaceterminal.Supported() {
+					workspaceTerminalButton(windowLifetime, terminal, scope, terminalPrefs.saving, func() bool { return size.Get().Width >= 640 })
 				}
 			})
 			ui.Divider()
-			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.ScrollView().TrackScroll(pageScroll).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Padding(pagePadding), style.Align(style.Stretch)).Children(func() {
 					ui.DynamicOn(page.Get, func(active string) {
 						switch active {
@@ -151,8 +154,8 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 						case settingsPage:
 							ui.Column().Style(style.Align(style.Stretch), style.Gap(16)).Children(func() {
 								proxySettings.panel(contentWidth)
-								if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-									terminalPanel()
+								if workspaceterminal.Supported() {
+									terminalPrefs.panel()
 								}
 							})
 						case "tools":
@@ -175,7 +178,7 @@ func workspace(service *proxy.Service, system *systeminfo.Service, env *runtimee
 			})
 		})
 		mobile.Drawer(drawer, mobile.DrawerOptions{Width: sidebarExpanded}, func() {
-			ui.Column().OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
+			ui.Column().Label("导航抽屉").OverlayShortcut(shortcut, ui.KeyB, closeDrawer).
 				Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
 				navigation(page, func() bool { return true }, scope, proxySettings, closeDrawer, openSettings)
 			})
@@ -190,8 +193,7 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 			ui.Column().Style(style.Padding(8), style.Align(style.Stretch)).Children(func() {
 				scope.switcher(expanded, false, choose)
 			})
-			var nav ui.Element
-			nav = ui.Sidebar(page, func() {
+			nav := ui.Sidebar(page, func() {
 				ui.Show(expanded, func() {
 					ui.Text("控制台").Style(
 						basenova.CaptionStyle, style.FontWeight(style.Medium), style.Padding(4, 8),
@@ -206,24 +208,30 @@ func navigation(page *ui.Signal[string], expanded func() bool, scope *workspaceS
 						return item.label
 					}).Style(style.Radius(8), style.Dynamic(func() style.Attr {
 						if !expanded() {
-							return style.Of(style.Width(32), style.Height(32), style.Padding(6, 8), style.Gap(0), style.AlignSelf(style.Center))
+							return style.Of(style.Width(32), style.Height(32), style.Padding(6, 8), style.Gap(0), style.Overflow(style.Clip), style.AlignSelf(style.Center))
 						}
 						return style.MinHeight(32)
 					}))
 					if choose != nil {
 						el.OnClick(func() {
-							if page.Peek() == item.id {
-								choose()
-								return
-							}
 							page.Set(item.id)
-							nav.SetChanged()
+							choose()
 						})
 					}
 				}
-			}).Label("应用导航").OnChange(choose).Style(
+			}).Label("应用导航").Style(
 				style.Grow(1), style.MinHeight(0), style.Padding(8), style.Background(style.Transparent),
 			)
+			if choose != nil {
+				// Keep drawer open while arrow keys browse pages; Enter or Space confirms and closes.
+				nav.OnKey(func(k ui.KeyEvent) bool {
+					if k.Mods == 0 && (k.Key == ui.KeyEnter || k.Key == ui.KeySpace) {
+						choose()
+						return true
+					}
+					return false
+				})
+			}
 			ui.Divider()
 			settings.switcher(expanded, func() bool { return page.Peek() == settingsPage }, choose, openSettings)
 		})
@@ -243,14 +251,11 @@ func header(title func() string, navOpen, compact func() bool, shortcut ui.Modif
 		return "展开侧边栏"
 	}
 	tooltip := func() string {
-		if compact() {
-			return label()
-		}
 		return label() + " (" + ui.ShortcutText(shortcut, ui.KeyB) + ")"
 	}
 	ui.Row().Style(style.Height(48), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Gap(8)).
 		Children(func() {
-			basenova.IconButton(label, tooltip, sidebarIcon, 28, basenova.VariantGhost).
+			basenova.IconButton(label, tooltip, sidebarIcon, basenova.SizeSM, basenova.VariantGhost).
 				OnClick(toggle)
 			basenova.VDivider(16)
 			ui.Text(title).Style(basenova.SubTitleStyle, style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
@@ -274,7 +279,7 @@ func themeButton(prefs *Preferences) {
 		}
 		return moonIcon
 	}
-	basenova.IconButton(label, label, icon, 28, basenova.VariantGhost).OnClick(func() {
+	basenova.IconButton(label, label, icon, basenova.SizeSM, basenova.VariantGhost).OnClick(func() {
 		if ctx.Theme().Dark {
 			prefs.Theme = mygo.ThemeLight
 		} else {

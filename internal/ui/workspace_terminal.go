@@ -13,11 +13,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspaceScope, saving *ui.Signal[bool], showLabel func() bool) {
+func workspaceTerminalButton(lifetime context.Context, service *workspaceterminal.Service, scope *workspaceScope, saving *ui.Signal[bool], showLabel func() bool) {
 	project := scope.project
 	window := ui.Current()
-	lifetime, closeWindow := context.WithCancel(context.Background())
-	ui.OnCleanup(closeWindow)
 	status := ui.NewSignal("")
 	cancelPreparation := func() {}
 	ui.Watch(project.Get, func(string, string) { cancelPreparation() })
@@ -56,17 +54,17 @@ func workspaceTerminalButton(service *workspaceterminal.Service, scope *workspac
 				attrs = append(attrs, style.Width(28), style.Height(28), style.Padding(0))
 			}
 			if unavailable() {
-				attrs = append(attrs,
-					style.Opacity(0.5), style.Cursor(style.CursorDefault),
-					style.Hover(style.Background(basenova.InputBackground)),
-					style.Pressed(style.Background(basenova.InputBackground)),
-				)
+				attrs = append(attrs, basenova.SoftDisabledStyle)
 			}
 			return style.Of(attrs...)
 		})).
 		OnClick(func() {
+			if scope.busy.Peek() || saving.Peek() || status.Peek() != "" {
+				return
+			}
 			path := project.Peek()
-			if path == "" || scope.busy.Peek() || saving.Peek() || status.Peek() != "" {
+			if path == "" {
+				window.AddToast(ui.Toast{Title: "请先选择工作区"})
 				return
 			}
 			ctx, cancel := context.WithCancel(lifetime)
