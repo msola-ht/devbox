@@ -54,6 +54,9 @@ func toolPathPanel(windowLifetime context.Context, service *shellenv.Service, di
 	ui.Watch(changes.Get, func(change, _ pathChange) {
 		if change.dir == dir && seenChange != change {
 			seenChange = change
+			if savingAction.Peek() != "" {
+				return
+			}
 			reload(false)
 			return
 		}

@@ -52,8 +52,10 @@ func (s *Service) Open(ctx context.Context, project string, handoff func(string)
 		if err := checkWorkspaceForLaunch(ctx, workspace, paths); err != nil {
 			return err
 		}
-		if err := handoff(host.label); err != nil {
-			return err
+		if handoff != nil {
+			if err := handoff(host.label); err != nil {
+				return err
+			}
 		}
 		return ctx.Err()
 	}

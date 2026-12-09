@@ -203,10 +203,10 @@ func (s *workspaceScope) switcher(expanded func() bool, compactHeader bool, clos
 		basenova.MenuChoice(menu, "全局环境", "本机系统环境", globeIcon, current == "", func() {
 			if current != "" {
 				s.lastProject.Set(current)
+				s.prefs.Project = ""
+				s.project.Set("")
+				s.prefs.save()
 			}
-			s.prefs.Project = ""
-			s.project.Set("")
-			s.prefs.save()
 			closeScope()
 		})
 		if pinned != "" {
